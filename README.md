@@ -17,6 +17,8 @@ Exit and edit `~/.buffet/config.json`. Set `repo` to `owner/disposable-repo` wit
 - Tab/click selects. Arrows or dragging a pane body adjusts splits. Ctrl-S stacks, Ctrl-V splits, right click rotates, Ctrl-Z/middle click zooms. `/split ID` or `/stack ID` moves that panel beside or below the focused pane. Drag a header onto the top or bottom half of another pane for the same effect. `/save NAME` and `/layout NAME` persist and recall layouts. Optional `"theme":{"active":46}`, `"fields":{"usage":true,"logs":true}`, `"keys":{"\u000e":"next"}`. Actions: next, stack, split, zoom, left, right, up, down.
 - `/stop` aborts local work. `/quit` or Ctrl-C exits. Remote actions already sent cannot be recalled. `/undo NUMBER` writes a reversal directly on main only for locally recorded squash merges with unchanged file hashes. Branch rules may prevent it.
 
+`/pop [ID]`, Ctrl-P or Alt-right-click toggles a floating pane inside the terminal. Drag the header or use arrows to move it. Drag the body to resize. Docking restores the original split. Mouse modifiers depend on your terminal.
+
 ## Optional sharing
 
 Never share subscription logins. Sign in separately on your own machines. For teams, run `node src/relay.js` (loopback 8765) and separately `node src/share.js` (broker, loopback 8766) on always-on infrastructure behind private HTTPS proxies without request logging. Set `relay` and `broker` URLs in both client configs. Relay sees ciphertext. Broker sees prompts and holds the team key. Restarts invalidate pending invitations or grants.
@@ -27,7 +29,7 @@ Supply broker environment via secret manager: `TEAM_URL` (trusted HTTPS chat com
 
 ## Validation scope
 
-`npm test` is offline. Optional `BUFFET_SMOKE=yes` and `BUFFET_E2E=yes` tests write to a hardcoded private sandbox. GitHub operations are real with scripted provider answers and no hosted CI. Sharing tests use two temporary app profiles and loopback servers with fake inference. Windows startup checked. macOS and live AI unverified. Arbitrary layouts and external popouts are not implemented. Not production-ready.
+`npm test` is offline. Optional `BUFFET_SMOKE=yes` and `BUFFET_E2E=yes` tests write to a hardcoded private sandbox. GitHub operations are real with scripted provider answers and no hosted CI. Sharing tests use two temporary app profiles and loopback servers with fake inference. Windows startup checked. macOS and live AI unverified. Popouts stay within the terminal. Not production-ready.
 
 ---
 

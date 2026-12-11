@@ -6,7 +6,7 @@ export function preset(home,name,value){
  if(value)fs.writeFileSync(file,JSON.stringify(value))
  return JSON.parse(fs.readFileSync(file))
 }
-import {tiles,arrange,move} from './layout.js'
+import {tiles,arrange,move,pop} from './layout.js'
 export {tiles}
 export function startUI({config,home,panels,submit}){
  const {stdin:i,stdout:o}=process
@@ -14,6 +14,7 @@ export function startUI({config,home,panels,submit}){
  let drag
  const keys={'\t':'next','\x13':'stack','\x16':'split','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right','\x1b[A':'up','\x1b[B':'down',...config.keys}
  const at=(x,y)=>`\x1b[${y+1};${x+1}H`
+ keys['\x10']??='pop'
  const clip=(s,w)=>String(s).replace(/[^ -~]/g,'?').slice(0,Math.max(0,w-1))
  function draw(){
  const w=o.columns,h=o.rows
@@ -21,7 +22,8 @@ export function startUI({config,home,panels,submit}){
  let out='\x1b[2J'+at(0,0)+'\x1b[1;36m'+clip(' BUFFET   '+note,w)+'\x1b[0m'
  for(const b of boxes){
  const p=panels.get(b.id), n=Math.round((p.quota??(100*p.left/p.total))/10)||0
- const head=` ${b.id}  ${p.provider||''} ${p.account||''}`
+ const head=` ${b.floating?'[float] ':''}${b.id}  ${p.provider||''} ${p.account||''}`
+ if(b.floating)for(let row=0;row<b.h;row++)out+=at(b.x,b.y+1+row)+' '.repeat(Math.max(0,b.w-1))
  const rows=[head,...(p.total&&config.fields?.usage!==false?[` [${'#'.repeat(n)}${'.'.repeat(10-n)}] ${p.quota==null?'':p.quota+'% left '}${p.left}/${p.total} calls`]:[]),...(config.fields?.logs===false?[]:p.lines.slice(-Math.max(1,b.h-2)))]
  rows.slice(0,Math.max(0,b.h)).forEach((s,j)=>{out+=at(b.x,b.y+j+1)+(j?'':`\x1b[${b.id===layout.focus?config.theme?.active||46:44};30m`)+clip(s,b.w).padEnd(Math.max(0,b.w-1))+'\x1b[0m'})
  }
@@ -35,22 +37,33 @@ export function startUI({config,home,panels,submit}){
  const ids=[...panels.keys()]
  if(a==='next')layout.focus=ids[(ids.indexOf(layout.focus)+1)%ids.length]
  else if(a==='zoom')layout.zoom=!layout.zoom
+ else if(a==='pop')pop(layout,layout.focus)
  else arrange(layout,boxes.find(b=>b.id===layout.focus),a)
  }
  i.on('data',s=>{
  const mouse=/^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(s)
  if(mouse){
  const [,button,x,y,type]=mouse
- const box=boxes.find(b=>x>b.x&&x<=b.x+b.w&&y>b.y+1&&y<=b.y+b.h+1)
+ const box=boxes.findLast(b=>x>b.x&&x<=b.x+b.w&&y>b.y+1&&y<=b.y+b.h+1)
  if(type==='m'){
- if(drag?.header&&box&&panels.has(drag.id))move(layout,drag.id,box.id,y>box.y+1+box.h/2?'y':'x')
+ if(drag?.header&&!drag.floating&&box&&panels.has(drag.id))move(layout,drag.id,box.id,y>box.y+1+box.h/2?'y':'x')
  drag=null
+ }else if(button==='32'&&drag?.floating&&layout.floats[drag.id]){
+ const f=layout.floats[drag.id], w=o.columns,h=o.rows-3
+ if(drag.header){
+ f.x=(x-drag.dx)/Math.max(1,w-drag.w)
+ f.y=(y-drag.dy)/Math.max(1,h-drag.h)
+ }else{
+ f.w=(x-drag.x)/w
+ f.h=(y-1-drag.y)/h
+ }
  }else if(button==='32'&&drag&&!drag.header){
  const parent=boxes.find(b=>b.id===drag.id)?.parents[0]
  if(parent)parent.node.ratio=((parent.node.axis==='x'?+x:y-1)-parent.start)/parent.size
  }else if(box&&button!=='32'){
  layout.focus=box.id
- if(button==='0')drag={id:box.id,header:+y===box.y+2}
+ if(button==='0')drag={...box,header:+y===box.y+2,dx:x-box.x,dy:y-box.y}
+ if(button==='10')action('pop')
  if(button==='2')action(box.parents[0]?.node.axis==='x'?'stack':'split')
  if(button==='1')action('zoom')
  }
@@ -62,6 +75,7 @@ export function startUI({config,home,panels,submit}){
  if(op==='/quit'){submit('/stop');process.exit()}
  try{
  if(op==='/save'||op==='/layout')layout=preset(home,name||'',op==='/save'?layout:null)
+ else if(op==='/pop'&&panels.has(name||layout.focus))pop(layout,name||layout.focus)
  else if(op==='/split'||op==='/stack'){
  if(!name)action(op.slice(1))
  else if(panels.has(name))move(layout,name,layout.focus,op==='/split'?'x':'y')
