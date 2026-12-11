@@ -8,6 +8,29 @@ panels.set('Queue',{lines:[]})
 const config={repo:'AkarshSharma2012/buffet-sandbox-20261211-2235',accounts,limit:2,maxOpen:2,reviewers:2,budget:20,requireCI:false}
 assert.equal(rank(accounts,accounts[0])[0],accounts[1])
 await assert.rejects(drain({config,jobs:[1,2,3]}),/capacity/)
+import {mkdtempSync} from 'node:fs'
+const home=mkdtempSync(tmpdir()+'/queue-')
+for(const scenario of ['changedBase','changedHead','failedAfterApproval','pass']){
+ const job={agent:accounts[0],file:'one.js',title:'One',branch:'buffet/1',base:'base',sha:'head',pr:1,text:'true'}
+ let checks=0,merges=0,reviewed=false
+ const g={ci:async()=>++checks===2&&scenario==='failedAfterApproval'?'failed':'passed',api:async path=>{
+ if(path==='git/ref/heads/main')return {object:{sha:'base'}}
+ if(path==='pulls/1')return {head:{sha:reviewed&&scenario==='changedHead'?'changed':'head',ref:job.branch},base:{ref:'main',sha:'base'},state:'open',changed_files:1}
+ if(path.endsWith('/files'))return [{filename:job.file,sha:'blob'}]
+ if(path==='git/blobs/blob')return {content:Buffer.from(job.text).toString('base64')}
+ if(path.endsWith('/comments'))return {}
+ if(path.endsWith('/merge')){merges++;return {merged:true,sha:'a'.repeat(40)}}
+ throw Error('unexpected request')
+ }}
+ const ask=async reviewer=>{assert.equal(checks,1);assert.equal(reviewer,accounts[1]);reviewed=true;return {approve:true,reason:'ok'}}
+ const original=g.api
+ g.api=async path=>path==='git/ref/heads/main'&&scenario==='changedBase'&&checks===2?{object:{sha:'new'}}:original(path)
+ const work=drain({config,panels,agents:accounts,jobs:[job],g,ask},home)
+ if(scenario==='pass')await work
+ else await assert.rejects(work,/stale|changed/)
+ assert.equal(merges,Number(scenario==='pass'))
+ assert.ok(!panels.has('R1'))
+}
 if(process.env.BUFFET_E2E==='yes'){
  const stamp=Date.now(),sizes=[]
  const run=async(cmd,args)=>{
