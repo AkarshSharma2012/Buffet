@@ -1,7 +1,7 @@
 import {clean,build,meter} from './builder.js'
 import {github} from './github.js'
 export function rank(agents,except){
- return agents.filter(a=>a.left>0&&a.provider!==except?.provider).sort((a,b)=>b.left-a.left)
+ return agents.filter(a=>a.left>0&&a.quota!==0&&a.provider!==except?.provider).sort((a,b)=>(b.quota??-1)-(a.quota??-1)||b.left-a.left)
 }
 export async function plan(agents,ask,goal){
  for(const leader of rank(agents)){
