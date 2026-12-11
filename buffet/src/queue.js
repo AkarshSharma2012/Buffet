@@ -69,7 +69,9 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  if(compare.behind_by!==0)throw Error('stale')
  await review(j)
  }
- if(await verify(j)!==base||!await check(j))throw Error('stale approval')
+ if(!await check(j)||await verify(j)!==base)throw Error('stale approval')
+ // CI can take minutes. Sample main again immediately before the SHA-pinned merge.
+ if((await g.api('git/ref/heads/main')).object.sha!==base)throw Error('stale base')
  const result=await g.api(`pulls/${j.pr}/merge`,{sha:j.sha,merge_method:'squash'},'PUT')
  if(!result.merged)throw Error('merge failed')
  fs.writeFileSync(receipt(home,config.repo,j.pr),result.sha,{mode:0o600})
