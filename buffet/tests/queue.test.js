@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {tmpdir} from 'node:os'
 import {dispatch,rank} from '../src/dispatch.js'
 import {drain} from '../src/queue.js'
-const accounts=['openai','claude'].map((provider,i)=>({provider,id:'A'+i,left:20,lines:[]}))
+const accounts=['openai','claude'].map((provider,i)=>({provider,id:'A'+i,total:20,left:20,lines:[]}))
 const panels=new Map(accounts.map(a=>[a.id,a]))
 panels.set('Queue',{lines:[]})
 const config={repo:'AkarshSharma2012/buffet-sandbox-20261211-2235',accounts,limit:2,maxOpen:2,reviewers:2,budget:20,requireCI:false}

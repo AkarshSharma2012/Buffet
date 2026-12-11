@@ -19,6 +19,7 @@ import {dispatch} from './dispatch.js'
 import {drain} from './queue.js'
 import {sharing} from './share.js'
 config.share=sharing(home,config)
+import {undo} from './undo.js'
 let active
 function submit(line){
   if(line==='/stop')return active?.abort()
@@ -31,9 +32,11 @@ function submit(line){
       }else queue.lines.push(value)
     }).catch(()=>queue.lines.push('Sharing failed'))
   }
-  if(active||line.startsWith('/')||!config.repo)return queue.lines.push('Busy or missing config: '+file)
+  const revert=/^\/undo (\d+)$/.exec(line)
+  if(active||(!revert&&line.startsWith('/'))||!config.repo)return queue.lines.push('Busy or missing config: '+file)
   active=new AbortController()
-  dispatch({finish:ctx=>drain(ctx,home),config,panels,goal:line,signal:active.signal})
+  const work=revert?undo(home,config.repo,revert[1],active.signal):dispatch({finish:ctx=>drain(ctx,home),config,panels,goal:line,signal:active.signal})
+  work
     .then(()=>queue.lines.push('Batch complete'))
     .catch(()=>{active.abort();queue.lines.push('Stopped. Check provider, budget and GitHub.')})
     .finally(()=>active=null)

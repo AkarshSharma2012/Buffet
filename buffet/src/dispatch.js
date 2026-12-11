@@ -18,6 +18,8 @@ export async function plan(agents,ask,goal){
  throw Error('planning failed')
 }
 export async function dispatch({config,panels,goal,signal,run,finish}){
+ if(![config.maxOpen,config.limit,config.budget,config.reviewers,...config.accounts.map(a=>a.total)].every(n=>Number.isSafeInteger(n)&&n>0))throw Error('limits')
+ if(config.accounts.some(a=>!/^([A-QS-Z])\d+$/.test(a.id))||new Set(config.accounts.map(a=>a.id)).size!==config.accounts.length)throw Error('agents')
  const agents=config.accounts.map(a=>panels.get(a.id))
  const g=github(config.repo,signal), ask=meter(config,agents,signal,run)
  const pending=await plan(agents,ask,goal)

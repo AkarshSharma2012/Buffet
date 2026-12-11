@@ -1,6 +1,7 @@
 import {setTimeout as delay} from 'node:timers/promises'
 import fs from 'node:fs'
 import path from 'node:path'
+import {receipt} from './undo.js'
 import {rank} from './dispatch.js'
 import {build,clean} from './builder.js'
 
@@ -71,6 +72,7 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  if(await verify(j)!==base||!await check(j))throw Error('stale approval')
  const result=await g.api(`pulls/${j.pr}/merge`,{sha:j.sha,merge_method:'squash'},'PUT')
  if(!result.merged)throw Error('merge failed')
+ fs.writeFileSync(receipt(home,config.repo,j.pr),result.sha,{mode:0o600})
  j.agent.lines.push(`Merged #${j.pr}`)
  waiting.delete(j);refresh()
  }
