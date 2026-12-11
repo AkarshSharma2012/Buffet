@@ -41,5 +41,11 @@ function submit(line){
     .catch(()=>{active.abort();queue.lines.push('Stopped. Check provider, budget and GitHub.')})
     .finally(()=>active=null)
 }
-if(process.stdin.isTTY && process.stdout.isTTY) startUI({config,home,panels,submit})
+import {refresh} from './usage.js'
+if(process.stdin.isTTY && process.stdout.isTTY){
+ const poll=()=>refresh(config.accounts.map(a=>panels.get(a.id)))
+ await poll()
+ setInterval(poll,60000).unref()
+ startUI({config,home,panels,submit})
+}
 else console.log('BUFFET |',...panels.keys())

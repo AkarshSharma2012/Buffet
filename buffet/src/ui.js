@@ -26,9 +26,9 @@ export function startUI({config,home,panels,submit}){
  boxes=tiles([...panels.keys()],w,h-3,layout)
  let out='\x1b[2J'+at(0,0)+'\x1b[1;36m'+clip(' BUFFET   '+note,w)+'\x1b[0m'
  for(const b of boxes){
- const p=panels.get(b.id), n=Math.round(10*p.left/p.total)||0
+ const p=panels.get(b.id), n=Math.round((p.quota??(100*p.left/p.total))/10)||0
  const head=` ${b.id}  ${p.provider||''} ${p.account||''}`
- const rows=[head,...(p.total&&config.fields?.usage!==false?[` [${'#'.repeat(n)}${'.'.repeat(10-n)}] ${p.left}/${p.total} left`]:[]),...(config.fields?.logs===false?[]:p.lines.slice(-Math.max(1,b.h-2)))]
+ const rows=[head,...(p.total&&config.fields?.usage!==false?[` [${'#'.repeat(n)}${'.'.repeat(10-n)}] ${p.quota==null?'':p.quota+'% left '}${p.left}/${p.total} calls`]:[]),...(config.fields?.logs===false?[]:p.lines.slice(-Math.max(1,b.h-2)))]
  rows.slice(0,Math.max(0,b.h)).forEach((s,j)=>{out+=at(b.x,b.y+j+1)+(j?'':`\x1b[${b.id===layout.focus?config.theme?.active||46:44};30m`)+clip(s,b.w).padEnd(Math.max(0,b.w-1))+'\x1b[0m'})
  }
  const invite=panels.get('Queue').invite
