@@ -17,9 +17,20 @@ const queue = {lines:['0 waiting',file]}
 panels.set('Queue',queue)
 import {dispatch} from './dispatch.js'
 import {drain} from './queue.js'
+import {sharing} from './share.js'
+config.share=sharing(home,config)
 let active
 function submit(line){
   if(line==='/stop')return active?.abort()
+  if(line.startsWith('/share ')){
+    queue.lines.push('Team grants only. Never share subscription logins.')
+    return config.share.command(line).then(value=>{
+      if(line.startsWith('/share give ')){
+        queue.invite=value
+        setTimeout(()=>delete queue.invite,30000).unref()
+      }else queue.lines.push(value)
+    }).catch(()=>queue.lines.push('Sharing failed'))
+  }
   if(active||line.startsWith('/')||!config.repo)return queue.lines.push('Busy or missing config: '+file)
   active=new AbortController()
   dispatch({finish:ctx=>drain(ctx,home),config,panels,goal:line,signal:active.signal})
