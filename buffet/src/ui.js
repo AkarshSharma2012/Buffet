@@ -31,7 +31,9 @@ export function startUI({config,home,panels,submit}){
  const rows=[head,...(p.total&&config.fields?.usage!==false?[` [${'#'.repeat(n)}${'.'.repeat(10-n)}] ${p.left}/${p.total} left`]:[]),...(config.fields?.logs===false?[]:p.lines.slice(-Math.max(1,b.h-2)))]
  rows.slice(0,Math.max(0,b.h)).forEach((s,j)=>{out+=at(b.x,b.y+j+1)+(j?'':`\x1b[${b.id===layout.focus?config.theme?.active||46:44};30m`)+clip(s,b.w).padEnd(Math.max(0,b.w-1))+'\x1b[0m'})
  }
- o.write(out+at(0,h-1)+'> '+clip(line.slice(-Math.max(1,w-4)),w-2))
+ const invite=panels.get('Queue').invite
+ const show=line.startsWith('/share add ')?'/share add ********':line
+ o.write(out+at(0,h-2)+clip(invite?'One-time code: '+invite:'',w)+at(0,h-1)+'> '+clip(show.slice(-Math.max(1,w-4)),w-2))
  }
  i.setRawMode(true);i.setEncoding('utf8');o.write('\x1b[?1049h\x1b[?1002h\x1b[?1006h')
  process.on('exit',()=>o.write('\x1b[?1006l\x1b[?1002l\x1b[?1049l'))

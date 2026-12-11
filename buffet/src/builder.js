@@ -13,7 +13,7 @@ export function meter(config,agents,signal,run=promisify(execFile)){
  if(!agents.includes(agent)||!(agent.left>0&&left>0)||!['openai','claude'].includes(agent.provider))throw Error('budget or provider')
  const prompt='Return only JSON, no markdown. '+clean(JSON.stringify(task))
  left--;agent.left--
- const {stdout}=await run('jcode',['--provider',agent.provider,'--tool-profile','none','run',prompt],{signal,timeout:180000,cwd:os.tmpdir()})
+ const {stdout}=agent.shared?await config.share.run(agent.provider,prompt,signal):await run('jcode',['--provider',agent.provider,'--tool-profile','none','run',prompt],{signal,timeout:180000,cwd:os.tmpdir()})
  return JSON.parse(clean(stdout.trim().replace(/^```(?:json)?\s*|\s*```$/g,'')))
  }
 }
