@@ -1,3 +1,36 @@
+# Buffet | experimental terminal agent team
+
+Use only on disposable repos. This MIT jcode fork **automatically squash-merges changes**. The original jcode guide follows.
+
+Install Node 24+, GitHub CLI and jcode on PATH. Run `gh auth login` with issue, branch, PR and checks access. Use `jcode login` for OpenAI and Claude. From this repo in PowerShell or macOS Terminal:
+
+```sh
+cd buffet
+npm test
+npm start
+```
+
+Exit and edit `~/.buffet/config.json`. Set `repo` to `owner/disposable-repo` with initialized main, Issues, required CI checks and squash merging enabled. Restart and enter a goal such as `Add a JSON palette and a Markdown guide`. Live providers may cost money. Never enter secrets or expose them to PR jobs. Content filtering is heuristic.
+
+- Accounts use IDs like A1 and B2 (R reserved). Use one per provider (`openai`, `claude`). Local calls use jcode's active login. `account` is a display label. Bars show `total` calls remaining this session, not provider quotas. `budget` limits calls per goal, not dollars.
+- `maxOpen`, `limit` (default 3) and available agents bound each wave. `reviewers` caps parallel reviews. Keep `requireCI` true. False accepts absent checks after static validation in disposable sandboxes. One JS script, JSON or Markdown file per issue. Only in-process creation receipts qualify. No global multi-controller queue or restart recovery. Stale branches use GitHub update-branch, not history rewriting. Review events: `~/.buffet/review-*.log`.
+- Tab/click selects. Left/right or drag resizes the split. Ctrl-S/right click stacks. Ctrl-Z/middle click zooms in the terminal. `/save NAME` and `/layout NAME` persist and recall layouts. Optional `"theme":{"active":46}`, `"fields":{"usage":true,"logs":true}`, `"keys":{"\u000e":"next"}`. Actions: next, stack, zoom, left, right.
+- `/stop` aborts local work. `/quit` or Ctrl-C exits. Remote actions already sent cannot be recalled. `/undo NUMBER` writes a reversal directly on main only for locally recorded squash merges with unchanged file hashes. Branch rules may prevent it.
+
+## Optional sharing
+
+Never share subscription logins. Sign in separately on your own machines. For teams, run `node src/relay.js` (loopback 8765) and separately `node src/share.js` (broker, loopback 8766) on always-on infrastructure behind private HTTPS proxies without request logging. Set `relay` and `broker` URLs in both client configs. Relay sees ciphertext. Broker sees prompts and holds the team key. Restarts invalidate pending invitations or grants.
+
+Supply broker environment via secret manager: `TEAM_URL` (trusted HTTPS chat completions endpoint), `TEAM_KEY` (set a provider-side spending limit), `MODEL_openai`, `MODEL_claude`, `BUFFET_ADMIN` (32 random bytes encoded unpadded base64url). Supply the same admin secret only to giver. Receiver needs a separate persistent `BUFFET_VAULT` key in the same format. Never put keys in config.
+
+`/share give A1` selects that provider on the team gateway, not the giver's login. The single-use ten-minute code displays for 30 seconds. `/share add CODE` stores one encrypted grant on receiver. Set `"shared":true` on the corresponding receiver account and restart. Each grant permits ten calls. Giver can disconnect. `/share list` on giver shows device fingerprints and remaining calls. `/share revoke` blocks all future grant calls, not in-flight requests.
+
+## Validation scope
+
+`npm test` is offline. Optional `BUFFET_SMOKE=yes` and `BUFFET_E2E=yes` tests write to a hardcoded private sandbox. GitHub operations are real with scripted provider answers and no hosted CI. Sharing tests use two temporary app profiles and loopback servers with fake inference. Windows startup checked. macOS and live AI unverified. Arbitrary layouts and external popouts are not implemented. Not production-ready.
+
+---
+
 <div align="center">
 
 <p>
