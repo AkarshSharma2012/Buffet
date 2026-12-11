@@ -6,19 +6,13 @@ export function preset(home,name,value){
  if(value)fs.writeFileSync(file,JSON.stringify(value))
  return JSON.parse(fs.readFileSync(file))
 }
-export function tiles(ids,w,h,{stack,zoom,ratio,focus}){
- if(zoom&&ids.includes(focus))ids=[focus]
- const cols=stack?1:Math.min(2,ids.length), rows=Math.ceil(ids.length/cols)
- const cut=cols===1?w:Math.floor(w*ratio)
- return ids.map((id,i)=>{
- const row=Math.floor(i/cols), y=Math.floor(row*h/rows), x=i%cols?cut:0
- return {id,x,y,w:x?w-cut:cut,h:Math.floor((row+1)*h/rows)-y}
- })
-}
+import {tiles,arrange,move} from './layout.js'
+export {tiles}
 export function startUI({config,home,panels,submit}){
  const {stdin:i,stdout:o}=process
  let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='Tab focus | Ctrl-S stack | Ctrl-Z zoom | arrows resize | /quit'
- const keys={'\t':'next','\x13':'stack','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right',...config.keys}
+ let drag
+ const keys={'\t':'next','\x13':'stack','\x16':'split','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right','\x1b[A':'up','\x1b[B':'down',...config.keys}
  const at=(x,y)=>`\x1b[${y+1};${x+1}H`
  const clip=(s,w)=>String(s).replace(/[^ -~]/g,'?').slice(0,Math.max(0,w-1))
  function draw(){
@@ -40,19 +34,26 @@ export function startUI({config,home,panels,submit}){
  function action(a){
  const ids=[...panels.keys()]
  if(a==='next')layout.focus=ids[(ids.indexOf(layout.focus)+1)%ids.length]
- if(['stack','zoom'].includes(a))layout[a]=!layout[a]
- if(['left','right'].includes(a))layout.ratio=Math.min(.85,Math.max(.15,layout.ratio+(a==='left'?-.05:.05)))
+ else if(a==='zoom')layout.zoom=!layout.zoom
+ else arrange(layout,boxes.find(b=>b.id===layout.focus),a)
  }
  i.on('data',s=>{
  const mouse=/^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(s)
  if(mouse){
  const [,button,x,y,type]=mouse
- if(type==='m')return
  const box=boxes.find(b=>x>b.x&&x<=b.x+b.w&&y>b.y+1&&y<=b.y+b.h+1)
- if(box)layout.focus=box.id
- if(button==='32')layout.ratio=Math.min(.85,Math.max(.15,x/o.columns))
- if(button==='2')action('stack')
+ if(type==='m'){
+ if(drag?.header&&box&&panels.has(drag.id))move(layout,drag.id,box.id,y>box.y+1+box.h/2?'y':'x')
+ drag=null
+ }else if(button==='32'&&drag&&!drag.header){
+ const parent=boxes.find(b=>b.id===drag.id)?.parents[0]
+ if(parent)parent.node.ratio=((parent.node.axis==='x'?+x:y-1)-parent.start)/parent.size
+ }else if(box&&button!=='32'){
+ layout.focus=box.id
+ if(button==='0')drag={id:box.id,header:+y===box.y+2}
+ if(button==='2')action(box.parents[0]?.node.axis==='x'?'stack':'split')
  if(button==='1')action('zoom')
+ }
  }else if(keys[s])action(keys[s])
  else if(s==='\x03'){submit('/stop');process.exit()}
  else if(s==='\r'||s==='\n'){
@@ -61,7 +62,10 @@ export function startUI({config,home,panels,submit}){
  if(op==='/quit'){submit('/stop');process.exit()}
  try{
  if(op==='/save'||op==='/layout')layout=preset(home,name||'',op==='/save'?layout:null)
- else if(cmd)submit(cmd)
+ else if(op==='/split'||op==='/stack'){
+ if(!name)action(op.slice(1))
+ else if(panels.has(name))move(layout,name,layout.focus,op==='/split'?'x':'y')
+ }else if(cmd)submit(cmd)
  }catch{note='Command failed'}
  }else if(['\x7f','\b'].includes(s))line=line.slice(0,-1)
  else if(!s.includes('\x1b'))line+=s.replace(/[\x00-\x1f]/g,'')
