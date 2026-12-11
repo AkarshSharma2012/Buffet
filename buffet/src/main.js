@@ -15,8 +15,16 @@ const config = JSON.parse(fs.readFileSync(file,'utf8'))
 const panels = new Map(config.accounts.map(a=>[a.id,{...a,left:a.total,lines:['Ready']}]))
 const queue = {lines:['0 waiting',file]}
 panels.set('Queue',queue)
+import {dispatch} from './dispatch.js'
+let active
 function submit(line){
-  queue.lines.push('Configure your team in '+file)
+  if(line==='/stop')return active?.abort()
+  if(active||line.startsWith('/')||!config.repo)return queue.lines.push('Busy or missing config: '+file)
+  active=new AbortController()
+  dispatch({config,panels,goal:line,signal:active.signal})
+    .then(()=>queue.lines.push('Batch complete'))
+    .catch(()=>{active.abort();queue.lines.push('Stopped. Check provider, budget and GitHub.')})
+    .finally(()=>active=null)
 }
 if(process.stdin.isTTY && process.stdout.isTTY) startUI({config,home,panels,submit})
 else console.log('BUFFET |',...panels.keys())
