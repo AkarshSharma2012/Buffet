@@ -1,0 +1,43 @@
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {Script} from 'node:vm'
+import os from 'node:os'
+export function clean(text){
+ if(typeof text!=='string'||!text.trim()||text.length>10000||/gh[pousr]_|github_pat_|sk-|AKIA|PRIVATE KEY|(?:password|secret|token|api.key)\s*[:=]|[\w+/]{48}/i.test(text))throw Error('unsafe content')
+ return text
+}
+export function meter(config,agents,signal,run=promisify(execFile)){
+ let left=config.budget
+ return async (agent,task)=>{
+ signal.throwIfAborted()
+ if(!agents.includes(agent)||!(agent.left>0&&left>0)||!['openai','claude'].includes(agent.provider))throw Error('budget or provider')
+ const prompt='Return only JSON, no markdown. '+clean(JSON.stringify(task))
+ left--;agent.left--
+ const {stdout}=await run('jcode',['--provider',agent.provider,'--tool-profile','none','run',prompt],{signal,timeout:180000,cwd:os.tmpdir()})
+ return JSON.parse(clean(stdout.trim().replace(/^```(?:json)?\s*|\s*```$/g,'')))
+ }
+}
+export function validate(file,text){
+ clean(text)
+ if(file.endsWith('.js'))new Script(text)
+ else if(file.endsWith('.json'))JSON.parse(text)
+ else if(!file.endsWith('.md'))throw Error('unsupported')
+}
+export async function build(g,ask,job,feedback=''){
+ const {agent,file,title,branch}=job
+ if(!/^(?:[\w-]+\/)*[\w-]+\.(js|json|md)$/.test(file))throw Error('file')
+ const {tree,truncated}=await g.api(`git/trees/${job.sha}?recursive=1`)
+ if(truncated)throw Error('tree')
+ const prev=tree.find(t=>t.path===file)
+ let before=''
+ if(prev){
+ if(prev.mode!=='100644'||prev.size>5000)throw Error('unsupported')
+ before=clean(Buffer.from((await g.api(`git/blobs/${prev.sha}`)).content,'base64').toString())
+ }
+ const {text}=await ask(agent,{instruction:'Implement this task. Return {"text":"complete file contents"}. Use JS script syntax, not modules.',file,title,before,feedback})
+ validate(file,text)
+ agent.lines.push(`${file} validation passed`)
+ await g.publish(job,file,text,prev?.sha)
+ agent.lines.push(`PR #${job.pr} on ${branch}`)
+ Object.assign(job,{before:job.before??before,text})
+}
