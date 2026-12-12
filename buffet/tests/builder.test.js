@@ -17,6 +17,13 @@ for(const provider of ['openai','claude']){
 }
 assert.throws(()=>validate('bad.js','const'))
 assert.throws(()=>validate('x.md','password=example'))
+for(const reported of ['openai',undefined,'anthropic','claude']){
+ const agent={provider:'claude',left:1}
+ const event={type:'done',provider:reported,text:JSON.stringify({approve:true})}
+ const ask=meter({budget:1},[agent],new AbortController().signal,async()=>({stdout:JSON.stringify(event)}))
+ if(['anthropic','claude'].includes(reported))assert.equal((await ask(agent,{})).approve,true)
+ else await assert.rejects(ask(agent,{}),/provider mismatch/)
+}
 for(const type of ['error','tool_exec','interrupted','text_delta']){
  const agent={provider:'openai',left:1}
  const ask=meter({budget:1},[agent],new AbortController().signal,async()=>({stdout:JSON.stringify({type,text:'{}'})}))

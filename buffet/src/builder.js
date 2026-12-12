@@ -6,12 +6,14 @@ export function clean(text){
  if(typeof text!=='string'||!text.trim()||text.length>10000||/gh[pousr]_|github_pat_|sk-|AKIA|PRIVATE KEY|(?:password|secret|token|api.key)\s*[:=]|[\w+/]{48}/i.test(text))throw Error('unsafe content')
  return text
 }
-function finalText(stdout){
+function finalText(stdout,expected){
  const events=stdout.trim().split(/\r?\n/).map(line=>JSON.parse(line))
  const last=events.at(-1)
  if(last?.type!=='done'||typeof last.text!=='string'||events.some(e=>
    ['error','interrupted','tool_start','tool_exec'].includes(e.type)||(e.type==='done'&&e!==last)
  ))throw Error('incomplete or unsafe provider turn')
+ const actual=last.provider==='anthropic'?'claude':last.provider
+ if(actual!==expected)throw Error('provider mismatch')
  return last.text
 }
 export function meter(config,agents,signal,run=promisify(execFile)){
@@ -25,7 +27,7 @@ export function meter(config,agents,signal,run=promisify(execFile)){
    '--provider',agent.provider,'--tool-profile','none','--quiet','run','--ndjson','--',prompt
  ],{signal,timeout:180000,cwd:os.tmpdir()})
  signal.throwIfAborted()
- const text=agent.shared?stdout:finalText(stdout)
+ const text=agent.shared?stdout:finalText(stdout,agent.provider)
  return JSON.parse(clean(text.trim().replace(/^```(?:json)?\s*|\s*```$/g,'')))
  }
 }
