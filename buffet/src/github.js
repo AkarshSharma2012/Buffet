@@ -4,7 +4,19 @@ const exec=promisify(execFile)
 export function trusted(record,i){
  return !!record && record.id===i.id && record.number===i.number && record.user.id===i.user.id && i.state==='open' && !i.pull_request && record.title===i.title && record.body===i.body && i.labels.some(l=>l.name==='buffet')
 }
-export function github(repo,signal){
+function validateCI(required){
+ if(!Array.isArray(required)||required.some(name=>typeof name!=='string'||!/^(check|status):\S[^\r\n]*$/.test(name)))throw Error('invalid requiredCI')
+}
+export function ciState({check_runs:r,total_count},s,required=[]){
+ validateCI(required)
+ if(r.some(c=>c.conclusion&&c.conclusion!=='success')||['failure','error'].includes(s.state))return 'failed'
+ if(total_count!==r.length||r.some(c=>c.status!=='completed'||c.conclusion!=='success')||s.total_count!==s.statuses.length||s.total_count&&s.state!=='success')return 'pending'
+ const passed=new Set([...r.map(c=>`check:${c.name}`),...s.statuses.filter(c=>c.state==='success').map(c=>`status:${c.context}`)])
+ if(required.some(name=>!passed.has(name)))return 'pending'
+ return r.length||s.total_count?'passed':'absent'
+}
+export function github(repo,signal,required=[]){
+ validateCI(required)
  if(!/^[\w-]+\/[\w.-]+$/.test(repo)||repo.endsWith('/..'))throw Error('repo')
  async function api(path,body,method=body?'POST':'GET'){
  signal.throwIfAborted()
@@ -42,9 +54,7 @@ export function github(repo,signal){
  if(!job.pr)job.pr=(await api('pulls',{title:`Buffet #${job.n}`,head:job.branch,base:'main',body:`Closes #${job.n}`})).number
  },
  async ci(sha){
- const [{check_runs:r,total_count},s]=await Promise.all([api(`commits/${sha}/check-runs?per_page=100`),api(`commits/${sha}/status`)])
- if(r.some(c=>c.conclusion&&c.conclusion!=='success')||['failure','error'].includes(s.state))return 'failed'
- if(total_count!==r.length||r.some(c=>c.conclusion!=='success')||s.total_count&&s.state!=='success')return 'pending'
- return r.length||s.total_count?'passed':'absent'
+ const [checks,statuses]=await Promise.all([api(`commits/${sha}/check-runs?per_page=100`),api(`commits/${sha}/status?per_page=100`)])
+ return ciState(checks,statuses,required)
  }}
 }

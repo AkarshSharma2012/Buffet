@@ -94,7 +94,7 @@ export async function resumeReviews({config,panels,signal,run,finish}){
  const pending=[...(queue.reviews?.values()??[])].filter(r=>
   r.repo===config.repo&&queue.waiting.has(r.job.pr)&&agents.includes(r.job.agent))
  if(!pending.length)throw Error('no trusted reviews')
- const g=github(config.repo,signal)
+ const g=github(config.repo,signal,config.requiredCI)
  for(const budget of new Set(pending.map(r=>r.budget))){
  signal.throwIfAborted()
  const jobs=pending.filter(r=>r.budget===budget).map(r=>r.job)
@@ -107,7 +107,7 @@ export async function dispatch({config,panels,goal,signal,run,finish}){
  if(config.accounts.some(a=>!/^([A-QS-Z])\d+$/.test(a.id))||new Set(config.accounts.map(a=>a.id)).size!==config.accounts.length)throw Error('agents')
  const agents=config.accounts.map(a=>panels.get(a.id))
  const budget={left:config.budget}
- const g=github(config.repo,signal), ask=meter(config,agents,signal,run,budget)
+ const g=github(config.repo,signal,config.requiredCI), ask=meter(config,agents,signal,run,budget)
  const slots=await availableSlots(panels.get('Queue'),config,g.api)
  const {tree,truncated}=await g.api('git/trees/main?recursive=1')
  if(truncated||!Array.isArray(tree))throw Error('incomplete inventory')
