@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict'
-import {plan} from '../src/dispatch.js'
+import {plan,availableSlots} from '../src/dispatch.js'
+const queue={waiting:new Map([[42,1000],[43,2000]])}
+const limits={limit:2,maxOpen:3}
+const open=async()=>({state:'open'})
+await assert.rejects(availableSlots(queue,limits,open),/capacity/)
+assert.equal(await availableSlots(queue,limits,async path=>({state:path==='pulls/42'?'closed':'open'})),1)
+assert.deepEqual([...queue.waiting.keys()],[43])
+await assert.rejects(availableSlots(queue,limits,async()=>({})),/status/)
+assert.equal(await availableSlots(queue,{limit:5,maxOpen:2},open),2)
 const agents=[1,4].map(left=>({left,lines:[],provider:'openai'})), order=[]
 const tasks=[{title:'add example',file:'example.js'}]
 assert.deepEqual(await plan(agents,a=>{order.push(a.left);if(a.left===4)throw Error();return {tasks}},'example'),tasks)
