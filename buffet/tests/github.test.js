@@ -22,6 +22,22 @@ for(const change of [{user:{id:3}},{title:'edited'},{id:3},{number:3},{state:'cl
 assert.equal(readIssue('owner/fork',signed,keys.publicKey,1001),null)
 assert.equal(readIssue(repo,signed,generateKeyPairSync('ed25519').publicKey,1001),null)
 assert.equal(readIssue(repo,signed,keys.publicKey,1000+3600000),null)
+import {acceptRemote,peerKeys,localKey} from '../src/github.js'
+import {mkdtempSync,statSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+const spki=keys.publicKey.export({type:'spki',format:'der'}).toString('base64')
+const peers=peerKeys({peers:{A1:spki}})
+assert.deepEqual(acceptRemote(repo,signed,peers,'write',1001),{title:'test',file:'src/theme.js',peer:'A1'})
+for(const permission of ['read','triage','none',undefined])assert.equal(acceptRemote(repo,signed,peers,permission,1001),null)
+assert.equal(acceptRemote(repo,signed,peerKeys({peers:{}}),'admin',1001),null)
+for(const bad of [{peers:{A1:'bad'}},{peers:{'../x':spki}},{peers:[]},{peers:{A1:generateKeyPairSync('x25519').publicKey.export({type:'spki',format:'der'}).toString('base64')}}]){
+ assert.throws(()=>peerKeys(bad),/peers/)
+}
+const keyHome=mkdtempSync(tmpdir()+'/claim-key-')
+const first=localKey(keyHome),second=localKey(keyHome)
+assert.equal(first.publicKey,second.publicKey)
+assert.ok(peerKeys({peers:{B1:first.publicKey}}).B1)
+if(process.platform!=='win32')assert.equal(statSync(keyHome+'/claim-key.pem').mode&0o077,0)
 assert.ok(!trusted(null,i))
 for(const changes of [{id:undefined},{number:0},{user:{}},{labels:null},{pull_request:{}},{title:null}]){
  const bad={...i,...changes}

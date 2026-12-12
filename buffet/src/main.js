@@ -16,9 +16,10 @@ const panels = new Map(config.accounts.map(a=>[a.id,{...a,left:a.total,lines:['R
 const queue = restoreQueue(home,config.repo)
 queue.lines.push(file)
 panels.set('Queue',queue)
-import {dispatch,resumeReviews} from './dispatch.js'
+import {dispatch,resumeReviews,postGoal,claimRemote} from './dispatch.js'
 import {drain,restoreQueue} from './queue.js'
 import {sharing} from './share.js'
+import {localKey} from './github.js'
 config.share=sharing(home,config)
 import {undo} from './undo.js'
 let active
@@ -34,12 +35,14 @@ function submit(line){
     }).catch(()=>queue.lines.push('Sharing failed'))
   }
   const revert=/^\/undo (\d+)$/.exec(line)
+  if(line==='/key')return queue.lines.push('Public claim key: '+localKey(home).publicKey)
   const resume=line==='/resume'
-  if(active||(!resume&&!revert&&line.startsWith('/'))||!config.repo)return queue.lines.push('Busy or missing config: '+file)
+  const post=/^\/post (.+)$/.exec(line), remote=/^\/claim (\d{1,9})$/.exec(line)
+  if(active||(!resume&&!revert&&!post&&!remote&&line.startsWith('/'))||!config.repo)return queue.lines.push('Busy or missing config: '+file)
   if(resume&&!queue.reviews?.size)return queue.lines.push('No reviews to resume in this session.')
   active=new AbortController()
-  const launch=resume?resumeReviews:dispatch
-  const work=revert?undo(home,config.repo,revert[1],active.signal):launch({finish:ctx=>drain(ctx,home),config,panels,goal:line,signal:active.signal})
+  const launch=resume?resumeReviews:post?postGoal:remote?claimRemote:dispatch
+  const work=revert?undo(home,config.repo,revert[1],active.signal):launch({finish:ctx=>drain(ctx,home),config,panels,home,goal:post?post[1]:line,n:remote&&Number(remote[1]),signal:active.signal})
   work
     .then(()=>queue.lines.push('Batch complete'))
     .catch(()=>{active.abort();queue.lines.push('Stopped. Check provider, budget and GitHub.')})

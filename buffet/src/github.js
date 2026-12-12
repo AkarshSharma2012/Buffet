@@ -1,6 +1,8 @@
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {sign,verify} from 'node:crypto'
+import {sign,verify,createPublicKey,createPrivateKey,generateKeyPairSync} from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 const exec=promisify(execFile)
 const TTL=3600000
 const FILE=/^(?:[\w-]+\/)*[\w-]+\.(js|json|md)$/
@@ -31,6 +33,39 @@ export function trusted(record,i){
  return record.id===i.id&&record.number===i.number&&record.user.id===i.user?.id&&
   record.title===i.title&&record.body===i.body&&Array.isArray(i.labels)&&i.labels.some(l=>l?.name==='buffet')
 }
+// Trusted peers come only from local config, never from GitHub content.
+export function peerKeys(config){
+ const peers=config.peers??{}
+ if(!peers||typeof peers!=='object'||Array.isArray(peers))throw Error('invalid peers')
+ const keys={}
+ for(const [id,value] of Object.entries(peers)){
+ if(!/^[A-QS-Z]\d+$/.test(id)||typeof value!=='string'||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))throw Error('invalid peers')
+ let key
+ try{key=createPublicKey({key:Buffer.from(value,'base64'),format:'der',type:'spki'})}catch{throw Error('invalid peers')}
+ if(key.asymmetricKeyType!=='ed25519')throw Error('invalid peers')
+ keys[id]=key
+ }
+ return keys
+}
+export function localKey(home){
+ const file=path.join(home,'claim-key.pem')
+ try{
+ const {privateKey}=generateKeyPairSync('ed25519')
+ fs.writeFileSync(file,privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600,flag:'wx'})
+ }catch(error){if(error.code!=='EEXIST')throw error}
+ const privateKey=createPrivateKey(fs.readFileSync(file))
+ if(privateKey.asymmetricKeyType!=='ed25519')throw Error('invalid claim key')
+ const publicKey=createPublicKey(privateKey).export({type:'spki',format:'der'}).toString('base64')
+ return {privateKey,publicKey}
+}
+export function acceptRemote(repo,issue,peers,permission,now=Date.now()){
+ if(!['admin','maintain','write'].includes(permission))return null
+ for(const [peer,key] of Object.entries(peers)){
+ const task=readIssue(repo,issue,key,now)
+ if(task)return {...task,peer}
+ }
+ return null
+}
 function validateCI(required){
  if(!Array.isArray(required)||required.some(name=>typeof name!=='string'||!/^(check|status):\S[^\r\n]*$/.test(name)))throw Error('invalid requiredCI')
 }
@@ -55,6 +90,14 @@ export function github(repo,signal,required=[]){
  return stdout?JSON.parse(stdout):null
  }
  const records=new Map()
+ async function branch(n,id){
+ const sha=(await api('git/ref/heads/main')).object.sha
+ const name=`buffet/${n}`
+ // Ref creation fails if it exists, so only one machine can win a claim.
+ await api('git/refs',{ref:`refs/heads/${name}`,sha})
+ await api(`issues/${n}/comments`,{body:`Claimed by ${id}`})
+ return {n,branch:name,sha,base:sha}
+ }
  return {api,
  async init(){
  const labels=await api('labels?per_page=100')
@@ -71,11 +114,25 @@ export function github(repo,signal,required=[]){
  const issue=await api(`issues/${n}`)
  if(!trusted(records.get(n),issue))throw Error('untrusted')
  records.delete(n)
- const sha=(await api('git/ref/heads/main')).object.sha
- const branch=`buffet/${n}`
- await api('git/refs',{ref:`refs/heads/${branch}`,sha})
- await api(`issues/${n}/comments`,{body:`Claimed by ${id}`})
- return {n,branch,sha,base:sha}
+ return branch(n,id)
+ },
+ async post(title,file,privateKey){
+ const created=await api('issues',{title,body:'Managed by Buffet',labels:['buffet']})
+ if(!trusted(created,created)||created.title!==title)throw Error('invalid issue receipt')
+ const body=signIssue(repo,created,file,privateKey)
+ const issue=await api(`issues/${created.number}`,{body},'PATCH')
+ if(issue.body!==body||!trusted(created,{...issue,body:created.body}))throw Error('invalid issue receipt')
+ return issue.number
+ },
+ async claimSigned(n,id,peers){
+ if(!Number.isSafeInteger(n)||n<1)throw Error('untrusted')
+ const issue=await api(`issues/${n}`)
+ const login=issue?.user?.login
+ if(typeof login!=='string'||!/^[A-Za-z0-9-]{1,39}$/.test(login))throw Error('untrusted')
+ const {permission}=await api(`collaborators/${login}/permission`)
+ const task=acceptRemote(repo,issue,peers,permission)
+ if(!task)throw Error('untrusted')
+ return {...task,...await branch(n,id)}
  },
  async publish(job,file,text,previous){
  const result=await api(`contents/${file}`,{message:`Implement #${job.n}`,branch:job.branch,sha:previous,content:Buffer.from(text).toString('base64')},'PUT')
