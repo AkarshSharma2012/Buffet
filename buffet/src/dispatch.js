@@ -2,13 +2,15 @@ import {clean,build,meter} from './builder.js'
 import {github} from './github.js'
 export function trackPR(queue,pr,now=Date.now()){
  queue.waiting??=new Map()
- if(!queue.waiting.has(pr))queue.waiting.set(pr,now)
+ if(queue.waiting.has(pr))return
+ queue.waiting.set(pr,now)
+ queue.save?.()
 }
 export async function availableSlots(queue,config,api){
  const waiting=queue.waiting??new Map()
  for(const pr of waiting.keys()){
  const {state}=await api(`pulls/${pr}`)
- if(state==='closed')waiting.delete(pr)
+ if(state==='closed'){waiting.delete(pr);queue.save?.()}
  else if(state!=='open')throw Error('unknown PR status')
  }
  const slots=Math.min(config.maxOpen,config.limit-waiting.size)

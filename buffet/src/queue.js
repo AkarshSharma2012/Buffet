@@ -1,9 +1,31 @@
 import {setTimeout as delay} from 'node:timers/promises'
 import fs from 'node:fs'
+import {createHash,randomUUID} from 'node:crypto'
 import path from 'node:path'
 import {receipt} from './undo.js'
 import {rank,trackPR} from './dispatch.js'
 import {build,clean} from './builder.js'
+
+// Local display and admission data only. Never authorize a claim or merge from this file.
+export function restoreQueue(home,repo){
+ const key=createHash('sha256').update(repo.toLowerCase()).digest('hex')
+ const file=path.join(home,`waiting-${key}.json`)
+ const waiting=new Map()
+ let entries=[]
+ try{entries=JSON.parse(fs.readFileSync(file,'utf8'))}
+ catch(error){if(error.code!=='ENOENT')throw Error('Cannot read queue receipts')}
+ if(!Array.isArray(entries))throw Error('Invalid queue receipts')
+ for(const pair of entries){
+ if(!Array.isArray(pair)||pair.length!==2||!pair.every(n=>Number.isSafeInteger(n)&&n>0)||waiting.has(pair[0]))throw Error('Invalid queue receipt')
+ waiting.set(...pair)
+ }
+ function save(){
+ const temp=`${file}.${randomUUID()}.tmp`
+ fs.writeFileSync(temp,JSON.stringify([...waiting]),{flag:'wx',mode:0o600,flush:true})
+ fs.renameSync(temp,file)
+ }
+ return {waiting,save,lines:[]}
+}
 
 export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  if(!Number.isInteger(config.reviewers)||config.reviewers<1||jobs.length>config.limit)throw Error('capacity')
@@ -86,6 +108,7 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  const result=await g.api(`pulls/${j.pr}/merge`,{sha:j.sha,merge_method:'squash'},'PUT')
  if(!result.merged)throw Error('merge failed')
  q.waiting.delete(j.pr)
+ q.save?.()
  fs.writeFileSync(receipt(home,config.repo,j.pr),result.sha,{mode:0o600})
  j.agent.lines.push(`Merged #${j.pr}`)
  }

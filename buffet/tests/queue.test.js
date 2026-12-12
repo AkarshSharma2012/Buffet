@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {tmpdir} from 'node:os'
-import {dispatch,rank} from '../src/dispatch.js'
+import {dispatch,rank,trackPR,availableSlots} from '../src/dispatch.js'
+import {restoreQueue} from '../src/queue.js'
 import {drain} from '../src/queue.js'
 const accounts=['openai','claude'].map((provider,i)=>({provider,id:'A'+i,total:20,left:20,lines:[]}))
 const panels=new Map(accounts.map(a=>[a.id,a]))
@@ -10,6 +11,13 @@ assert.equal(rank(accounts,accounts[0])[0],accounts[1])
 await assert.rejects(drain({config,jobs:[1,2,3]}),/capacity/)
 import {mkdtempSync} from 'node:fs'
 const home=mkdtempSync(tmpdir()+'/queue-')
+const originalQueue=restoreQueue(home,config.repo)
+trackPR(originalQueue,17,1234)
+assert.equal(restoreQueue(home,'other/repo').waiting.size,0)
+const restored=restoreQueue(home,config.repo.toUpperCase())
+assert.deepEqual([...restored.waiting],[[17,1234]])
+assert.equal(await availableSlots(restored,config,async()=>({state:'closed'})),2)
+assert.equal(restoreQueue(home,config.repo).waiting.size,0)
 for(const scenario of ['cancel','changedBase','changedHead','failedAfterApproval','pass']){
  const controller=new AbortController()
  const job={agent:accounts[0],file:'one.js',title:'One',branch:'buffet/1',base:'base',sha:'head',pr:1,text:'true'}

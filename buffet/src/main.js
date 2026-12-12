@@ -13,10 +13,11 @@ if (!fs.existsSync(file)) fs.writeFileSync(file,JSON.stringify({
 },null,2),{mode:0o600,flag:'wx'})
 const config = JSON.parse(fs.readFileSync(file,'utf8'))
 const panels = new Map(config.accounts.map(a=>[a.id,{...a,left:a.total,lines:['Ready']}]))
-const queue = {lines:[file],waiting:new Map()}
+const queue = restoreQueue(home,config.repo)
+queue.lines.push(file)
 panels.set('Queue',queue)
 import {dispatch} from './dispatch.js'
-import {drain} from './queue.js'
+import {drain,restoreQueue} from './queue.js'
 import {sharing} from './share.js'
 config.share=sharing(home,config)
 import {undo} from './undo.js'
