@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {plan,availableSlots,selectBuilders} from '../src/dispatch.js'
+import {plan,availableSlots,selectBuilders,assignClaim} from '../src/dispatch.js'
 const first={provider:'claude',quota:90,left:3},second={provider:'openai',quota:60,left:3}
 const pair=[second,first]
 assert.deepEqual(selectBuilders(pair,2,5),[first,second])
@@ -9,6 +9,16 @@ assert.deepEqual(selectBuilders([first,{...second,quota:0}],2,5),[])
 assert.deepEqual(selectBuilders([first,{...second,left:1}],2,5),[first])
 assert.deepEqual(selectBuilders([first,{...first}],2,5),[])
 assert.equal(first.left,3)
+const expired={...first,id:'A1',quota:0,lines:[]}
+const spare={...first,id:'A2',lines:[]}
+const claimed={n:18,agent:expired,branch:'buffet/18'}
+const messages=[]
+const github={api:async(path,payload)=>messages.push([path,payload.body])}
+await assert.rejects(assignClaim(github,claimed,[expired,second],3),/capacity/)
+await assignClaim(github,claimed,[expired,second,spare],3)
+assert.equal(claimed.agent,spare)
+assert.equal(claimed.branch,'buffet/18')
+assert.deepEqual(messages,[['issues/18/comments','Reassigned from A1 to A2']])
 const queue={waiting:new Map([[42,1000],[43,2000]])}
 const limits={limit:2,maxOpen:3}
 const open=async()=>({state:'open'})
