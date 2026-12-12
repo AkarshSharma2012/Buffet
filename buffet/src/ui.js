@@ -15,35 +15,84 @@ export function queueRows(panel,now=Date.now()){
 }
 export function startUI({config,home,panels,submit},terminal=process){
  const {stdin:i,stdout:o}=terminal
- let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='Tab focus | Ctrl-S stack | Ctrl-Z zoom | arrows resize | /quit'
+ let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last=''
  let drag
  const keys={'\t':'next','\x13':'stack','\x16':'split','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right','\x1b[A':'up','\x1b[B':'down',...config.keys}
  const at=(x,y)=>`\x1b[${y+1};${x+1}H`
  keys['\x10']??='pop'
- const clip=(s,w)=>String(s).replace(/[^ -~]/g,'?').slice(0,Math.max(0,w-1))
+ const clean=s=>String(s).replace(/[\x00-\x1f\x7f-\x9f]/g,' ')
+ const clip=(s,w)=>clean(s).slice(0,Math.max(0,w-1))
+ // Cell buffer: each cell is [char, sgr]. Whole frame is diffed so nothing flickers.
+ function frame(w,h){
+ const grid=Array.from({length:h},()=>Array.from({length:w},()=>[' ','']))
+ const put=(x,y,text,sgr='')=>{
+ if(y<0||y>=h)return
+ ;[...clean(text)].forEach((ch,k)=>{if(x+k>=0&&x+k<w)grid[y][x+k]=[ch,sgr]})
+ }
+ const fill=(x,y,len,sgr)=>put(x,y,' '.repeat(Math.max(0,len)),sgr)
+ const render=()=>grid.map((row,y)=>{
+ let out=at(0,y),cur=null
+ for(const [ch,sgr] of row){if(sgr!==cur){out+='\x1b[0m'+(sgr?`\x1b[${sgr}m`:'');cur=sgr}out+=ch}
+ return out+'\x1b[0m'
+ }).join('')
+ return {put,fill,render}
+ }
+ function bar(pct,width){
+ const n=Math.max(0,Math.min(width,Math.round(pct/100*width)))
+ const color=pct>50?'32':pct>20?'33':'31'
+ return [['█'.repeat(n),color],['░'.repeat(width-n),'90']]
+ }
  function draw(){
- const w=o.columns,h=o.rows
+ const w=Math.max(20,o.columns||80),h=Math.max(8,o.rows||24)
+ const s=frame(w,h), q=panels.get('Queue')
  boxes=tiles([...panels.keys()],w,h-3,layout)
- let out='\x1b[2J'+at(0,0)+'\x1b[1;36m'+clip(' BUFFET   '+note,w)+'\x1b[0m'
+ s.fill(0,0,w,'48;5;236')
+ s.put(1,0,' BUFFET ','1;30;46')
+ const busy=q.waiting?.size?`${q.waiting.size} PR waiting`:'idle'
+ s.put(10,0,`${[...panels.keys()].length-1} agents · ${busy}`,'37;48;5;236')
+ const hint='Tab focus · ^Z zoom · /help'
+ s.put(w-hint.length-1,0,hint,'90;48;5;236')
  for(const b of boxes){
- const p=panels.get(b.id), n=Math.round((p.quota??(100*p.left/p.total))/10)||0
- const head=` ${b.floating?'[float] ':''}${b.id}  ${p.provider||''} ${p.account||''}`
- if(b.floating)for(let row=0;row<b.h;row++)out+=at(b.x,b.y+1+row)+' '.repeat(Math.max(0,b.w-1))
- const rows=[head,...queueRows(p)]
- if(p.total&&config.fields?.usage!==false)rows.push(` [${'#'.repeat(n)}${'.'.repeat(10-n)}] ${p.quota==null?'':p.quota+'% left '}${p.left}/${p.total} calls`)
- if(config.fields?.logs!==false&&b.h>rows.length)rows.push(...p.lines.slice(rows.length-b.h))
- rows.slice(0,Math.max(0,b.h)).forEach((s,j)=>{out+=at(b.x,b.y+j+1)+(j?'':`\x1b[${b.id===layout.focus?config.theme?.active||46:44};30m`)+clip(s,b.w).padEnd(Math.max(0,b.w-1))+'\x1b[0m'})
+ const p=panels.get(b.id), W=Math.max(4,b.w-1), H=Math.max(2,b.h), x=b.x, y=b.y+1
+ const focus=b.id===layout.focus, edge=focus?'36':'90'
+ for(let r=0;r<H;r++)s.fill(x,y+r,W,'')
+ s.put(x,y,'╭'+'─'.repeat(W-2)+'╮',edge)
+ for(let r=1;r<H-1;r++){s.put(x,y+r,'│',edge);s.put(x+W-1,y+r,'│',edge)}
+ s.put(x,y+H-1,'╰'+'─'.repeat(W-2)+'╯',edge)
+ const title=` ${b.floating?'⧉ ':''}${b.id} `, sub=[p.provider,p.account].filter(Boolean).join(' · ')
+ s.put(x+2,y,clip(title,W-3),focus?'1;30;46':'1;37')
+ if(sub)s.put(x+3+title.length,y,clip(` ${sub} `,W-5-title.length),'90')
+ const inner=W-4, rows=[]
+ if(p.total&&config.fields?.usage!==false){
+ const pct=p.quota??Math.round(100*p.left/p.total)
+ rows.push([...bar(pct,Math.min(20,Math.max(4,inner-18))),[` ${p.left}/${p.total} calls${p.quota==null?'':` · ${p.quota}%`}`,'37']])
  }
- const invite=panels.get('Queue').invite
- const show=/\/share\s+add\s/i.test(line)?'/share add ********':line
- o.write(out+at(0,h-2)+clip(invite?'One-time code: '+invite:'',w)+at(0,h-1)+'> '+clip(show.slice(-Math.max(1,w-4)),w-2))
+ for(const r of queueRows(p))rows.push([[r,'33']])
+ if(config.fields?.logs!==false)for(const l of p.lines.slice(-Math.max(0,H-2-rows.length)))rows.push([[l,'']])
+ rows.slice(0,H-2).forEach((parts,r)=>{
+ let cx=x+2
+ for(const [text,sgr] of parts){const t=clip(text,inner+2-(cx-x-2));s.put(cx,y+1+r,t,sgr);cx+=[...t].length}
+ })
  }
- i.setRawMode(true);i.setEncoding('utf8');o.write('\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?2004h')
+ const masked=/\/share\s+add\s/i.test(line)?'/share add ********':line
+ const status=q.invite?`One-time code: ${q.invite}`:note||q.status||''
+ s.fill(0,h-2,w,'')
+ s.put(1,h-2,clip(status,w-1),q.invite?'1;33':'90')
+ s.fill(0,h-1,w,'')
+ s.put(0,h-1,'❯ ','1;36')
+ const shown=clip(masked.slice(-(w-4)),w-2)
+ s.put(2,h-1,shown||'Type a goal, or /help',shown?'':'90')
+ const out='\x1b[?25l'+s.render()+at(2+(shown?[...shown].length:0),h-1)+'\x1b[?25h'
+ if(out!==last){last=out;o.write(out)}
+ }
+ i.setRawMode(true);i.setEncoding('utf8');o.write('\x1b[?1049h\x1b[2J\x1b[?1002h\x1b[?1006h\x1b[?2004h')
+ const resize=()=>{last='';o.write('\x1b[2J');draw()}
+ o.on?.('resize',resize)
  function close(){
  clearInterval(timer)
- i.off('data',receive);i.setRawMode(false)
+ i.off('data',receive);i.setRawMode(false);o.off?.('resize',resize)
  process.off('exit',close)
- o.write('\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?1049l')
+ o.write('\x1b[0m\x1b[?25h\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?1049l')
  }
  function action(a){
  const ids=[...panels.keys()]
@@ -103,7 +152,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  }else if(Object.hasOwn(keys,s))action(keys[s])
  else if(s==='\r'||s==='\n'){
- const cmd=line.trim();line=''
+ const cmd=line.trim();line='';note=''
  const [op,name]=cmd.split(/ +/)
  if(op==='/quit'){submit('/stop');process.exit()}
  try{
@@ -113,7 +162,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(!name)action(op.slice(1))
  else if(panels.has(name))move(layout,name,layout.focus,op==='/split'?'x':'y')
  }else if(cmd)submit(cmd)
- }catch{note='Command failed'}
+ }catch{note='That command failed. Try /help'}
  }else if(['\x7f','\b'].includes(s))line=line.slice(0,-1)
  else if(!s.includes('\x1b'))line+=s.replace(/[\x00-\x1f]/g,'')
  }

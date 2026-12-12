@@ -24,8 +24,21 @@ import {localKey} from './github.js'
 config.share=sharing(home,config)
 import {undo} from './undo.js'
 let active
+const say=message=>{queue.lines.push(message);queue.status=message}
+const HELP='Type a goal to plan, build, review and merge it. /repo OWNER/NAME sets the repo. Also: /stop /resume /undo N /post GOAL /claim N /key /share /save NAME /layout NAME /quit'
+if(!config.repo)say('First run: set a disposable test repo with /repo OWNER/NAME')
+else say(`Ready on ${config.repo}. Type a goal, or /help`)
 function submit(line){
-  if(line==='/stop')return active?.abort()
+  if(line==='/help')return say(HELP)
+  const repo=/^\/repo ([\w-]+\/[\w.-]+)$/.exec(line)
+  if(repo){
+    if(active)return say('Wait for the current goal to finish, or /stop first')
+    config.repo=repo[1]
+    const saved={...config};delete saved.share
+    fs.writeFileSync(file,JSON.stringify(saved,null,2),{mode:0o600})
+    return say(`Repo set to ${config.repo}. Type a goal to start`)
+  }
+  if(line==='/stop'){if(active){active.abort();say('Stopping...')}else say('Nothing is running');return}
   if(line.startsWith('/share ')){
     queue.lines.push('Team grants only. Never share subscription logins.')
     return config.share.command(line).then(value=>{
@@ -36,24 +49,31 @@ function submit(line){
     }).catch(()=>queue.lines.push('Sharing failed'))
   }
   const revert=/^\/undo (\d+)$/.exec(line)
-  if(line==='/key')return queue.lines.push('Public claim key: '+localKey(home).publicKey)
+  if(line==='/key')return say('Public claim key: '+localKey(home).publicKey)
   const resume=line==='/resume'
   const post=/^\/post (.+)$/.exec(line), remote=/^\/claim (\d{1,9})$/.exec(line)
-  if(active||(!resume&&!revert&&!post&&!remote&&line.startsWith('/'))||!config.repo)return queue.lines.push('Busy or missing config: '+file)
-  if(resume&&!queue.reviews?.size)return queue.lines.push('No reviews to resume in this session.')
+  if(active)return say('Busy with the current goal. Use /stop to cancel it')
+  if(!resume&&!revert&&!post&&!remote&&line.startsWith('/'))return say(`Unknown command ${line.split(' ')[0]}. Try /help`)
+  if(!config.repo)return say('Set a repo first: /repo OWNER/NAME')
+  if(resume&&!queue.reviews?.size)return say('No reviews to resume in this session')
   active=new AbortController()
+  say(post?'Planning and posting tasks...':remote?`Claiming #${remote[1]}...`:resume?'Resuming reviews...':revert?`Reverting #${revert[1]}...`:`Planning: ${line}`)
   const launch=resume?resumeReviews:post?postGoal:remote?claimRemote:dispatch
   const work=revert?undo(home,config.repo,revert[1],active.signal):launch({finish:ctx=>drain(ctx,home),config,panels,home,goal:post?post[1]:line,n:remote&&Number(remote[1]),signal:active.signal})
   work
-    .then(()=>queue.lines.push('Batch complete'))
-    .catch(()=>{active.abort();queue.lines.push('Stopped. Check provider, budget and GitHub.')})
+    .then(()=>say('Done. Type another goal'))
+    .catch(error=>{
+      active.abort()
+      const reason=error?.name==='AbortError'?'stopped':String(error?.message||'error').split('\n')[0].replace(/[^\w .:#/-]/g,'').slice(0,80)
+      say(`Stopped: ${reason}. Check jcode login, gh auth, budget and repo`)
+    })
     .finally(()=>active=null)
 }
 import {refresh} from './usage.js'
 if(process.stdin.isTTY && process.stdout.isTTY){
- const poll=()=>refresh(config.accounts.map(a=>panels.get(a.id)))
- await poll()
- setInterval(poll,60000).unref()
+ const poll=()=>refresh(config.accounts.map(a=>panels.get(a.id))).catch(()=>{})
  startUI({config,home,panels,submit})
+ poll()
+ setInterval(poll,60000).unref()
 }
 else console.log('BUFFET |',...panels.keys())
