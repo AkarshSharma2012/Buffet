@@ -29,7 +29,7 @@ Supply broker environment via secret manager: `TEAM_URL` (trusted HTTPS chat com
 
 ## Validation scope
 
-`npm test` is offline. Optional `BUFFET_SMOKE=yes` and `BUFFET_E2E=yes` tests write to a hardcoded private sandbox. The latter uses scripted providers, checks the exact committed file locally and publishes real GitHub commit statuses, including an intentional failure and repair. It does not run hosted CI. Sharing tests use two temporary app profiles and loopback servers with fake inference. Windows startup checked. macOS and live AI unverified. Popouts stay within the terminal. Not production-ready.
+`npm test` is offline. Optional `BUFFET_SMOKE=yes` and `BUFFET_E2E=yes` tests write to a hardcoded private sandbox. The latter uses scripted providers, checks the exact committed file locally and publishes real GitHub commit statuses, including an intentional failure and repair. It does not run hosted CI. Sharing tests use separate processes and temporary home directories on one host. The giver exits before redemption. A restarted receiver calls a loopback broker with simulated inference, then loses access on revocation. Windows startup checked. macOS and live AI unverified. Popouts stay within the terminal. Not production-ready.
 
 ---
 
