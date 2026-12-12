@@ -11,6 +11,11 @@ assert.throws(()=>ciState(checks,statuses,['lint']),/requiredCI/)
 const i={number:1,id:1,user:{id:2},state:'open',labels:[{name:'buffet'}],title:'test',body:'test'}
 assert.ok(trusted(i,i))
 assert.ok(!trusted(null,i))
+for(const changes of [{id:undefined},{number:0},{user:{}},{labels:null},{pull_request:{}},{title:null}]){
+ const bad={...i,...changes}
+ assert.equal(trusted(bad,bad),false)
+}
+assert.equal(trusted(i,null),false)
 for(const change of [{id:2},{user:{id:3}},{body:'edited'},{labels:[]},{state:'closed'}])assert.ok(!trusted(i,{...i,...change}))
 if(process.env.BUFFET_SMOKE==='yes'){
  const g=github('AkarshSharma2012/buffet-sandbox-20261211-2235',new AbortController().signal)

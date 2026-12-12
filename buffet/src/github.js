@@ -2,7 +2,11 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 const exec=promisify(execFile)
 export function trusted(record,i){
- return !!record && record.id===i.id && record.number===i.number && record.user.id===i.user.id && i.state==='open' && !i.pull_request && record.title===i.title && record.body===i.body && i.labels.some(l=>l.name==='buffet')
+ if(!record||!i||record.pull_request||i.pull_request||i.state!=='open')return false
+ if(![record.id,record.number,record.user?.id].every(n=>Number.isSafeInteger(n)&&n>0))return false
+ if(typeof record.title!=='string'||!record.title.trim()||typeof record.body!=='string')return false
+ return record.id===i.id&&record.number===i.number&&record.user.id===i.user?.id&&
+  record.title===i.title&&record.body===i.body&&Array.isArray(i.labels)&&i.labels.some(l=>l?.name==='buffet')
 }
 function validateCI(required){
  if(!Array.isArray(required)||required.some(name=>typeof name!=='string'||!/^(check|status):\S[^\r\n]*$/.test(name)))throw Error('invalid requiredCI')
@@ -35,10 +39,12 @@ export function github(repo,signal,required=[]){
  },
  async create(title){
  const issue=await api('issues',{title,body:'Managed by Buffet',labels:['buffet']})
+ if(!trusted(issue,issue)||issue.title!==title||issue.body!=='Managed by Buffet')throw Error('invalid issue receipt')
  records.set(issue.number,issue)
  return issue.number
  },
  async claim(n,id){
+ if(!records.has(n))throw Error('untrusted')
  const issue=await api(`issues/${n}`)
  if(!trusted(records.get(n),issue))throw Error('untrusted')
  records.delete(n)
