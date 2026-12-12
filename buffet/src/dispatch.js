@@ -4,6 +4,20 @@ export function trackPR(queue,pr,now=Date.now()){
  queue.waiting??=new Map()
  if(!queue.waiting.has(pr))queue.waiting.set(pr,now)
 }
+export async function availableSlots(queue,config,api){
+ const waiting=queue.waiting??new Map()
+ for(const pr of waiting.keys()){
+ const {state}=await api(`pulls/${pr}`)
+ if(state==='closed')waiting.delete(pr)
+ else if(state!=='open')throw Error('unknown PR status')
+ }
+ const slots=Math.min(config.maxOpen,config.limit-waiting.size)
+ if(slots<1){
+ queue.lines?.push('Queue full. Resolve pending PRs before retrying.')
+ throw Error('capacity')
+ }
+ return slots
+}
 export function rank(agents,except){
  return agents.filter(a=>a.left>0&&a.quota!==0&&a.provider!==except?.provider).sort((a,b)=>(b.quota??-1)-(a.quota??-1)||b.left-a.left)
 }
@@ -44,12 +58,13 @@ export async function dispatch({config,panels,goal,signal,run,finish}){
  if(config.accounts.some(a=>!/^([A-QS-Z])\d+$/.test(a.id))||new Set(config.accounts.map(a=>a.id)).size!==config.accounts.length)throw Error('agents')
  const agents=config.accounts.map(a=>panels.get(a.id))
  const g=github(config.repo,signal), ask=meter(config,agents,signal,run)
+ const slots=await availableSlots(panels.get('Queue'),config,g.api)
  const {tree,truncated}=await g.api('git/trees/main?recursive=1')
  if(truncated||!Array.isArray(tree))throw Error('incomplete inventory')
  const pending=await plan(agents,ask,goal,tree)
  await g.init()
  do{
- const team=rank(agents).slice(0,Math.min(config.limit,config.maxOpen,pending.length))
+ const team=rank(agents).slice(0,Math.min(slots,pending.length))
  if(!team.length)throw Error('capacity')
  team[0].lines.push(`Leading ${pending.length} remaining`)
  const jobs=await Promise.all(team.map(async agent=>{
