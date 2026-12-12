@@ -51,7 +51,15 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  }
  if(attempt===2)throw Error('repair limit')
  j.agent.lines.push(`Repair #${j.pr}`)
+ const previous=j.sha
  await build(g,ask,j,feedback)
+ // The Contents API can publish before the PR read model catches up.
+ for(let poll=0;poll<10;poll++){
+ const pr=await g.api(`pulls/${j.pr}`)
+ if(pr.head.sha===j.sha)break
+ if(pr.head.sha!==previous||pr.state!=='open')throw Error('PR changed during repair')
+ await delay(1000,null,{signal})
+ }
  }
  }
  try{
