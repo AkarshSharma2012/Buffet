@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {tmpdir} from 'node:os'
-import {dispatch,rank,trackPR,availableSlots} from '../src/dispatch.js'
+import {dispatch,rank,trackPR,availableSlots,resumeReviews} from '../src/dispatch.js'
 import {restoreQueue} from '../src/queue.js'
 import {drain} from '../src/queue.js'
 const accounts=['openai','claude'].map((provider,i)=>({provider,id:'A'+i,total:20,left:20,lines:[]}))
@@ -56,8 +56,10 @@ if(process.env.BUFFET_E2E==='yes'){
  const result=q.goal?{tasks:[1,2,3].map(n=>({file:`probe${stamp}_${n}.js`,title:`Add constant ${n}`}))}:q.text?{approve:true,reason:'Valid constant'}:{text:`const value=${value}`}
  return {stdout:JSON.stringify({type:'done',provider:args[1],text:JSON.stringify(result)})}
  }
- await dispatch({config,panels,goal:'Add three constants',signal:new AbortController().signal,run,finish:async ctx=>{
- sizes.push(ctx.jobs.length)
+ panels.set('Queue',restoreQueue(home,config.repo))
+ const stop=new AbortController()
+ const finish=async ctx=>{
+ assert.equal(restoreQueue(home,config.repo).waiting.size,ctx.jobs.length)
  const readCI=ctx.g.ci, tested=new Set()
  const ci=async sha=>{
    if(!tested.has(sha)){
@@ -73,7 +75,16 @@ if(process.env.BUFFET_E2E==='yes'){
  }
  await drain({...ctx,g:{...ctx.g,ci}},home)
  console.log('Merged',ctx.jobs.map(j=>j.pr))
- }})
+ }
+ await assert.rejects(dispatch({config,panels,goal:'Add three constants',signal:stop.signal,run,finish:async ctx=>{
+ sizes.push(ctx.jobs.length)
+ if(sizes.length===2)stop.abort()
+ await finish(ctx)
+ }}),{name:'AbortError'})
+ assert.equal(restoreQueue(home,config.repo).waiting.size,1)
+ await resumeReviews({config,panels,signal:new AbortController().signal,run,finish})
+ assert.equal(restoreQueue(home,config.repo).waiting.size,0)
+ assert.equal(panels.get('Queue').reviews.size,0)
  assert.deepEqual(sizes,[2,1]);assert.equal(panels.size,3)
  assert.equal(failures,1);assert.equal(repairs,1)
 }
