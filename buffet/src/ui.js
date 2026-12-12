@@ -8,6 +8,11 @@ export function preset(home,name,value){
 }
 import {tiles,arrange,move,pop} from './layout.js'
 export {tiles}
+export function queueRows(panel,now=Date.now()){
+ if(!panel.waiting)return []
+ return [`${panel.waiting.size} waiting`,...[...panel.waiting].map(([pr,start])=>
+  `#${pr} ${Math.max(0,Math.floor((now-start)/1000))}s`)]
+}
 export function startUI({config,home,panels,submit},terminal=process){
  const {stdin:i,stdout:o}=terminal
  let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='Tab focus | Ctrl-S stack | Ctrl-Z zoom | arrows resize | /quit'
@@ -24,7 +29,9 @@ export function startUI({config,home,panels,submit},terminal=process){
  const p=panels.get(b.id), n=Math.round((p.quota??(100*p.left/p.total))/10)||0
  const head=` ${b.floating?'[float] ':''}${b.id}  ${p.provider||''} ${p.account||''}`
  if(b.floating)for(let row=0;row<b.h;row++)out+=at(b.x,b.y+1+row)+' '.repeat(Math.max(0,b.w-1))
- const rows=[head,...(p.total&&config.fields?.usage!==false?[` [${'#'.repeat(n)}${'.'.repeat(10-n)}] ${p.quota==null?'':p.quota+'% left '}${p.left}/${p.total} calls`]:[]),...(config.fields?.logs===false?[]:p.lines.slice(-Math.max(1,b.h-2)))]
+ const rows=[head,...queueRows(p)]
+ if(p.total&&config.fields?.usage!==false)rows.push(` [${'#'.repeat(n)}${'.'.repeat(10-n)}] ${p.quota==null?'':p.quota+'% left '}${p.left}/${p.total} calls`)
+ if(config.fields?.logs!==false&&b.h>rows.length)rows.push(...p.lines.slice(rows.length-b.h))
  rows.slice(0,Math.max(0,b.h)).forEach((s,j)=>{out+=at(b.x,b.y+j+1)+(j?'':`\x1b[${b.id===layout.focus?config.theme?.active||46:44};30m`)+clip(s,b.w).padEnd(Math.max(0,b.w-1))+'\x1b[0m'})
  }
  const invite=panels.get('Queue').invite

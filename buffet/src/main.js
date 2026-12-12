@@ -13,7 +13,7 @@ if (!fs.existsSync(file)) fs.writeFileSync(file,JSON.stringify({
 },null,2),{mode:0o600,flag:'wx'})
 const config = JSON.parse(fs.readFileSync(file,'utf8'))
 const panels = new Map(config.accounts.map(a=>[a.id,{...a,left:a.total,lines:['Ready']}]))
-const queue = {lines:['0 waiting',file]}
+const queue = {lines:[file],waiting:new Map()}
 panels.set('Queue',queue)
 import {dispatch} from './dispatch.js'
 import {drain} from './queue.js'

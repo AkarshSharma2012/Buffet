@@ -1,5 +1,9 @@
 import {clean,build,meter} from './builder.js'
 import {github} from './github.js'
+export function trackPR(queue,pr,now=Date.now()){
+ queue.waiting??=new Map()
+ if(!queue.waiting.has(pr))queue.waiting.set(pr,now)
+}
 export function rank(agents,except){
  return agents.filter(a=>a.left>0&&a.quota!==0&&a.provider!==except?.provider).sort((a,b)=>(b.quota??-1)-(a.quota??-1)||b.left-a.left)
 }
@@ -53,6 +57,7 @@ export async function dispatch({config,panels,goal,signal,run,finish}){
  const job={...task,agent,...await g.claim(await g.create(task.title),agent.id)}
  agent.lines.push(`Claimed #${job.n}`)
  await build(g,ask,job)
+ trackPR(panels.get('Queue'),job.pr)
  return job
  }))
  if(!finish)return jobs
