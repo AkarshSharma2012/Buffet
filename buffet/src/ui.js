@@ -8,8 +8,8 @@ export function preset(home,name,value){
 }
 import {tiles,arrange,move,pop} from './layout.js'
 export {tiles}
-export function startUI({config,home,panels,submit}){
- const {stdin:i,stdout:o}=process
+export function startUI({config,home,panels,submit},terminal=process){
+ const {stdin:i,stdout:o}=terminal
  let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='Tab focus | Ctrl-S stack | Ctrl-Z zoom | arrows resize | /quit'
  let drag
  const keys={'\t':'next','\x13':'stack','\x16':'split','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right','\x1b[A':'up','\x1b[B':'down',...config.keys}
@@ -28,11 +28,16 @@ export function startUI({config,home,panels,submit}){
  rows.slice(0,Math.max(0,b.h)).forEach((s,j)=>{out+=at(b.x,b.y+j+1)+(j?'':`\x1b[${b.id===layout.focus?config.theme?.active||46:44};30m`)+clip(s,b.w).padEnd(Math.max(0,b.w-1))+'\x1b[0m'})
  }
  const invite=panels.get('Queue').invite
- const show=line.startsWith('/share add ')?'/share add ********':line
+ const show=/\/share\s+add\s/i.test(line)?'/share add ********':line
  o.write(out+at(0,h-2)+clip(invite?'One-time code: '+invite:'',w)+at(0,h-1)+'> '+clip(show.slice(-Math.max(1,w-4)),w-2))
  }
- i.setRawMode(true);i.setEncoding('utf8');o.write('\x1b[?1049h\x1b[?1002h\x1b[?1006h')
- process.on('exit',()=>o.write('\x1b[?1006l\x1b[?1002l\x1b[?1049l'))
+ i.setRawMode(true);i.setEncoding('utf8');o.write('\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?2004h')
+ function close(){
+ clearInterval(timer)
+ i.off('data',receive);i.setRawMode(false)
+ process.off('exit',close)
+ o.write('\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?1049l')
+ }
  function action(a){
  const ids=[...panels.keys()]
  if(a==='next')layout.focus=ids[(ids.indexOf(layout.focus)+1)%ids.length]
@@ -40,7 +45,29 @@ export function startUI({config,home,panels,submit}){
  else if(a==='pop')pop(layout,layout.focus)
  else arrange(layout,boxes.find(b=>b.id===layout.focus),a)
  }
- i.on('data',s=>{
+ let pending='',paste=false
+ function receive(chunk){
+ if(chunk.includes('\x03')){
+ line=pending='';paste=false;submit('/stop');draw();return
+ }
+ pending+=chunk
+ while(pending){
+ if(pending.startsWith('\x1b[')&&!/^\x1b\[[0-?]*[ -/]*[@-~]/.test(pending)){
+ if(pending.length<64)break
+ pending='';break
+ }
+ if(pending==='\x1b')break
+ const s=/^\x1b\[[0-?]*[ -/]*[@-~]/.exec(pending)?.[0]??pending[0]
+ pending=pending.slice(s.length)
+ if(s==='\x1b[200~')paste=true
+ else if(s==='\x1b[201~')paste=false
+ else if(paste)line+=s.startsWith('\x1b')?'':s.replace(/[\x00-\x1f\x7f]/g,' ')
+ else if(s==='\x15')line=''
+ else key(s)
+ }
+ draw()
+ }
+ function key(s){
  const mouse=/^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(s)
  if(mouse){
  const [,button,x,y,type]=mouse
@@ -67,8 +94,7 @@ export function startUI({config,home,panels,submit}){
  if(button==='2')action(box.parents[0]?.node.axis==='x'?'stack':'split')
  if(button==='1')action('zoom')
  }
- }else if(keys[s])action(keys[s])
- else if(s==='\x03'){submit('/stop');process.exit()}
+ }else if(Object.hasOwn(keys,s))action(keys[s])
  else if(s==='\r'||s==='\n'){
  const cmd=line.trim();line=''
  const [op,name]=cmd.split(/ +/)
@@ -83,7 +109,10 @@ export function startUI({config,home,panels,submit}){
  }catch{note='Command failed'}
  }else if(['\x7f','\b'].includes(s))line=line.slice(0,-1)
  else if(!s.includes('\x1b'))line+=s.replace(/[\x00-\x1f]/g,'')
+ }
  draw()
- })
- draw();setInterval(draw,250)
+ const timer=setInterval(draw,250)
+ process.once('exit',close)
+ i.on('data',receive)
+ return close
 }
