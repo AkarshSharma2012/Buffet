@@ -4,7 +4,10 @@ for(const provider of ['openai','claude']){
  const agent={provider,left:2,lines:[]}
  const ask=meter({budget:1},[agent],new AbortController().signal,async(cmd,args)=>{
  assert.equal(args[1],provider)
- return {stdout:'{"text":"const ok=true"}'}
+ assert.ok(args.includes('--ndjson'))
+ const events=[{type:'start'},{type:'text_delta',text:'partial'},
+ {type:'done',provider,text:JSON.stringify({text:'const ok=true'})}]
+ return {stdout:events.map(e=>JSON.stringify(e)).join('\r\n')}
  })
  const job={agent,file:'test.js'}
  await build({api:async()=>({tree:[]}),publish:j=>j.pr=3},ask,job)
@@ -14,3 +17,8 @@ for(const provider of ['openai','claude']){
 }
 assert.throws(()=>validate('bad.js','const'))
 assert.throws(()=>validate('x.md','password=example'))
+for(const type of ['error','tool_exec','interrupted','text_delta']){
+ const agent={provider:'openai',left:1}
+ const ask=meter({budget:1},[agent],new AbortController().signal,async()=>({stdout:JSON.stringify({type,text:'{}'})}))
+ await assert.rejects(ask(agent,{}))
+}
