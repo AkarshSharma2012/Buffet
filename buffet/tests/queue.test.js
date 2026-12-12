@@ -32,16 +32,35 @@ for(const scenario of ['changedBase','changedHead','failedAfterApproval','pass']
  assert.ok(!panels.has('R1'))
 }
 if(process.env.BUFFET_E2E==='yes'){
+ config.requireCI=true
+ let failures=0,repairs=0
  const stamp=Date.now(),sizes=[]
  const run=async(cmd,args)=>{
  const q=JSON.parse(args.at(-1).slice(args.at(-1).indexOf('{')))
- const result=q.goal?{tasks:[1,2,3].map(n=>({file:`probe${stamp}_${n}.js`,title:`Add constant ${n}`}))}:q.text?{approve:true,reason:'Valid constant'}:{text:`const value=${q.file.at(-4)}`}
+ if(q.text)assert.equal(q.text,`const value=${q.file.at(-4)}`)
+ if(q.feedback)repairs++
+ const value=q.file?.endsWith('_1.js')&&!q.feedback?0:q.file?.at(-4)
+ const result=q.goal?{tasks:[1,2,3].map(n=>({file:`probe${stamp}_${n}.js`,title:`Add constant ${n}`}))}:q.text?{approve:true,reason:'Valid constant'}:{text:`const value=${value}`}
  return {stdout:JSON.stringify(result)}
  }
  await dispatch({config,panels,goal:'Add three constants',signal:new AbortController().signal,run,finish:async ctx=>{
  sizes.push(ctx.jobs.length)
- await drain(ctx,tmpdir())
+ const readCI=ctx.g.ci, tested=new Set()
+ const ci=async sha=>{
+   if(!tested.has(sha)){
+     const job=ctx.jobs.find(j=>j.sha===sha)
+     const blob=await ctx.g.api(`contents/${job.file}?ref=${sha}`)
+     const source=Buffer.from(blob.content,'base64').toString()
+     const ok=source===`const value=${job.file.at(-4)}`
+     if(!ok)failures++
+     await ctx.g.api(`statuses/${sha}`,{context:'buffet-sandbox/constant',state:ok?'success':'failure'})
+     tested.add(sha)
+   }
+   return readCI(sha)
+ }
+ await drain({...ctx,g:{...ctx.g,ci}},home)
  console.log('Merged',ctx.jobs.map(j=>j.pr))
  }})
  assert.deepEqual(sizes,[2,1]);assert.equal(panels.size,3)
+ assert.equal(failures,1);assert.equal(repairs,1)
 }
