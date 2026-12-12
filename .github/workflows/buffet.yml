@@ -1,0 +1,26 @@
+name: buffet
+on:
+  push:
+    paths: ['buffet/**', '.github/workflows/buffet.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: buffet
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Offline suite only. Sandbox and live-provider tests stay opt-in.
+      - run: npm test
+      - run: npm start
