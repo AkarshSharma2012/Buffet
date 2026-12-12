@@ -9,7 +9,7 @@ panels.set('Queue',{lines:[]})
 const config={repo:'AkarshSharma2012/buffet-sandbox-20261211-2235',accounts,limit:2,maxOpen:2,reviewers:2,budget:20,requireCI:false}
 assert.equal(rank(accounts,accounts[0])[0],accounts[1])
 await assert.rejects(drain({config,jobs:[1,2,3]}),/capacity/)
-import {mkdtempSync} from 'node:fs'
+import {mkdtempSync,readFileSync} from 'node:fs'
 const home=mkdtempSync(tmpdir()+'/queue-')
 const originalQueue=restoreQueue(home,config.repo)
 trackPR(originalQueue,17,1234)
@@ -43,6 +43,10 @@ for(const scenario of ['cancel','changedBase','changedHead','failedAfterApproval
  else await assert.rejects(work,/stale|changed/)
  assert.equal(merges,Number(scenario==='pass'))
  assert.ok(!panels.has('R1'))
+ const log=readFileSync(`${home}/review-1.log`,'utf8')
+ assert.match(log,/Review #1 by A1 \(claude\) for A0 at head/)
+ if(scenario==='cancel')assert.match(log,/Review cancelled/)
+ else assert.match(log,/A1: Approved: ok\nVerdict posted/)
 }
 if(process.env.BUFFET_E2E==='yes'){
  config.requireCI=true
