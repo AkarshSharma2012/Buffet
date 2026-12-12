@@ -2,16 +2,14 @@ import {setTimeout as delay} from 'node:timers/promises'
 import fs from 'node:fs'
 import path from 'node:path'
 import {receipt} from './undo.js'
-import {rank} from './dispatch.js'
+import {rank,trackPR} from './dispatch.js'
 import {build,clean} from './builder.js'
 
 export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  if(!Number.isInteger(config.reviewers)||config.reviewers<1||jobs.length>config.limit)throw Error('capacity')
  signal?.throwIfAborted()
- const q=panels.get('Queue'),start=Date.now(),waiting=new Set(jobs)
- function refresh(){q.lines=[`${waiting.size} waiting`,...[...waiting].map(j=>`#${j.pr} ${Math.floor((Date.now()-start)/1000)}s`)]}
- refresh()
- const clock=setInterval(refresh,1000)
+ const q=panels.get('Queue')
+ for(const j of jobs)trackPR(q,j.pr)
  async function check(j){
  for(let i=0;i<60;i++){
  const state=await g.ci(j.sha)
@@ -66,7 +64,6 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  }
  }
  }
- try{
  for(let i=0;i<jobs.length;i+=config.reviewers)await Promise.all(jobs.slice(i,i+config.reviewers).map(review))
  for(const j of jobs){
  const base=(await g.api('git/ref/heads/main')).object.sha
@@ -88,9 +85,8 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  signal?.throwIfAborted()
  const result=await g.api(`pulls/${j.pr}/merge`,{sha:j.sha,merge_method:'squash'},'PUT')
  if(!result.merged)throw Error('merge failed')
+ q.waiting.delete(j.pr)
  fs.writeFileSync(receipt(home,config.repo,j.pr),result.sha,{mode:0o600})
  j.agent.lines.push(`Merged #${j.pr}`)
- waiting.delete(j);refresh()
  }
- }finally{clearInterval(clock)}
 }

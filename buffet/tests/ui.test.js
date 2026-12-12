@@ -1,4 +1,5 @@
-import {tiles,preset,startUI} from '../src/ui.js'
+import {tiles,preset,startUI,queueRows} from '../src/ui.js'
+import {trackPR} from '../src/dispatch.js'
 import {EventEmitter} from 'node:events'
 const input=Object.assign(new EventEmitter(),{setRawMode(){},setEncoding(){}})
 const commands=[],frames=[]
@@ -6,6 +7,13 @@ const output={columns:100,rows:24,write:s=>frames.push(s)}
 import assert from 'node:assert/strict'
 import {mkdtempSync} from 'node:fs'
 import {tmpdir} from 'node:os'
+const queue={lines:['Ready']}
+trackPR(queue,12,1000)
+trackPR(queue,15,4500)
+trackPR(queue,12,5000)
+assert.deepEqual(queueRows(queue,6500),['2 waiting','#12 5s','#15 2s'])
+queue.waiting.delete(12)
+assert.deepEqual(queueRows(queue,8500),['1 waiting','#15 4s'])
 const home=mkdtempSync(tmpdir()+'/buffet-')
 const state={ratio:.4,focus:'B'}
 preset(home,'pair',state)
