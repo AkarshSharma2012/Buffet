@@ -1,6 +1,29 @@
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
+import {sign,verify} from 'node:crypto'
 const exec=promisify(execFile)
+const TTL=3600000
+const FILE=/^(?:[\w-]+\/)*[\w-]+\.(js|json|md)$/
+function payload(repo,issue,file,exp){
+ return Buffer.from(JSON.stringify(['buffet-issue-v1',repo.toLowerCase(),issue.id,issue.number,issue.user?.id,issue.title,file,exp]))
+}
+// Signs only the creator-controlled marker. Callers must still verify author permissions on GitHub.
+export function signIssue(repo,issue,file,privateKey,now=Date.now()){
+ if(!FILE.test(file)||!trusted(issue,issue))throw Error('invalid issue')
+ const exp=now+TTL
+ const signature=sign(null,payload(repo,issue,file,exp),privateKey).toString('base64url')
+ return `Managed by Buffet\nFile: ${file}\n<!-- buffet:v1:${exp}:${signature} -->`
+}
+export function readIssue(repo,issue,publicKey,now=Date.now()){
+ try{
+ const match=/^Managed by Buffet\nFile: ([^\n]+)\n<!-- buffet:v1:(\d{1,16}):([A-Za-z0-9_-]{86}) -->$/.exec(issue?.body)
+ if(!match||!trusted(issue,issue))return null
+ const [,file,expText,signature]=match, exp=Number(expText)
+ if(!FILE.test(file)||!Number.isSafeInteger(exp)||now>=exp||exp-now>TTL)return null
+ if(!verify(null,payload(repo,issue,file,exp),publicKey,Buffer.from(signature,'base64url')))return null
+ return {title:issue.title,file}
+ }catch{return null}
+}
 export function trusted(record,i){
  if(!record||!i||record.pull_request||i.pull_request||i.state!=='open')return false
  if(![record.id,record.number,record.user?.id].every(n=>Number.isSafeInteger(n)&&n>0))return false
