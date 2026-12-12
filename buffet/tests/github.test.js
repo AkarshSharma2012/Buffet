@@ -1,5 +1,13 @@
-import {trusted,github} from '../src/github.js'
+import {trusted,github,ciState} from '../src/github.js'
 import assert from 'node:assert/strict'
+const checks={total_count:1,check_runs:[{name:'lint',status:'completed',conclusion:'success'}]}
+const statuses={total_count:1,state:'success',statuses:[{context:'tests',state:'success'}]}
+assert.equal(ciState(checks,statuses,['check:lint','status:tests']),'passed')
+assert.equal(ciState(checks,statuses,['check:tests']),'pending')
+assert.equal(ciState(checks,statuses,['status:build']),'pending')
+assert.equal(ciState(checks,{...statuses,state:'failure'},['status:tests']),'failed')
+assert.equal(ciState({total_count:0,check_runs:[]},{total_count:0,statuses:[]},['check:tests']),'pending')
+assert.throws(()=>ciState(checks,statuses,['lint']),/requiredCI/)
 const i={number:1,id:1,user:{id:2},state:'open',labels:[{name:'buffet'}],title:'test',body:'test'}
 assert.ok(trusted(i,i))
 assert.ok(!trusted(null,i))
