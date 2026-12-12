@@ -6,6 +6,14 @@ export function clean(text){
  if(typeof text!=='string'||!text.trim()||text.length>10000||/gh[pousr]_|github_pat_|sk-|AKIA|PRIVATE KEY|(?:password|secret|token|api.key)\s*[:=]|[\w+/]{48}/i.test(text))throw Error('unsafe content')
  return text
 }
+function finalText(stdout){
+ const events=stdout.trim().split(/\r?\n/).map(line=>JSON.parse(line))
+ const last=events.at(-1)
+ if(last?.type!=='done'||typeof last.text!=='string'||events.some(e=>
+   ['error','interrupted','tool_start','tool_exec'].includes(e.type)||(e.type==='done'&&e!==last)
+ ))throw Error('incomplete or unsafe provider turn')
+ return last.text
+}
 export function meter(config,agents,signal,run=promisify(execFile)){
  let left=config.budget
  return async (agent,task)=>{
@@ -13,8 +21,12 @@ export function meter(config,agents,signal,run=promisify(execFile)){
  if(!agents.includes(agent)||!(agent.left>0&&left>0)||!['openai','claude'].includes(agent.provider))throw Error('budget or provider')
  const prompt='Return only JSON, no markdown. '+clean(JSON.stringify(task))
  left--;agent.left--
- const {stdout}=agent.shared?await config.share.run(agent.provider,prompt,signal):await run('jcode',['--provider',agent.provider,'--tool-profile','none','run',prompt],{signal,timeout:180000,cwd:os.tmpdir()})
- return JSON.parse(clean(stdout.trim().replace(/^```(?:json)?\s*|\s*```$/g,'')))
+ const {stdout}=agent.shared?await config.share.run(agent.provider,prompt,signal):await run('jcode',[
+   '--provider',agent.provider,'--tool-profile','none','--quiet','run','--ndjson','--',prompt
+ ],{signal,timeout:180000,cwd:os.tmpdir()})
+ signal.throwIfAborted()
+ const text=agent.shared?stdout:finalText(stdout)
+ return JSON.parse(clean(text.trim().replace(/^```(?:json)?\s*|\s*```$/g,'')))
  }
 }
 export function validate(file,text){

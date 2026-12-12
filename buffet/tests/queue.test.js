@@ -41,7 +41,7 @@ if(process.env.BUFFET_E2E==='yes'){
  if(q.feedback)repairs++
  const value=q.file?.endsWith('_1.js')&&!q.feedback?0:q.file?.at(-4)
  const result=q.goal?{tasks:[1,2,3].map(n=>({file:`probe${stamp}_${n}.js`,title:`Add constant ${n}`}))}:q.text?{approve:true,reason:'Valid constant'}:{text:`const value=${value}`}
- return {stdout:JSON.stringify(result)}
+ return {stdout:JSON.stringify({type:'done',provider:args[1],text:JSON.stringify(result)})}
  }
  await dispatch({config,panels,goal:'Add three constants',signal:new AbortController().signal,run,finish:async ctx=>{
  sizes.push(ctx.jobs.length)
