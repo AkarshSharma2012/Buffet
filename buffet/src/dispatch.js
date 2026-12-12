@@ -23,6 +23,22 @@ export async function availableSlots(queue,config,api){
 export function rank(agents,except){
  return agents.filter(a=>a.left>0&&a.quota!==0&&a.provider!==except?.provider).sort((a,b)=>(b.quota??-1)-(a.quota??-1)||b.left-a.left)
 }
+export function selectBuilders(agents,slots,calls){
+ // Parallel siblings require a second review after earlier merges move main.
+ const ranked=rank(agents)
+ for(let size=Math.min(slots,ranked.length,Math.floor((calls+1)/3));size>0;size--){
+ const team=ranked.slice(0,size)
+ const remaining=ranked.map(a=>({...a,left:a.left-Number(team.includes(a))}))
+ const reviews=[...team,...team.slice(1)]
+ if(reviews.every(author=>{
+ const reviewer=rank(remaining,author)[0]
+ if(!reviewer)return false
+ reviewer.left--
+ return true
+ }))return team
+ }
+ return []
+}
 function eligible(file){
  if(typeof file!=='string'||!/^(?:[\w-]+\/)*[\w-]+\.(js|md|json)$/.test(file))return false
  if(/credential|secret|password|token|private[_-]?key|api[_-]?key/i.test(file))return false
@@ -86,8 +102,11 @@ export async function dispatch({config,panels,goal,signal,run,finish}){
  const pending=await plan(agents,ask,goal,tree)
  await g.init()
  do{
- const team=rank(agents).slice(0,Math.min(slots,pending.length))
- if(!team.length)throw Error('capacity')
+ const team=selectBuilders(agents,Math.min(slots,pending.length),budget.left)
+ if(!team.length){
+ panels.get('Queue').lines.push('No capacity for both build and independent review.')
+ throw Error('capacity')
+ }
  team[0].lines.push(`Leading ${pending.length} remaining`)
  const jobs=await Promise.all(team.map(async agent=>{
  const task=pending.shift()
