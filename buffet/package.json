@@ -1,1 +1,1 @@
-{"name":"buffet-terminal","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"start":"node src/main.js","test":"node --test tests/*.test.js"}}
+{"name":"buffet-terminal","private":true,"type":"module","engines":{"node":">=24"},"bin":{"buffet":"src/main.js"},"scripts":{"start":"node src/main.js","test":"node --test tests/*.test.js"}}
