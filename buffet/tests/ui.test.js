@@ -1,4 +1,8 @@
-import {tiles,preset} from '../src/ui.js'
+import {tiles,preset,startUI} from '../src/ui.js'
+import {EventEmitter} from 'node:events'
+const input=Object.assign(new EventEmitter(),{setRawMode(){},setEncoding(){}})
+const commands=[],frames=[]
+const output={columns:100,rows:24,write:s=>frames.push(s)}
 import assert from 'node:assert/strict'
 import {mkdtempSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -27,6 +31,16 @@ const windows=tiles(ids,80,20,floated)
 assert.equal(windows.at(-1).floating,true)
 assert.equal(windows.at(-1).id,'B')
 assert.equal(windows[1].h,20)
+const close=startUI({config:{},home,panels:new Map([['Queue',{lines:[]}]]),submit:s=>commands.push(s)}, {stdin:input,stdout:output})
+const feed=s=>input.emit('data',s)
+feed('/st');feed('op\r\n')
+assert.deepEqual(commands,['/stop'])
+feed('\x1b[20');feed('0~  /share add example\n/undo 3\x1b[201~')
+assert.equal(commands.length,1)
+assert.ok(!frames.join('').includes('example'))
+feed('\x15');feed('hello\x03ignored')
+assert.deepEqual(commands,['/stop','/stop'])
+close()
 arrange(floated,windows.at(-1),'left')
 assert.ok(tiles(ids,80,20,floated).at(-1).x<windows.at(-1).x)
 pop(floated,'B')
