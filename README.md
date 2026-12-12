@@ -17,6 +17,8 @@ Exit and edit `~/.buffet/config.json`. Set `repo` to `owner/disposable-repo` wit
 - Tab/click selects. Arrows or dragging a pane body adjusts splits. Ctrl-S stacks, Ctrl-V splits, right click rotates, Ctrl-Z/middle click zooms. `/split ID` or `/stack ID` moves that panel beside or below the focused pane. Drag a header onto the top or bottom half of another pane for the same effect. `/save NAME` and `/layout NAME` persist and recall layouts. Optional `"theme":{"active":46}`, `"fields":{"usage":true,"logs":true}`, `"keys":{"\u000e":"next"}`. Actions: next, stack, split, zoom, left, right, up, down.
 - `/stop` or Ctrl-C aborts local work. Ctrl-U clears the prompt. Bracketed paste requires Enter to submit. `/quit` exits. Remote actions already sent cannot be recalled. `/undo NUMBER` writes a reversal directly on main only for locally recorded squash merges with unchanged file hashes. Branch rules may prevent it.
 
+`/resume` retries outstanding PR reviews from this running session with fresh CI and review checks, using the original remaining goal budget. It cannot restart unpublished tasks or authorize reviews from saved wait times.
+
 `/pop [ID]`, Ctrl-P or Alt-right-click toggles a floating pane inside the terminal. Drag the header or use arrows to move it. Drag the body to resize. Docking restores the original split. Mouse modifiers depend on your terminal.
 
 ## Optional sharing

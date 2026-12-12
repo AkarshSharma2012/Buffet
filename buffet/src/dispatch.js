@@ -10,7 +10,7 @@ export async function availableSlots(queue,config,api){
  const waiting=queue.waiting??new Map()
  for(const pr of waiting.keys()){
  const {state}=await api(`pulls/${pr}`)
- if(state==='closed'){waiting.delete(pr);queue.save?.()}
+ if(state==='closed'){waiting.delete(pr);queue.reviews?.delete(pr);queue.save?.()}
  else if(state!=='open')throw Error('unknown PR status')
  }
  const slots=Math.min(config.maxOpen,config.limit-waiting.size)
@@ -55,11 +55,31 @@ export async function plan(agents,ask,goal,tree=[]){
  }
  throw Error('planning failed')
 }
+export function rememberReview(queue,job,budget,repo){
+ queue.reviews??=new Map()
+ queue.reviews.set(job.pr,{job,budget,repo})
+ trackPR(queue,job.pr)
+}
+export async function resumeReviews({config,panels,signal,run,finish}){
+ signal.throwIfAborted()
+ const queue=panels.get('Queue'),agents=config.accounts.map(a=>panels.get(a.id))
+ const pending=[...(queue.reviews?.values()??[])].filter(r=>
+  r.repo===config.repo&&queue.waiting.has(r.job.pr)&&agents.includes(r.job.agent))
+ if(!pending.length)throw Error('no trusted reviews')
+ const g=github(config.repo,signal)
+ for(const budget of new Set(pending.map(r=>r.budget))){
+ signal.throwIfAborted()
+ const jobs=pending.filter(r=>r.budget===budget).map(r=>r.job)
+ const ask=meter(config,agents,signal,run,budget)
+ await finish({g,agents,jobs,ask,signal,panels,config})
+ }
+}
 export async function dispatch({config,panels,goal,signal,run,finish}){
  if(![config.maxOpen,config.limit,config.budget,config.reviewers,...config.accounts.map(a=>a.total)].every(n=>Number.isSafeInteger(n)&&n>0))throw Error('limits')
  if(config.accounts.some(a=>!/^([A-QS-Z])\d+$/.test(a.id))||new Set(config.accounts.map(a=>a.id)).size!==config.accounts.length)throw Error('agents')
  const agents=config.accounts.map(a=>panels.get(a.id))
- const g=github(config.repo,signal), ask=meter(config,agents,signal,run)
+ const budget={left:config.budget}
+ const g=github(config.repo,signal), ask=meter(config,agents,signal,run,budget)
  const slots=await availableSlots(panels.get('Queue'),config,g.api)
  const {tree,truncated}=await g.api('git/trees/main?recursive=1')
  if(truncated||!Array.isArray(tree))throw Error('incomplete inventory')
@@ -74,7 +94,7 @@ export async function dispatch({config,panels,goal,signal,run,finish}){
  const job={...task,agent,...await g.claim(await g.create(task.title),agent.id)}
  agent.lines.push(`Claimed #${job.n}`)
  await build(g,ask,job)
- trackPR(panels.get('Queue'),job.pr)
+ rememberReview(panels.get('Queue'),job,budget,config.repo)
  return job
  }))
  if(!finish)return jobs

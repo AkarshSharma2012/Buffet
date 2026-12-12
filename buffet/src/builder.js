@@ -22,13 +22,12 @@ function finalText(stdout,expected){
  if(actual!==expected)throw Error('provider mismatch')
  return last.text
 }
-export function meter(config,agents,signal,run=promisify(execFile)){
- let left=config.budget
+export function meter(config,agents,signal,run=promisify(execFile),budget={left:config.budget}){
  return async (agent,task)=>{
  signal.throwIfAborted()
- if(!agents.includes(agent)||!(agent.left>0&&left>0)||!['openai','claude'].includes(agent.provider))throw Error('budget or provider')
+ if(!agents.includes(agent)||!(agent.left>0&&budget.left>0)||!['openai','claude'].includes(agent.provider))throw Error('budget or provider')
  const prompt='Return only JSON, no markdown. '+clean(JSON.stringify(task))
- left--;agent.left--
+ budget.left--;agent.left--
  const {stdout}=agent.shared?await config.share.run(agent.provider,prompt,signal):await run('jcode',[
    '--provider',agent.provider,'--tool-profile','none','--quiet','run','--ndjson','--',prompt
  ],{signal,timeout:180000,cwd:os.tmpdir()})

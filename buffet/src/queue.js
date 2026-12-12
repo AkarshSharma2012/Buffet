@@ -108,6 +108,7 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  const result=await g.api(`pulls/${j.pr}/merge`,{sha:j.sha,merge_method:'squash'},'PUT')
  if(!result.merged)throw Error('merge failed')
  q.waiting.delete(j.pr)
+ q.reviews?.delete(j.pr)
  q.save?.()
  fs.writeFileSync(receipt(home,config.repo,j.pr),result.sha,{mode:0o600})
  j.agent.lines.push(`Merged #${j.pr}`)
