@@ -21,6 +21,8 @@ To wait for specific CI jobs, set `"requiredCI":["check:lint","status:tests"]` u
 
 `/resume` retries outstanding PR reviews from this running session with fresh CI and review checks, using the original remaining goal budget. It cannot restart unpublished tasks or authorize reviews from saved wait times.
 
+Multiple machines can share one repo. Run `/key` on each machine and add the other machines' keys to config as `"peers":{"A1":"BASE64_KEY"}`. `/post GOAL` plans and posts signed issues without building them. On a peer, `/claim NUMBER` checks the signature, expiry (1 hour) and that the issue author has write access, then builds it, gets an independent review and merges through the usual checks. GitHub branch creation ensures only one machine wins each claim. Keys are local to each machine. Never share `claim-key.pem`.
+
 `/pop [ID]`, Ctrl-P or Alt-right-click toggles a floating pane inside the terminal. Drag the header or use arrows to move it. Drag the body to resize. Docking restores the original split. Mouse modifiers depend on your terminal.
 
 ## Optional sharing

@@ -1,5 +1,5 @@
 import {clean,build,meter} from './builder.js'
-import {github} from './github.js'
+import {github,peerKeys,localKey} from './github.js'
 export function trackPR(queue,pr,now=Date.now()){
  queue.waiting??=new Map()
  if(queue.waiting.has(pr))return
@@ -133,4 +133,43 @@ export async function dispatch({config,panels,goal,signal,run,finish}){
  if(!finish)return jobs
  await finish({g,agents,jobs,ask,signal,panels,config})
  }while(pending.length)
+}
+function limits(config){
+ if(![config.maxOpen,config.limit,config.budget,config.reviewers,...config.accounts.map(a=>a.total)].every(n=>Number.isSafeInteger(n)&&n>0))throw Error('limits')
+}
+// Posts signed tasks for peer machines. Does not claim or build locally.
+export async function postGoal({config,panels,goal,signal,run,home}){
+ limits(config)
+ const agents=config.accounts.map(a=>panels.get(a.id))
+ const g=github(config.repo,signal,config.requiredCI), ask=meter(config,agents,signal,run)
+ const {tree,truncated}=await g.api('git/trees/main?recursive=1')
+ if(truncated||!Array.isArray(tree))throw Error('incomplete inventory')
+ const tasks=await plan(agents,ask,goal,tree)
+ await g.init()
+ const {privateKey}=localKey(home)
+ const posted=[]
+ for(const task of tasks){
+ signal.throwIfAborted()
+ posted.push(await g.post(task.title,task.file,privateKey))
+ }
+ panels.get('Queue').lines.push(`Posted ${posted.map(n=>'#'+n).join(' ')}`)
+ return posted
+}
+export async function claimRemote({config,panels,n,signal,run,finish}){
+ limits(config)
+ const peers=peerKeys(config)
+ if(!Object.keys(peers).length)throw Error('no trusted peers')
+ const agents=config.accounts.map(a=>panels.get(a.id))
+ const budget={left:config.budget}
+ const g=github(config.repo,signal,config.requiredCI), ask=meter(config,agents,signal,run,budget)
+ await availableSlots(panels.get('Queue'),config,g.api)
+ const [agent]=selectBuilders(agents,1,budget.left)
+ if(!agent)throw Error('capacity')
+ const claim=await g.claimSigned(n,agent.id,peers)
+ const job={title:claim.title,file:claim.file,agent,n:claim.n,branch:claim.branch,sha:claim.sha,base:claim.base}
+ agent.lines.push(`Claimed #${n} from ${claim.peer}`)
+ await build(g,ask,job)
+ rememberReview(panels.get('Queue'),job,budget,config.repo)
+ if(finish)await finish({g,agents,jobs:[job],ask,signal,panels,config})
+ return job
 }
