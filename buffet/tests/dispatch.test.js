@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict'
-import {plan,availableSlots} from '../src/dispatch.js'
+import {plan,availableSlots,selectBuilders} from '../src/dispatch.js'
+const first={provider:'claude',quota:90,left:3},second={provider:'openai',quota:60,left:3}
+const pair=[second,first]
+assert.deepEqual(selectBuilders(pair,2,5),[first,second])
+assert.deepEqual(selectBuilders(pair,2,4),[first])
+assert.deepEqual(selectBuilders(pair,2,1),[])
+assert.deepEqual(selectBuilders([first,{...second,quota:0}],2,5),[])
+assert.deepEqual(selectBuilders([first,{...second,left:1}],2,5),[first])
+assert.deepEqual(selectBuilders([first,{...first}],2,5),[])
+assert.equal(first.left,3)
 const queue={waiting:new Map([[42,1000],[43,2000]])}
 const limits={limit:2,maxOpen:3}
 const open=async()=>({state:'open'})
