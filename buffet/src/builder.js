@@ -3,7 +3,13 @@ import {promisify} from 'node:util'
 import {Script} from 'node:vm'
 import os from 'node:os'
 export function clean(text){
- if(typeof text!=='string'||!text.trim()||text.length>10000||/gh[pousr]_|github_pat_|sk-|AKIA|PRIVATE KEY|(?:password|secret|token|api.key)\s*[:=]|[\w+/]{48}/i.test(text))throw Error('unsafe content')
+ if(typeof text!=='string'||!text.trim()||text.length>10000)throw Error('unsafe content')
+ // Scan a normalized copy, including JSON nested in a model prompt. Never rewrite source.
+ const scan=text.replace(/\\+u([a-f\d]{4})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)))
+   .replace(/\\+(["'/])/g,'$1').normalize('NFKC')
+ const credential=/gh[pousr]_|github_pat_|\bsk-|AKIA|PRIVATE KEY|[\w+/]{48}|\bBearer\s+\S|:\/\/[^\s/@]+:[^\s/@]+@|\/share\s+add\s+/i
+ const assignment=/(?:password|passwd|secret|token|api[._ -]?key|authorization|private[_ -]?key)["'`]?\s*[:=]/i
+ if(credential.test(scan)||assignment.test(scan))throw Error('unsafe content')
  return text
 }
 function finalText(stdout,expected){
