@@ -39,6 +39,18 @@ export function selectBuilders(agents,slots,calls){
  }
  return []
 }
+export async function assignClaim(g,job,agents,calls,busy=new Set()){
+ const previous=job.agent
+ if(previous.quota!==0&&previous.left>0)return
+ const replacement=rank(agents).find(a=>!busy.has(a)&&rank(agents,a).length)
+ if(!replacement||calls<2)throw Error('capacity')
+ busy.add(replacement)
+ const body=`Reassigned from ${previous.id} to ${replacement.id}`
+ await g.api(`issues/${job.n}/comments`,{body})
+ previous.lines.push(`#${job.n} ${body}`)
+ replacement.lines.push(`Taking over #${job.n}`)
+ job.agent=replacement
+}
 function eligible(file){
  if(typeof file!=='string'||!/^(?:[\w-]+\/)*[\w-]+\.(js|md|json)$/.test(file))return false
  if(/credential|secret|password|token|private[_-]?key|api[_-]?key/i.test(file))return false
@@ -108,10 +120,12 @@ export async function dispatch({config,panels,goal,signal,run,finish}){
  throw Error('capacity')
  }
  team[0].lines.push(`Leading ${pending.length} remaining`)
+ const busy=new Set(team)
  const jobs=await Promise.all(team.map(async agent=>{
  const task=pending.shift()
  const job={...task,agent,...await g.claim(await g.create(task.title),agent.id)}
  agent.lines.push(`Claimed #${job.n}`)
+ await assignClaim(g,job,agents,budget.left,busy)
  await build(g,ask,job)
  rememberReview(panels.get('Queue'),job,budget,config.repo)
  return job

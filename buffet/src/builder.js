@@ -25,7 +25,7 @@ function finalText(stdout,expected){
 export function meter(config,agents,signal,run=promisify(execFile),budget={left:config.budget}){
  return async (agent,task)=>{
  signal.throwIfAborted()
- if(!agents.includes(agent)||!(agent.left>0&&budget.left>0)||!['openai','claude'].includes(agent.provider))throw Error('budget or provider')
+ if(!agents.includes(agent)||agent.quota===0||!(agent.left>0&&budget.left>0)||!['openai','claude'].includes(agent.provider))throw Error('budget or provider')
  const prompt='Return only JSON, no markdown. '+clean(JSON.stringify(task))
  budget.left--;agent.left--
  const {stdout}=agent.shared?await config.share.run(agent.provider,prompt,signal):await run('jcode',[
