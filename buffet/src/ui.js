@@ -7,6 +7,7 @@ export function preset(home,name,value){
  return JSON.parse(fs.readFileSync(file))
 }
 import {tiles,arrange,move,pop} from './layout.js'
+import {suggest} from './commands.js'
 export {tiles}
 export function queueRows(panel,now=Date.now()){
  if(!panel.waiting)return []
@@ -15,7 +16,7 @@ export function queueRows(panel,now=Date.now()){
 }
 export function startUI({config,home,panels,submit},terminal=process){
  const {stdin:i,stdout:o}=terminal
- let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last=''
+ let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0
  let drag
  const keys={'\t':'next','\x13':'stack','\x16':'split','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right','\x1b[A':'up','\x1b[B':'down',...config.keys}
  const at=(x,y)=>`\x1b[${y+1};${x+1}H`
@@ -42,6 +43,17 @@ export function startUI({config,home,panels,submit},terminal=process){
  const color=pct>50?'32':pct>20?'33':'31'
  return [['█'.repeat(n),color],['░'.repeat(width-n),'90']]
  }
+ function wrap(text,width){
+ const out=[]
+ for(const part of String(text).split('\n')){
+ const chars=[...clean(part)]
+ if(!chars.length){out.push('');continue}
+ for(let k=0;k<chars.length;k+=width)out.push(chars.slice(k,k+width).join(''))
+ }
+ return out
+ }
+ const tone=l=>l.startsWith('❯ ')?'1;36':l.startsWith('⚙')?'90':l.startsWith('✗')?'31':l.startsWith('■')?'33':''
+ const chatTarget=()=>panels.get(layout.focus)?.provider?layout.focus:[...panels.keys()].find(id=>panels.get(id).provider)
  function draw(){
  const w=Math.max(20,o.columns||80),h=Math.max(8,o.rows||24)
  const s=frame(w,h), q=panels.get('Queue')
@@ -50,7 +62,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.put(1,0,' BUFFET ','1;30;46')
  const busy=q.waiting?.size?`${q.waiting.size} PR waiting`:'idle'
  s.put(10,0,`${[...panels.keys()].length-1} agents · ${busy}`,'37;48;5;236')
- const hint='Tab focus · ^Z zoom · /help'
+ const hint='Tab focus · / commands · ^C stop'
  s.put(w-hint.length-1,0,hint,'90;48;5;236')
  for(const b of boxes){
  const p=panels.get(b.id), W=Math.max(4,b.w-1), H=Math.max(2,b.h), x=b.x, y=b.y+1
@@ -68,20 +80,36 @@ export function startUI({config,home,panels,submit},terminal=process){
  rows.push([...bar(pct,Math.min(20,Math.max(4,inner-18))),[` ${p.left}/${p.total} calls${p.quota==null?'':` · ${p.quota}%`}`,'37']])
  }
  for(const r of queueRows(p))rows.push([[r,'33']])
- if(config.fields?.logs!==false)for(const l of p.lines.slice(-Math.max(0,H-2-rows.length)))rows.push([[l,'']])
+ if(config.fields?.logs!==false){
+ const log=[]
+ for(const l of p.lines){const t=tone(l);for(const piece of wrap(l,Math.max(1,inner)))log.push([[piece,t]])}
+ if(p.proc)log.push([[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} ${p.thinking?'thinking':'working'}…`,'36']])
+ rows.push(...log.slice(-Math.max(0,H-2-rows.length)))
+ }
  rows.slice(0,H-2).forEach((parts,r)=>{
  let cx=x+2
  for(const [text,sgr] of parts){const t=clip(text,inner+2-(cx-x-2));s.put(cx,y+1+r,t,sgr);cx+=[...t].length}
  })
  }
  const masked=/\/share\s+add\s/i.test(line)?'/share add ********':line
+ const target=chatTarget()
  const status=q.invite?`One-time code: ${q.invite}`:note||q.status||''
  s.fill(0,h-2,w,'')
  s.put(1,h-2,clip(status,w-1),q.invite?'1;33':'90')
+ const options=suggest(line)
+ if(pick>=options.length)pick=0
+ options.slice(0,8).forEach((c,k,list)=>{
+ const row=h-2-list.length+k, sel=k===pick
+ s.fill(0,row,w,sel?'48;5;24':'48;5;235')
+ s.put(2,row,c.name,sel?'1;37;48;5;24':'1;36;48;5;235')
+ s.put(3+c.name.length,row,c.args,sel?'37;48;5;24':'90;48;5;235')
+ s.put(26,row,clip(c.desc,w-27),sel?'37;48;5;24':'37;48;5;235')
+ })
  s.fill(0,h-1,w,'')
  s.put(0,h-1,'❯ ','1;36')
  const shown=clip(masked.slice(-(w-4)),w-2)
- s.put(2,h-1,shown||'Type a goal, or /help',shown?'':'90')
+ const placeholder=target?`Message ${target}, or type / for commands`:'Type / for commands'
+ s.put(2,h-1,shown||placeholder,shown?'':'90')
  const out='\x1b[?25l'+s.render()+at(2+(shown?[...shown].length:0),h-1)+'\x1b[?25h'
  if(out!==last){last=out;o.write(out)}
  }
@@ -104,7 +132,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  let pending='',paste=false
  function receive(chunk){
  if(chunk.includes('\x03')){
- line=pending='';paste=false;submit('/stop');draw();return
+ line=pending='';paste=false;submit('/stop',{focus:chatTarget()});draw();return
  }
  pending+=chunk
  while(pending){
@@ -124,6 +152,15 @@ export function startUI({config,home,panels,submit},terminal=process){
  draw()
  }
  function key(s){
+ const options=suggest(line)
+ if(options.length){
+ const chosen=options[Math.min(pick,options.length-1)]
+ const complete=()=>{line=chosen.name+(chosen.args?' ':'');pick=0}
+ if(s==='\x1b[A'){pick=(pick+options.length-1)%options.length;return}
+ if(s==='\x1b[B'){pick=(pick+1)%options.length;return}
+ if(s==='\t'||s==='\x1b[C'){complete();return}
+ if((s==='\r'||s==='\n')&&(line!==chosen.name||chosen.args)){complete();return}
+ }
  const mouse=/^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(s)
  if(mouse){
  const [,button,x,y,type]=mouse
@@ -161,13 +198,13 @@ export function startUI({config,home,panels,submit},terminal=process){
  else if(op==='/split'||op==='/stack'){
  if(!name)action(op.slice(1))
  else if(panels.has(name))move(layout,name,layout.focus,op==='/split'?'x':'y')
- }else if(cmd)submit(cmd)
+ }else if(cmd)submit(cmd,{focus:chatTarget()})
  }catch{note='That command failed. Try /help'}
  }else if(['\x7f','\b'].includes(s))line=line.slice(0,-1)
  else if(!s.includes('\x1b'))line+=s.replace(/[\x00-\x1f]/g,'')
  }
  draw()
- const timer=setInterval(draw,250)
+ const timer=setInterval(()=>{tick++;draw()},120)
  process.once('exit',close)
  i.on('data',receive)
  return close

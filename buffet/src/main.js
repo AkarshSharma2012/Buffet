@@ -13,7 +13,7 @@ if (!fs.existsSync(file)) fs.writeFileSync(file,JSON.stringify({
   budget:20, maxOpen:5, limit:3, reviewers:2, requireCI:true
 },null,2),{mode:0o600,flag:'wx'})
 const config = JSON.parse(fs.readFileSync(file,'utf8'))
-const panels = new Map(config.accounts.map(a=>[a.id,{...a,left:a.total,lines:['Ready']}]))
+const panels = new Map(config.accounts.map(a=>[a.id,{...a,left:a.total,lines:[`Chat with ${a.provider} here. Tab switches panels.`]}]))
 const queue = restoreQueue(home,config.repo)
 queue.lines.push(file)
 panels.set('Queue',queue)
@@ -23,22 +23,44 @@ import {sharing} from './share.js'
 import {localKey} from './github.js'
 config.share=sharing(home,config)
 import {undo} from './undo.js'
+import {chat,stopChat} from './chat.js'
+import {COMMANDS} from './commands.js'
 let active
+process.on('exit',()=>{for(const p of panels.values())p.proc?.kill()})
 const say=message=>{queue.lines.push(message);queue.status=message}
-const HELP='Type a goal to plan, build, review and merge it. /repo OWNER/NAME sets the repo. Also: /stop /resume /undo N /post GOAL /claim N /key /share /save NAME /layout NAME /quit'
-if(!config.repo)say('First run: set a disposable test repo with /repo OWNER/NAME')
-else say(`Ready on ${config.repo}. Type a goal, or /help`)
-function submit(line){
-  if(line==='/help')return say(HELP)
+if(!config.repo)say('Type to chat. Set a test repo with /repo OWNER/NAME before /build')
+else say(`Repo ${config.repo}. Type to chat, /build GOAL for a team PR run`)
+function submit(line,{focus}={}){
+  const agent=panels.get(focus)?.provider?panels.get(focus):panels.get(config.accounts[0]?.id)
+  if(!line.startsWith('/')){
+    if(!agent)return say('No agents configured')
+    if(agent.proc)return say(`${agent.id} is still replying. Ctrl-C to stop it`)
+    say(`Sent to ${agent.id}`)
+    chat(agent,line).then(()=>{if(queue.status===`Sent to ${agent.id}`)queue.status=''})
+    return
+  }
+  if(line==='/help'){
+    queue.lines.push('Commands:',...COMMANDS.map(c=>`${c.name} ${c.args} — ${c.desc}`))
+    return say('Commands listed in the Queue panel. Type / to see suggestions')
+  }
+  if(line==='/new'){
+    if(!agent)return
+    stopChat(agent);delete agent.session;agent.lines=['New conversation']
+    return say(`Fresh conversation in ${agent.id}`)
+  }
   const repo=/^\/repo ([\w-]+\/[\w.-]+)$/.exec(line)
   if(repo){
     if(active)return say('Wait for the current goal to finish, or /stop first')
     config.repo=repo[1]
     const saved={...config};delete saved.share
     fs.writeFileSync(file,JSON.stringify(saved,null,2),{mode:0o600})
-    return say(`Repo set to ${config.repo}. Type a goal to start`)
+    return say(`Repo set to ${config.repo}. Use /build GOAL to start a team run`)
   }
-  if(line==='/stop'){if(active){active.abort();say('Stopping...')}else say('Nothing is running');return}
+  if(line==='/stop'){
+    if(agent&&stopChat(agent))return say(`Stopped ${agent.id}`)
+    if(active){active.abort();return say('Stopping build...')}
+    return say('Nothing is running')
+  }
   if(line.startsWith('/share ')){
     queue.lines.push('Team grants only. Never share subscription logins.')
     return config.share.command(line).then(value=>{
@@ -51,17 +73,17 @@ function submit(line){
   const revert=/^\/undo (\d+)$/.exec(line)
   if(line==='/key')return say('Public claim key: '+localKey(home).publicKey)
   const resume=line==='/resume'
-  const post=/^\/post (.+)$/.exec(line), remote=/^\/claim (\d{1,9})$/.exec(line)
-  if(active)return say('Busy with the current goal. Use /stop to cancel it')
-  if(!resume&&!revert&&!post&&!remote&&line.startsWith('/'))return say(`Unknown command ${line.split(' ')[0]}. Try /help`)
+  const post=/^\/post (.+)$/.exec(line), remote=/^\/claim (\d{1,9})$/.exec(line), build=/^\/build (.+)$/.exec(line)
+  if(active)return say('A build is running. /stop cancels it')
+  if(!resume&&!revert&&!post&&!remote&&!build)return say(`Unknown command ${line.split(' ')[0]}. Type / to see commands`)
   if(!config.repo)return say('Set a repo first: /repo OWNER/NAME')
   if(resume&&!queue.reviews?.size)return say('No reviews to resume in this session')
   active=new AbortController()
-  say(post?'Planning and posting tasks...':remote?`Claiming #${remote[1]}...`:resume?'Resuming reviews...':revert?`Reverting #${revert[1]}...`:`Planning: ${line}`)
+  say(post?'Planning and posting tasks...':remote?`Claiming #${remote[1]}...`:resume?'Resuming reviews...':revert?`Reverting #${revert[1]}...`:`Planning: ${build[1]}`)
   const launch=resume?resumeReviews:post?postGoal:remote?claimRemote:dispatch
-  const work=revert?undo(home,config.repo,revert[1],active.signal):launch({finish:ctx=>drain(ctx,home),config,panels,home,goal:post?post[1]:line,n:remote&&Number(remote[1]),signal:active.signal})
+  const work=revert?undo(home,config.repo,revert[1],active.signal):launch({finish:ctx=>drain(ctx,home),config,panels,home,goal:post?post[1]:build?.[1],n:remote&&Number(remote[1]),signal:active.signal})
   work
-    .then(()=>say('Done. Type another goal'))
+    .then(()=>say('Build finished'))
     .catch(error=>{
       active.abort()
       const reason=error?.name==='AbortError'?'stopped':String(error?.message||'error').split('\n')[0].replace(/[^\w .:#/-]/g,'').slice(0,80)
