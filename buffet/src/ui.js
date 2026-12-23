@@ -8,6 +8,8 @@ export function preset(home,name,value){
 }
 import {tiles,arrange,move,pop} from './layout.js'
 import {suggest} from './commands.js'
+import {findPanel,usageName} from './team.js'
+import {liveRows} from './live.js'
 import {color,tint,label,clean,cell,size,fit,wrap,chatRows} from './render.js'
 export {tiles,wrap}
 export function queueRows(panel,now=Date.now()){
@@ -17,7 +19,7 @@ export function queueRows(panel,now=Date.now()){
 }
 export function startUI({config,home,panels,submit},terminal=process){
  const {stdin:i,stdout:o}=terminal
- let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0
+ let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0,plus=null,menu=null
  let drag
  const keys={'\t':'next','\x13':'stack','\x16':'split','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right','\x1b[A':'up','\x1b[B':'down',...config.keys}
  const at=(x,y)=>`\x1b[${y+1};${x+1}H`
@@ -57,11 +59,15 @@ export function startUI({config,home,panels,submit},terminal=process){
  const keysHint=(...pairs)=>pairs.flatMap(([key,what],k)=>[[(k?'   ':'')+key,color.bright],[' '+what,color.dim]])
  const length=row=>row.reduce((n,[text])=>n+size(text),0)
  function drawHeader(s,w,q){
- const busy=[...panels.values()].filter(p=>p.proc).length, waiting=q.waiting?.size
+ const busy=[...panels.values()].filter(p=>p.proc||p.delegated?.size).length, waiting=q.waiting?.size
  const on=sgr=>`${sgr};${color.strip}`
  s.fill(0,0,w,color.strip)
  const left=[[' ◆ Buffet ',on('1;'+color.brand)],[config.repo?` ${config.repo}  `:' no repo set  ',on(color.dim)],
- [busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',on(busy?color.good:waiting?color.warn:color.dim)]]
+ [busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',on(busy?color.good:waiting?color.warn:color.dim)],['  ',color.strip]]
+ const add=' + Sub agent '
+ if(length(left)+add.length+1>w)left.splice(1,1)
+ plus={from:length(left)+1,to:length(left)+add.length}
+ left.push([add,color.button])
  const right=keysHint(['Tab','focus'],['/','commands'],['^C','stop']).map(([text,sgr])=>[text,on(sgr)])
  s.parts(0,0,left)
  if(length(left)+length(right)+3<=w)s.parts(w-length(right)-1,0,right)
@@ -70,30 +76,37 @@ export function startUI({config,home,panels,submit},terminal=process){
  const p=panels.get(b.id), W=Math.max(4,b.w-1), H=Math.max(2,b.h), x=b.x, y=b.y+1
  const focus=b.id===layout.focus, accent=tint(p), inner=W-4, rows=[]
  s.box(x,y,W,H,focus?accent:color.edge)
- const name=label(p), title=fit(` ${b.floating?'⧉ ':''}${b.id}${name?' '+name:''} `,W-4)
+ const name=label(p), title=fit(` ${b.floating?'⧉ ':''}${b.id==='Queue'?'Live':b.id}${name?' '+name:''} `,W-4)
  s.put(x+2,y,title,focus?`1;${accent};7`:`1;${accent}`)
- const account=p.account&&p.account!=='default'?` ${p.account} `:''
+ const account=p.parent?` for ${p.parent} `:p.account&&p.account!=='default'?` ${p.account} `:p.total?' orchestrator ':''
  if(account&&size(title)+size(account)+6<=W)s.put(x+W-2-size(account),y,account,color.dim)
- if(p.total&&config.fields?.usage!==false){
+ if((p.total||p.quota!=null)&&config.fields?.usage!==false){
  const pct=p.quota??Math.round(100*p.left/p.total)
- const full=` ${pct}% left  ${p.left}/${p.total} calls`, note=size(full)+6<=inner?full:fit(` ${pct}% left`,Math.max(0,inner-4))
+ const full=` ${pct}% left${p.total?`  ${p.left}/${p.total} calls`:''}`, note=size(full)+6<=inner?full:fit(` ${pct}% left`,Math.max(0,inner-4))
  rows.push([...bar(pct,Math.min(20,Math.max(4,inner-size(note)))),[note,color.dim]],[])
  }
- for(const [k,r] of queueRows(p).entries())rows.push(p.waiting.size?[[(k?'  ':'● ')+r,color.warn]]:[['No PRs waiting',color.dim]])
+ if(b.id==='Queue'){
+ rows.push(...liveRows(panels,p,inner))
+ if(p.waiting?.size)rows.push([],...queueRows(p).map((r,k)=>[[(k?'  ':'● Buffet queue: ')+r,color.warn]]))
+ if(p.lines.length)rows.push([],[['Log',color.bright]])
+ }
  const space=Math.max(0,H-2-rows.length)
  if(config.fields?.logs!==false&&!p.lines.length&&!p.proc&&p.provider&&space>=5){
- const text=[[`Ask ${name} anything`,color.bright],['Type below and press Enter',color.dim],['Tab switches panels, / lists commands',color.dim]]
+ const text=p.parent?[['Ready for work',color.bright],[`${p.parent} can hand it tasks`,color.dim],[`Spends ${usageName(p.provider)} usage`,color.dim]]
+ :[[`Talk to ${name}`,color.bright],['Chat, or ask it to run your sub agents',color.dim],['Press + to add a sub agent',color.dim]]
  while(rows.length<(H-2-text.length>>1))rows.push([])
  for(const [line,sgr] of text){const t=fit(line,inner);rows.push([[' '.repeat(inner-size(t)>>1),''],[t,sgr]])}
  }else if(config.fields?.logs!==false){
  const log=chatRows(p.lines.slice(-200),Math.max(1,inner),accent)
- if(p.proc)log.push([[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[p.thinking?'thinking…':'working…',color.dim]])
+ for(const m of p.queued??[])log.push([],[[fit(`Next: ${m}`,inner),color.dim]])
+ if(p.proc||p.delegated?.size)log.push([[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',color.dim]])
  rows.push(...(space?log.slice(-space):[]))
  }
  rows.slice(0,H-2).forEach((row,r)=>s.parts(x+2,y+1+r,row))
  }
  function drawMenu(s,w,h){
- const options=suggest(line), count=Math.min(8,options.length,h-5)
+ menu=null
+ const options=suggest(line,panels), count=Math.min(8,options.length,h-5)
  if(pick>=options.length)pick=0
  if(count<1)return
  // Scroll so the selection stays visible, and start descriptions after the longest arguments.
@@ -106,6 +119,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(W>place.length+16)s.put(W-2-place.length,y,place,color.dim)
  const help=' ↑↓ choose   Tab complete '
  if(W>help.length+4)s.put(2,y+count+1,help,color.dim)
+ menu={y:y+1,top,count,W}
  options.slice(top,top+count).forEach((c,k)=>{
  const row=y+1+k, sel=top+k===pick, on=sgr=>sel?`${sgr};${color.pick}`:sgr
  if(sel){s.fill(1,row,W-2,color.pick);s.put(1,row,'▌',on(color.brand))}
@@ -114,9 +128,25 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.put(col,row,fit(c.desc,W-col-2),on(sel?color.bright:''))
  })
  }
+// Keep each sub agent next to its orchestrator, and on a wide screen give Live its own column.
+ function place(w){
+ const holds=(node,id)=>node===id||!!node&&typeof node==='object'&&(holds(node.a,id)||holds(node.b,id))
+ const all=[...panels.values()].filter(p=>p.parent), agents=[...panels.keys()].filter(id=>id!=='Queue'&&!panels.get(id).parent)
+ if(!layout.tree&&agents.length&&panels.has('Queue')){
+ let tree=agents[0]
+ agents.slice(1).forEach((id,k)=>tree={a:tree,b:id,axis:layout.stack?'y':'x',ratio:(k+1)/(k+2)})
+ layout.tree={a:tree,b:'Queue',axis:w>=120?'x':'y',ratio:w>=120?.68:.7}
+ }
+ for(const p of all){
+ if(holds(layout.tree,p.id))continue
+ const last=all.filter(o=>o.parent===p.parent&&o!==p&&holds(layout.tree,o.id)).at(-1)
+ if(holds(layout.tree,p.parent))move(layout,p.id,last?.id??p.parent,'y')
+ }
+ }
  function draw(){
  const w=Math.max(20,o.columns||80),h=Math.max(8,o.rows||24)
  const s=frame(w,h), q=panels.get('Queue')
+ place(w)
  boxes=tiles([...panels.keys()],w,h-3,layout)
  drawHeader(s,w,q)
  for(const b of boxes)drawPanel(s,b)
@@ -130,7 +160,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  // Keep the end of a long message in view, next to the cursor.
  let shown=clean(masked)
  while(size(shown)>w-5)shown=[...shown].slice(1).join('')
- const placeholder=target?`Message ${label(panels.get(target))||target}, or type / for commands`:'Type / for commands'
+ const placeholder=target?`Message ${target} ${label(panels.get(target))}, or type / for commands`:'Type / for commands'
  s.put(3,h-1,shown||fit(placeholder,w-4),`${shown?color.bright:color.dim};${color.strip}`)
  const out='\x1b[?25l'+s.render()+at(3+size(shown),h-1)+'\x1b[?25h'
  if(out!==last){last=out;o.write(out)}
@@ -174,18 +204,27 @@ export function startUI({config,home,panels,submit},terminal=process){
  draw()
  }
  function key(s){
- const options=suggest(line)
+ const options=suggest(line,panels)
+ if(s==='+'&&!line){line='/add ';pick=0;return}
  if(options.length){
  const chosen=options[Math.min(pick,options.length-1)]
  const complete=()=>{line=chosen.name+(chosen.args?' ':'');pick=0}
  if(s==='\x1b[A'){pick=(pick+options.length-1)%options.length;return}
  if(s==='\x1b[B'){pick=(pick+1)%options.length;return}
  if(s==='\t'||s==='\x1b[C'){complete();return}
- if((s==='\r'||s==='\n')&&(line!==chosen.name||chosen.args)){complete();return}
+ if(s==='\r'||s==='\n'){
+ if(chosen.run)line=chosen.name
+ else if(line!==chosen.name||chosen.args){complete();return}
+ }
  }
  const mouse=/^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(s)
  if(mouse){
  const [,button,x,y,type]=mouse
+ if(button==='0'&&type==='M'){
+ if(+y===1&&plus&&x>=plus.from&&x<=plus.to){line='/add ';pick=0;return}
+ const row=y-1-(menu?.y??0)
+ if(menu&&row>=0&&row<menu.count&&x<=menu.W){pick=menu.top+row;return key('\r')}
+ }
  const box=boxes.findLast(b=>x>b.x&&x<=b.x+b.w&&y>b.y+1&&y<=b.y+b.h+1)
  if(type==='m'){
  if(drag?.header&&!drag.floating&&box&&panels.has(drag.id))move(layout,drag.id,box.id,y>box.y+1+box.h/2?'y':'x')
@@ -216,6 +255,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(op==='/quit'){submit('/stop');process.exit()}
  try{
  if(op==='/save'||op==='/layout')layout=preset(home,name||'',op==='/save'?layout:null)
+ else if(op==='/switch'){
+ const id=findPanel(panels,name??'')
+ if(id&&panels.get(id).provider)layout.focus=id
+ else note=`No agent called ${name??''}. Type /switch and a space to see them`
+ }
  else if(op==='/pop'&&panels.has(name||layout.focus))pop(layout,name||layout.focus)
  else if(op==='/split'||op==='/stack'){
  if(!name)action(op.slice(1))

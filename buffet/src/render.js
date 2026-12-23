@@ -1,7 +1,7 @@
 // Turns panel text into styled rows. Rows are lists of [text, sgr] parts that fit a cell width.
 export const color={
  base:'38;5;252;48;5;233', strip:'48;5;236', dim:'38;5;245', edge:'38;5;240', bright:'1;38;5;255',
- brand:'38;5;215', good:'38;5;114', warn:'38;5;221', bad:'38;5;210', code:'38;5;180', pick:'48;5;238'}
+ brand:'38;5;215', good:'38;5;114', warn:'38;5;221', bad:'38;5;210', code:'38;5;180', pick:'48;5;238', button:'1;38;5;233;48;5;215'}
 const tints={claude:'38;5;209',openai:'38;5;79'}
 const names={claude:'Claude',openai:'OpenAI'}
 export const tint=panel=>tints[panel?.provider]??'38;5;111'
@@ -52,7 +52,10 @@ const hang=(lead,parts,width)=>flow(parts,Math.max(1,width-size(lead[0]))).map((
 function reply(text,width,accent){
  const rows=[];let fence=false
  for(const line of text.split('\n')){
-  if(/^\s*```/.test(line)){fence=!fence;continue}
+  if(/^\s*```/.test(line)){
+   if(!fence&&/^\s*```delegate/.test(line)){rows.push([['Handing out work…',color.dim]]);return rows}
+   fence=!fence;continue
+  }
   if(fence){rows.push(...hang(['│ ',color.edge],[[line,color.code]],width).map(row=>[['│ ',color.edge],...row.slice(1)]));continue}
   const head=/^#{1,6} +(.*)/.exec(line), item=/^(\s*)([-*]|\d+[.)]) +(.*)/.exec(line)
   if(head)rows.push(...flow([[head[1].replace(/\*\*/g,''),color.bright]],width))
@@ -81,6 +84,7 @@ export function chatRows(lines,width,accent){
    }
    rows.push([])
   }
+  else if(/^[→←] /.test(line))rows.push(...hang([line.slice(0,2),accent],[[line.slice(2),color.dim]],width))
   else if(line.startsWith('✗'))rows.push(...flow([[line,color.bad]],width))
   else if(line.startsWith('■'))rows.push(...flow([[line,color.warn]],width))
   else rows.push(...reply(line,width,accent))
