@@ -48,5 +48,10 @@ assert.equal(lines().slice(0,-2).join('\n'),before.split('\n').slice(0,-2).join(
 input.emit('data','/format\r\x1b[B\x1b[B\x1b[B\r')
 assert.match(text(),/Arranged in a grid/)
 click('Format ▾');click('Save this layout');assert.match(lines().at(-1),/❯ \/save/)
-click('Format ▾');click('Show team chat');assert.deepEqual(sent,['/close Chat'])
+click('Format ▾');click('Show team chat');assert.deepEqual(sent.splice(0),['/close Chat'])
+for(const p of panels.values())p.closed=p.id
+input.emit('data','/format\r\x1b')
+await new Promise(r=>setTimeout(r,700))
+assert.match(text(),/Every panel is closed/)
+click('Open everything');assert.deepEqual(sent,['/open all'])
 close()

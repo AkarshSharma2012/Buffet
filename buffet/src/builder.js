@@ -2,7 +2,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {Script} from 'node:vm'
 import os from 'node:os'
-import {modelArgs,effortArgs} from './models.js'
+import {modelArgs,effortArgs,speedEnv} from './models.js'
 import {note} from './log.js'
 
 export function clean(text){
@@ -34,7 +34,7 @@ export function meter(config,agents,signal,run=promisify(execFile),budget={left:
  budget.left--;agent.left--
  const {stdout}=agent.shared?await config.share.run(agent.provider,prompt,signal):await run('jcode',[
    '--provider',agent.provider,...modelArgs(agent),'--tool-profile','none','--quiet','run','--ndjson',...effortArgs(agent),'--',prompt
- ],{signal,timeout:180000,cwd:os.tmpdir()})
+ ],{...speedEnv(agent),signal,timeout:180000,cwd:os.tmpdir()})
  signal.throwIfAborted()
  const text=agent.shared?stdout:finalText(stdout,agent.provider)
  return JSON.parse(clean(text.trim().replace(/^```(?:json)?\s*|\s*```$/g,'')))

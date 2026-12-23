@@ -7,7 +7,7 @@ export function preset(home,name,value){
  return JSON.parse(fs.readFileSync(file))
 }
 import {tiles,arrange,move,pop,autoTree} from './layout.js'
-import {formatItems} from './format.js'
+import {formatItems,panelItems} from './format.js'
 import {suggest} from './commands.js'
 import {findPanel,usageName} from './team.js'
 import {liveRows,TABS} from './live.js'
@@ -25,7 +25,10 @@ export function startUI({config,home,panels,submit},terminal=process){
  let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0,hits=[],escape=0,drop=null
  const scroll=new Map(), shown=()=>[...panels.keys()].filter(id=>!panels.get(id).closed)
  // Clickable spots drawn this frame. The last one drawn is on top.
- const hit=(x,y,W,run)=>hits.push({x,y,W,H:1,run})
+ const hit=(x,y,W,run,kind)=>hits.push({x,y,W,H:1,run,[kind]:true})
+ const usable=item=>!!item&&(!!item.run||item.page!==undefined)
+ // A second click on the same button closes its menu.
+ const toggle=next=>{drop=drop&&drop.id===next.id?null:{pick:0,...next}}
  const fill=text=>()=>{line=text;pick=0}
  const send=(cmd,focus=chatTarget())=>{const next=submit(cmd,{focus});if(typeof next==='string'){line=next;pick=0}}
  // Show one tab of the Live panel on the whole screen, or go back.
@@ -83,14 +86,14 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.fill(0,0,w,color.strip)
  const left=[[' ◆ Buffet ',on('1;'+color.brand)],[config.repo?` ${config.repo}  `:' no repo set  ',on(color.dim)],
  [busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',on(busy?color.good:waiting?color.warn:color.dim)],['  ',color.strip]]
- const buttons=[[' + Sub agent ',fill('/add ')],[' Map ',()=>full('Team')],[' Log ',()=>full('Log')],[' Format ▾ ',()=>{drop={pick:0}}]]
+ const buttons=[[' + Sub agent ',fill('/add ')],[' Map ',()=>full('Team')],[' Log ',()=>full('Log')],[' Format ▾ ',()=>toggle({})]]
  const need=buttons.reduce((n,[t])=>n+t.length+1,0)
  if(length(left)+need>w)left.splice(1,1)
  buttons.forEach(([text,run],k)=>{
  if(length(left)+text.length>w)return
- hit(length(left),0,text.length,run)
- if(k===3&&drop)drop.x=length(left)
- const on=k===3?drop:k&&layout.zoom&&layout.focus==='Queue'&&q.tab===(k===1?'Team':'Log')
+ hit(length(left),0,text.length,run,k===3?'opens':undefined)
+ if(k===3&&drop&&!drop.id)drop.x=length(left)
+ const on=k===3?drop&&!drop.id:k&&layout.zoom&&layout.focus==='Queue'&&q.tab===(k===1?'Team':'Log')
  left.push([text,k&&!on?`${color.bright};${color.pick}`:color.button],[' ',color.strip])
  })
  const right=keysHint(['Tab','focus'],['/','commands'],['^C','stop']).map(([text,sgr])=>[text,on(sgr)])
@@ -103,12 +106,13 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.box(x,y,W,H,focus?accent:color.edge)
  // A floating panel hides what is under it, including the spots to click.
  hits=hits.filter(h=>h.y<y||h.y>=y+H||h.x+h.W<=x||h.x>=x+W)
- const name=label(p), title=fit(` ${b.floating?'⧉ ':''}${live?'Live':p.room?'Team chat':b.id}${name?' '+name:''}${p.job?' · '+p.job:''} `,W-9)
+ const name=label(p), title=fit(` ${b.floating?'⧉ ':''}${live?'Live':p.room?'Team chat':b.id}${name?' '+name:''}${p.job?' · '+p.job:''} `,W-11)
  s.put(x+2,y,title,focus?`1;${accent};7`:`1;${accent}`)
- s.put(x+W-5,y,' × ',focus?`1;${color.bad}`:color.bad)
- hit(x+W-5,y,3,()=>send(`/close ${live?'Live':b.id}`))
+ s.put(x+W-7,y,' ... ',focus||drop?.id===b.id?`${color.bright};${color.pick}`:color.bright)
+ hit(x+W-7,y,5,()=>{toggle({id:b.id,page:''});if(p.provider)layout.focus=b.id},'opens')
+ if(drop?.id===b.id){drop.right=x+W;drop.y=y+1}
  const account=p.parent?` for ${p.parent} `:p.account&&p.account!=='default'?` ${p.account} `:p.total?' orchestrator ':''
- if(account&&size(title)+size(account)+10<=W)s.put(x+W-6-size(account),y,account,color.dim)
+ if(account&&size(title)+size(account)+12<=W)s.put(x+W-8-size(account),y,account,color.dim)
  // A short panel keeps one line of settings so the conversation stays visible.
  const small=H<11, usage=config.fields?.usage!==false&&(p.total||p.quota!=null)
  if(usage&&!small){
@@ -169,30 +173,37 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  rows.slice(0,H-2).forEach((row,r)=>row&&s.parts(x+2,y+1+r,row))
  }
- const formats=()=>formatItems({layout,panels,home,send,fill,note:text=>{note=text}})
- // The dropdown under the Format button. Headings are items without a run.
+ const formats=()=>{
+ const ui={layout,panels,home,send,fill,float:id=>pop(layout,id),note:text=>{note=text}}
+ return drop.id?panelItems(ui,drop.id,drop.page):formatItems(ui)
+ }
+ // The dropdown under the Format button or a panel's settings button. Headings have nothing to choose.
  function drawDrop(s,w,h){
+ if(drop?.id&&(!panels.has(drop.id)||panels.get(drop.id).closed))drop=null
  if(!drop)return
  const items=formats(), col=Math.max(...items.map(m=>m.desc?size(m.name):0))+3
- const W=Math.min(w,col+Math.max(...items.map(m=>size(m.desc??'')))+6), count=Math.min(items.length,h-5)
+ const W=Math.min(w,Math.max(18,...items.map(m=>m.desc?col+size(m.desc):size(m.name)))+6), count=Math.min(items.length,h-5)
  if(count<1)return
- if(!items[drop.pick]?.run)drop.pick=Math.max(0,items.findIndex(m=>m.run))
- const x=Math.max(0,Math.min(drop.x??0,w-W)), top=Math.max(0,drop.pick-count+1)
- s.box(x,1,W,count+2,color.brand)
- hits=hits.filter(q=>q.y<1||q.y>count+2||q.x+q.W<=x||q.x>=x+W)
+ if(!usable(items[drop.pick]))drop.pick=Math.max(0,items.findIndex(usable))
+ const x=Math.max(0,Math.min(drop.id?(drop.right??0)-W:drop.x??0,w-W)), Y=drop.id?Math.max(1,Math.min(drop.y??1,h-4-count)):1, top=Math.max(0,drop.pick-count+1)
+ s.box(x,Y,W,count+2,color.brand)
+ if(drop.id)s.put(x+2,Y,fit(` ${drop.id==='Queue'?'Live':drop.id==='Chat'?'Team chat':drop.id} settings `,W-4),`1;${color.brand}`)
+ hits=hits.filter(q=>q.y<Y||q.y>Y+count+1||q.x+q.W<=x||q.x>=x+W)
  items.slice(top,top+count).forEach((m,k)=>{
- const y=2+k, sel=top+k===drop.pick, on=sgr=>sel?`${sgr};${color.pick}`:sgr
- if(!m.run){s.put(x+2,y,fit(m.name,W-4),color.dim);return}
+ const y=Y+1+k, sel=top+k===drop.pick, on=sgr=>sel?`${sgr};${color.pick}`:sgr
+ if(!usable(m)){s.put(x+2,y,fit(m.name,W-4),color.dim);return}
  if(sel)s.fill(x+1,y,W-2,color.pick)
  s.put(x+2,y,m.on?'●':' ',on(color.good))
  s.put(x+4,y,fit(m.name,W-6),on(color.bright))
  if(m.desc)s.put(x+4+col,y,fit(m.desc,W-col-6),on(color.dim))
- hit(x,y,W,()=>choose(m))
+ hit(x,y,W,()=>choose(m),'menu')
  })
  const help=' ↑↓ choose   Enter apply   Esc close '
- if(W>help.length+4)s.put(x+2,count+2,help,color.dim)
+ if(W>help.length+4)s.put(x+2,Y+count+1,help,color.dim)
  }
- function choose(item){drop=null;note='';item.run()}
+ function choose(item){
+ if(item.page!==undefined){drop.pick=item.page?2:0;drop.page=item.page;return}
+ drop=null;note='';item.run()}
  function drawMenu(s,w,h){
  const options=suggest(line,panels,chatTarget()), count=Math.min(8,options.length,h-5)
  if(pick>=options.length)pick=0
@@ -242,6 +253,12 @@ export function startUI({config,home,panels,submit},terminal=process){
  boxes=ids.length?tiles(ids,w,h-3,layout):[]
  drawHeader(s,w,q)
  for(const b of boxes)drawPanel(s,b)
+ if(!ids.length){
+ const y=Math.max(1,(h>>1)-2), button=' Open everything ', left=t=>Math.max(0,(w-size(t))>>1)
+ s.put(left('Every panel is closed'),y,'Every panel is closed',color.bright)
+ s.put(left(button),y+2,button,color.button)
+ hit(left(button),y+2,button.length,()=>send('/open all'))
+ }
  const masked=/\/share\s+add\s/i.test(line)?'/share add ********':line
  const target=chatTarget()
  const status=q.invite?`One-time code: ${q.invite}`:note||q.status||''
@@ -305,8 +322,8 @@ export function startUI({config,home,panels,submit},terminal=process){
  function key(s){
  if(drop&&!s.startsWith('\x1b[<')){
  const items=formats(), step=s==='\x1b[A'?-1:s==='\x1b[B'?1:0
- if(step){do drop.pick=(drop.pick+step+items.length)%items.length;while(!items[drop.pick].run);return}
- if(s==='\r'||s==='\n')return items[drop.pick]?.run&&choose(items[drop.pick])
+ if(step){do drop.pick=(drop.pick+step+items.length)%items.length;while(!usable(items[drop.pick]));return}
+ if(s==='\r'||s==='\n')return usable(items[drop.pick])&&choose(items[drop.pick])
  drop=null
  }
  const options=suggest(line,panels,chatTarget())
@@ -327,8 +344,8 @@ export function startUI({config,home,panels,submit},terminal=process){
  const [,button,x,y,type]=mouse
  if(button==='0'&&type==='M'){
  const spot=hits.findLast(h=>x>h.x&&x<=h.x+h.W&&+y===h.y+1), wasOpen=drop
- drop=null
- if(spot){drag=null;spot.run();if(wasOpen&&drop)drop=null;return}
+ if(!spot?.menu&&!spot?.opens)drop=null
+ if(spot){drag=null;spot.run();return}
  if(wasOpen)return
  }
  const box=boxes.findLast(b=>x>b.x&&x<=b.x+b.w&&y>b.y+1&&y<=b.y+b.h+1)
@@ -369,6 +386,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(id&&!panels.get(id).closed&&(panels.get(id).provider||panels.get(id).room)){layout.focus=id;layout.zoom=false}
  else note=`No agent called ${name??''}. Type /switch and a space to see them`
  }
+ else if(op==='/chat'){if(panels.get('Chat')?.closed)send('/open Chat');layout.focus='Chat';layout.zoom=false}
  else if(op==='/format')drop={pick:0}
  else if(op==='/map')full('Team')
  else if(op==='/log')full('Log')

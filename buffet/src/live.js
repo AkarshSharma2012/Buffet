@@ -88,7 +88,7 @@ export function mapRows(panels,width,height,now=Date.now()){
   if(line===0){const t=fit(` ${p.id} ${what(p)} `.replace(/ +/g,' '),W-4);return [['╭─',edge],[t,`1;${tint(p)}`],['─'.repeat(W-3-size(t))+'╮',edge]]}
   if(line===tall-1)return [['╰'+'─'.repeat(W-2)+'╯',edge]]
   const body=tall===3?split([[fit(`${s.icon} ${s.text}`,inner-size(runsOn(p))-size(s.time)-3),s.tone],[s.time?' '+s.time:'',color.dim]],[runsOn(p),color.dim],inner)
-   :line===1?split([[fit(`${runsOn(p)} · ${p.effort??'auto'} effort`,inner),'']],[p.quota==null?'':`${p.quota}%`,color.dim],inner)
+   :line===1?split([[fit(`${runsOn(p)} · ${p.effort??'auto'} effort${p.speed?` · ${p.speed}`:''}`,inner),'']],[p.quota==null?'':`${p.quota}%`,color.dim],inner)
    :split([[fit(`${s.icon} ${s.text}`,inner-size(s.time)-1),s.tone]],[s.time,color.dim],inner)
   return [['│ ',edge],...pad(body,inner),[' │',edge]]
  }
