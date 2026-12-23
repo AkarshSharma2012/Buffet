@@ -6,6 +6,10 @@ const FALLBACK={claude:['claude-opus-5-6','claude-sonnet-5-6','claude-fable-5-2'
 const DEFAULT={claude:'claude-opus-5-6'}
 const ORDER=['opus','sonnet','fable','haiku','sol','astra','terra','luna']
 export const EFFORTS=['low','medium','high','xhigh','max']
+// Jcode can set speed per run for OpenAI only. It ignores a speed the model does not offer.
+// Standard is sent too, because Jcode's own default is the faster one.
+export const SPEEDS={fast:'priority',ultrafast:'ultrafast'}
+export const speedEnv=agent=>agent.provider==='openai'?{env:{...process.env,JCODE_OPENAI_SERVICE_TIER:Object.hasOwn(SPEEDS,agent.speed??'')?SPEEDS[agent.speed]:'off'}}:{}
 let catalog=structuredClone(FALLBACK)
 export const validModel=id=>typeof id==='string'&&/^[a-z\d][\w.:/[\]-]{1,79}$/i.test(id)
 function read(id){

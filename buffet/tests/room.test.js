@@ -5,7 +5,7 @@ import path from 'node:path'
 import {EventEmitter} from 'node:events'
 import {addSub,busy,closePanel,message,openPanel,settings,subsOf} from '../src/team.js'
 import {discuss,mentions,newRoom,stopRoom} from '../src/room.js'
-import {effortArgs,findModel,loadModels,modelArgs,modelName,modelsFor} from '../src/models.js'
+import {speedEnv,effortArgs,findModel,loadModels,modelArgs,modelName,modelsFor} from '../src/models.js'
 import {events,logRows,openLog,record} from '../src/log.js'
 import {aim,suggest} from '../src/commands.js'
 import {size} from '../src/render.js'
@@ -41,6 +41,9 @@ assert.deepEqual(modelArgs({provider:'openai'}),[])
 assert.deepEqual(modelArgs({provider:'openai',model:'gpt-6.2-sol'}),['--model','gpt-6.2-sol'])
 assert.deepEqual(effortArgs({effort:'high'}),['--effort','high'])
 assert.deepEqual(effortArgs({effort:'swarm'}),[])
+assert.equal(speedEnv({provider:'openai',speed:'fast'}).env.JCODE_OPENAI_SERVICE_TIER,'priority')
+for(const speed of [undefined,'x'])assert.equal(speedEnv({provider:'openai',speed}).env.JCODE_OPENAI_SERVICE_TIER,'off')
+assert.deepEqual(speedEnv({provider:'claude',speed:'fast'}),{})
 assert.deepEqual(settings({model:'--evil',effort:'x',job:'  Tests '}),{job:'Tests'})
 
 let panels=setup()
@@ -101,9 +104,18 @@ const write=s=>{let x=0,y=0;for(const m of s.matchAll(/\x1b\[(\d+);(\d+)H|\x1b\[
 const close=startUI({config:{},home,panels,submit:c=>{sent.push(c)}},{stdin:input,stdout:{columns:140,rows:40,write}})
 const lines=()=>grid.map(r=>r.join('')), find=(t,n=0)=>{const y=lines().findIndex(l=>l.includes(t));assert.ok(y>=0,`${t} is on screen`);return [lines()[y].indexOf(t)+1+n,y+1]}
 const click=([x,y])=>input.emit('data',`\x1b[<0;${x};${y}M\x1b[<0;${x};${y}m`)
-const [,row]=find('A1 OpenAI')
-click([lines()[row-1].indexOf('×')+1,row])
-assert.deepEqual(sent,['/close A1'])
+const [,row]=find('A1 OpenAI'), dots=()=>click([lines()[row-1].indexOf(' ... ')+2,row])
+dots()
+assert.match(lines().join('\n'),/A1 settings[\s\S]+Model[\s\S]+Effort[\s\S]+Speed[\s\S]+Update[\s\S]+Close/)
+assert.doesNotMatch(lines().join('\n'),/Delete/,'an orchestrator can only be closed')
+click(find('  Close ',3))
+click([lines()[row-1].indexOf(' ... ')+2,row]);click(find('Effort   ',1));click(find('Balanced'))
+dots();click(find('Speed   ',1));click(find('Priority speed'))
+dots();dots();assert.doesNotMatch(lines().join('\n'),/A1 settings/)
+assert.deepEqual(sent.splice(0),['/close A1','/effort A1 medium','/speed A1 fast'])
+const own=lines().findIndex(l=>l.includes('B1.1 Claude')), sub=()=>click([lines()[own].indexOf(' ... ',lines()[own].indexOf('B1.1'))+2,own+1])
+sub();click(find('Delete   ',1));assert.match(lines().join('\n'),/Delete B1\.1\?/);assert.equal(sent.length,0)
+click(find('Yes, delete it'));assert.deepEqual(sent.splice(0),['/remove B1.1'])
 click(find('Opus 5.6 ▾'))
 assert.match(lines().at(-1),/❯ \/model B1/)
 input.emit('data','\x15')

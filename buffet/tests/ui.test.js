@@ -1,4 +1,5 @@
 import {tiles,preset,startUI,queueRows,wrap} from '../src/ui.js'
+import {COMMANDS} from '../src/commands.js'
 import {chatRows,size,fit} from '../src/render.js'
 import {trackPR} from '../src/dispatch.js'
 import {EventEmitter} from 'node:events'
@@ -52,8 +53,8 @@ assert.deepEqual(commands,['/stop','/stop'])
 const plain=()=>frames.at(-1).replace(/\x1b\[[0-9;?]*[A-Za-z]/g,'')
 feed('\x15');feed('/')
 for(let n=0;n<12;n++)feed('\x1b[B')
-assert.match(plain(),/▌ \/build/)
-assert.match(plain(),/13 of 30/)
+assert.match(plain(),new RegExp(`▌ ${COMMANDS[12].name}`))
+assert.match(plain(),new RegExp(`13 of ${COMMANDS.length}`))
 feed('\x15');feed('/sh')
 assert.match(plain(),/\/share give\|add\|list\|revoke +Share team usage grants/)
 close()

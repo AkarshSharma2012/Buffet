@@ -1,7 +1,7 @@
 // Direct conversation with one agent, like a normal jcode prompt.
 // Each panel keeps its own jcode session so follow-ups have context.
 import {spawn,spawnSync} from 'node:child_process'
-import {modelArgs,effortArgs} from './models.js'
+import {modelArgs,effortArgs,speedEnv} from './models.js'
 import {record} from './log.js'
 // The most telling part of a tool call, such as the command or the file.
 function detail(raw){
@@ -24,6 +24,7 @@ export function parseEvent(panel,raw){
  else if(event.type==='tool_input'&&typeof event.delta==='string')panel.input=((panel.input??'')+event.delta).slice(0,20000)
  else if(event.type==='tool_exec'&&typeof event.name==='string'){panel.tool=event.name;panel.detail=detail(panel.input);panel.input='';record(panel.id,'tool',`${event.name} ${panel.detail}`)}
  else if(event.type==='done')panel.spent=event.usage
+ else if(event.type==='service_tier'&&panel.speed&&typeof event.tier==='string')record(panel.id,'info',`Ran at ${event.tier} speed`)
  else if(event.type==='tool_done'&&event.error){panel.lines.push(`\u2717 ${event.name} failed`);record(panel.id,'fail',`${event.name} failed: ${typeof event.error==='string'?event.error:''}`);panel.reply=null}
  else if(event.type==='error'&&typeof event.message==='string'){panel.lines.push(`\u2717 ${event.message.split('\n')[0].slice(0,200)}`);record(panel.id,'fail',event.message);panel.reply=null}
 }
@@ -39,7 +40,7 @@ export function chat(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jc
  const args=['--provider',panel.provider,...modelArgs(panel),'--quiet','run','--ndjson',...effortArgs(panel),'-C',cwd]
  if(panel.session)args.push('--resume',panel.session)
  args.push('--',text)
- const proc=spawnFn(bin,args,{cwd,windowsHide:true,detached:process.platform!=='win32'})
+ const proc=spawnFn(bin,args,{...speedEnv(panel),cwd,windowsHide:true,detached:process.platform!=='win32'})
  panel.proc=proc
  let buffer=''
  proc.stdout.setEncoding?.('utf8')

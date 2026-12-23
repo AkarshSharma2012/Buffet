@@ -3,7 +3,7 @@
 import {setTimeout as delay} from 'node:timers/promises'
 import {chat,stopChat} from './chat.js'
 import {record} from './log.js'
-import {EFFORTS,runsOn,validModel} from './models.js'
+import {EFFORTS,SPEEDS,runsOn,validModel} from './models.js'
 import {collect,withNews} from './room.js'
 const ROUNDS=10, TASKS=8, SUBS=8
 const BLOCK=/```delegate[^\S\n]*\n([\s\S]*?)```/g
@@ -19,7 +19,7 @@ export const subsOf=(panels,id)=>[...panels.values()].filter(p=>p.parent===id&&!
 export const busy=panel=>!!(panel.proc||panel.talking||panel.tasked)
 // Settings can come from a hand-edited file, so keep only values that make sense.
 export function settings(saved){
- return {...validModel(saved.model)&&{model:saved.model},...EFFORTS.includes(saved.effort)&&{effort:saved.effort},
+ return {...validModel(saved.model)&&{model:saved.model},...EFFORTS.includes(saved.effort)&&{effort:saved.effort},...Object.hasOwn(SPEEDS,String(saved.speed))&&{speed:saved.speed},
   ...typeof saved.job==='string'&&saved.job.trim()&&{job:saved.job.trim().slice(0,60)}}
 }
 export function addSub(panels,parent,provider,id,saved={}){
