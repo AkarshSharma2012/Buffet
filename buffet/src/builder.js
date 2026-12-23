@@ -2,6 +2,8 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {Script} from 'node:vm'
 import os from 'node:os'
+// Pin Claude to one model. Other providers keep jcode's default.
+export const modelArgs=provider=>provider==='claude'?['--model','claude-opus-5-6']:[]
 export function clean(text){
  if(typeof text!=='string'||!text.trim()||text.length>10000)throw Error('unsafe content')
  // Scan a normalized copy, including JSON nested in a model prompt. Never rewrite source.
@@ -18,7 +20,8 @@ function finalText(stdout,expected){
  if(last?.type!=='done'||typeof last.text!=='string'||events.some(e=>
    ['error','interrupted','tool_start','tool_exec'].includes(e.type)||(e.type==='done'&&e!==last)
  ))throw Error('incomplete or unsafe provider turn')
- const actual=last.provider==='anthropic'?'claude':last.provider
+ // jcode reports display names such as "Claude", so compare in lower case.
+ const name=String(last.provider).toLowerCase(), actual=name==='anthropic'?'claude':name
  if(actual!==expected)throw Error('provider mismatch')
  return last.text
 }
@@ -29,7 +32,7 @@ export function meter(config,agents,signal,run=promisify(execFile),budget={left:
  const prompt='Return only JSON, no markdown. '+clean(JSON.stringify(task))
  budget.left--;agent.left--
  const {stdout}=agent.shared?await config.share.run(agent.provider,prompt,signal):await run('jcode',[
-   '--provider',agent.provider,'--tool-profile','none','--quiet','run','--ndjson','--',prompt
+   '--provider',agent.provider,...modelArgs(agent.provider),'--tool-profile','none','--quiet','run','--ndjson','--',prompt
  ],{signal,timeout:180000,cwd:os.tmpdir()})
  signal.throwIfAborted()
  const text=agent.shared?stdout:finalText(stdout,agent.provider)
