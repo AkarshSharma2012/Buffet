@@ -79,3 +79,32 @@ export function move(state,source,target,axis){
  }
  state.tree=insert(remove(state.tree))
 }
+// Arrange the panels: agents in one area, Live and the team chat in the other.
+// `mode` is how agents are placed, `side` where Live goes, and `order` the result of an auto sort.
+export function autoTree(panels,all,w,{mode,side,order=[],main,stack:rowsOnly}={}){
+ const place=id=>{const n=order.indexOf(id);return n<0?order.length:n}
+ const ids=[...all].sort((a,b)=>place(a)-place(b))
+ const stack=(list,axis)=>list.reduceRight((rest,node,k)=>rest?{a:node,b:rest,axis,ratio:1/(list.length-k)}:node,null)
+ const pair=(a,b,axis,ratio)=>a&&b?{a,b,axis,ratio}:a||b
+ const grid=(list,across)=>{
+  const lines=[]
+  for(let k=0;k<list.length;k+=across)lines.push(stack(list.slice(k,k+across),'x'))
+  return stack(lines,'y')
+ }
+ const right=side?side==='right':w>=120, room=w*(right?.64:1)
+ const agents=ids.filter(id=>panels.get(id).provider&&!id.startsWith('R')), tops=agents.filter(id=>!panels.get(id).parent)
+ let area
+ if(mode==='grid')area=grid(agents,Math.max(1,Math.min(Math.ceil(Math.sqrt(agents.length)),Math.floor(room/28))))
+ else if(mode==='rows'||rowsOnly)area=stack(agents,'y')
+ else if(mode==='main'&&agents.length>1){
+  const big=agents.includes(main)?main:agents[0]
+  area=pair(big,stack(agents.filter(id=>id!==big),'y'),'x',.65)
+ }else area=stack(tops.map(id=>{
+  const subs=agents.filter(s=>panels.get(s).parent===id)
+  // Two side by side once a column would get too short to read.
+  const two=subs.length>3&&room/tops.length>=56, lines=Math.ceil(subs.length/(two?2:1))
+  return pair(id,grid(subs,two?2:1),'y',lines>2?.34:.5)
+ }),'x')
+ const others=ids.filter(id=>!agents.includes(id)&&id!=='Chat')
+ return pair(area,pair(stack(others,'y'),ids.includes('Chat')?'Chat':null,right?'y':'x',right?.6:.55),right?'x':'y',right?.64:.62)
+}
