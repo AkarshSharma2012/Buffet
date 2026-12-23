@@ -8,7 +8,8 @@ export function preset(home,name,value){
 }
 import {tiles,arrange,move,pop} from './layout.js'
 import {suggest} from './commands.js'
-export {tiles}
+import {color,tint,label,clean,cell,size,fit,wrap,chatRows} from './render.js'
+export {tiles,wrap}
 export function queueRows(panel,now=Date.now()){
  if(!panel.waiting)return []
  return [`${panel.waiting.size} waiting`,...[...panel.waiting].map(([pr,start])=>
@@ -21,96 +22,117 @@ export function startUI({config,home,panels,submit},terminal=process){
  const keys={'\t':'next','\x13':'stack','\x16':'split','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right','\x1b[A':'up','\x1b[B':'down',...config.keys}
  const at=(x,y)=>`\x1b[${y+1};${x+1}H`
  keys['\x10']??='pop'
- const clean=s=>String(s).replace(/[\x00-\x1f\x7f-\x9f]/g,' ')
- const clip=(s,w)=>clean(s).slice(0,Math.max(0,w-1))
  // Cell buffer: each cell is [char, sgr]. Whole frame is diffed so nothing flickers.
  function frame(w,h){
  const grid=Array.from({length:h},()=>Array.from({length:w},()=>[' ','']))
  const put=(x,y,text,sgr='')=>{
  if(y<0||y>=h)return
- ;[...clean(text)].forEach((ch,k)=>{if(x+k>=0&&x+k<w)grid[y][x+k]=[ch,sgr]})
+ for(const ch of clean(text)){
+ const n=cell(ch)
+ if(!n){if(grid[y][x-1]?.[0])grid[y][x-1][0]+=ch;continue}
+ if(x>=0&&x+n<=w){grid[y][x]=[ch,sgr];if(n===2)grid[y][x+1]=['',sgr]}
+ x+=n
  }
+ }
+ const parts=(x,y,row)=>{for(const [text,sgr] of row){put(x,y,text,sgr);x+=size(text)}}
  const fill=(x,y,len,sgr)=>put(x,y,' '.repeat(Math.max(0,len)),sgr)
+ const box=(x,y,W,H,edge)=>{
+ for(let r=0;r<H;r++)fill(x,y+r,W,'')
+ put(x,y,'╭'+'─'.repeat(W-2)+'╮',edge)
+ for(let r=1;r<H-1;r++){put(x,y+r,'│',edge);put(x+W-1,y+r,'│',edge)}
+ put(x,y+H-1,'╰'+'─'.repeat(W-2)+'╯',edge)
+ }
  const render=()=>grid.map((row,y)=>{
  let out=at(0,y),cur=null
- for(const [ch,sgr] of row){if(sgr!==cur){out+='\x1b[0m'+(sgr?`\x1b[${sgr}m`:'');cur=sgr}out+=ch}
+ for(const [ch,sgr] of row){if(sgr!==cur){out+=`\x1b[0;${color.base}${sgr?';'+sgr:''}m`;cur=sgr}out+=ch}
  return out+'\x1b[0m'
  }).join('')
- return {put,fill,render}
+ return {put,parts,fill,box,render}
  }
  function bar(pct,width){
  const n=Math.max(0,Math.min(width,Math.round(pct/100*width)))
- const color=pct>50?'32':pct>20?'33':'31'
- return [['█'.repeat(n),color],['░'.repeat(width-n),'90']]
+ return [['█'.repeat(n),pct>50?color.good:pct>20?color.warn:color.bad],['░'.repeat(width-n),color.edge]]
  }
- function wrap(text,width){
- const out=[]
- for(const part of String(text).split('\n')){
- const chars=[...clean(part)]
- if(!chars.length){out.push('');continue}
- for(let k=0;k<chars.length;k+=width)out.push(chars.slice(k,k+width).join(''))
- }
- return out
- }
- const tone=l=>l.startsWith('❯ ')?'1;36':l.startsWith('⚙')?'90':l.startsWith('✗')?'31':l.startsWith('■')?'33':''
  const chatTarget=()=>panels.get(layout.focus)?.provider?layout.focus:[...panels.keys()].find(id=>panels.get(id).provider)
+ const keysHint=(...pairs)=>pairs.flatMap(([key,what],k)=>[[(k?'   ':'')+key,color.bright],[' '+what,color.dim]])
+ const length=row=>row.reduce((n,[text])=>n+size(text),0)
+ function drawHeader(s,w,q){
+ const busy=[...panels.values()].filter(p=>p.proc).length, waiting=q.waiting?.size
+ const on=sgr=>`${sgr};${color.strip}`
+ s.fill(0,0,w,color.strip)
+ const left=[[' ◆ Buffet ',on('1;'+color.brand)],[config.repo?` ${config.repo}  `:' no repo set  ',on(color.dim)],
+ [busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',on(busy?color.good:waiting?color.warn:color.dim)]]
+ const right=keysHint(['Tab','focus'],['/','commands'],['^C','stop']).map(([text,sgr])=>[text,on(sgr)])
+ s.parts(0,0,left)
+ if(length(left)+length(right)+3<=w)s.parts(w-length(right)-1,0,right)
+ }
+ function drawPanel(s,b){
+ const p=panels.get(b.id), W=Math.max(4,b.w-1), H=Math.max(2,b.h), x=b.x, y=b.y+1
+ const focus=b.id===layout.focus, accent=tint(p), inner=W-4, rows=[]
+ s.box(x,y,W,H,focus?accent:color.edge)
+ const name=label(p), title=fit(` ${b.floating?'⧉ ':''}${b.id}${name?' '+name:''} `,W-4)
+ s.put(x+2,y,title,focus?`1;${accent};7`:`1;${accent}`)
+ const account=p.account&&p.account!=='default'?` ${p.account} `:''
+ if(account&&size(title)+size(account)+6<=W)s.put(x+W-2-size(account),y,account,color.dim)
+ if(p.total&&config.fields?.usage!==false){
+ const pct=p.quota??Math.round(100*p.left/p.total)
+ const full=` ${pct}% left  ${p.left}/${p.total} calls`, note=size(full)+6<=inner?full:fit(` ${pct}% left`,Math.max(0,inner-4))
+ rows.push([...bar(pct,Math.min(20,Math.max(4,inner-size(note)))),[note,color.dim]],[])
+ }
+ for(const [k,r] of queueRows(p).entries())rows.push(p.waiting.size?[[(k?'  ':'● ')+r,color.warn]]:[['No PRs waiting',color.dim]])
+ const space=Math.max(0,H-2-rows.length)
+ if(config.fields?.logs!==false&&!p.lines.length&&!p.proc&&p.provider&&space>=5){
+ const text=[[`Ask ${name} anything`,color.bright],['Type below and press Enter',color.dim],['Tab switches panels, / lists commands',color.dim]]
+ while(rows.length<(H-2-text.length>>1))rows.push([])
+ for(const [line,sgr] of text){const t=fit(line,inner);rows.push([[' '.repeat(inner-size(t)>>1),''],[t,sgr]])}
+ }else if(config.fields?.logs!==false){
+ const log=chatRows(p.lines.slice(-200),Math.max(1,inner),accent)
+ if(p.proc)log.push([[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[p.thinking?'thinking…':'working…',color.dim]])
+ rows.push(...(space?log.slice(-space):[]))
+ }
+ rows.slice(0,H-2).forEach((row,r)=>s.parts(x+2,y+1+r,row))
+ }
+ function drawMenu(s,w,h){
+ const options=suggest(line), count=Math.min(8,options.length,h-5)
+ if(pick>=options.length)pick=0
+ if(count<1)return
+ // Scroll so the selection stays visible, and start descriptions after the longest arguments.
+ const top=Math.max(0,pick-count+1)
+ const col=Math.min(w>>1,Math.max(...options.map(c=>6+c.name.length+c.args.length)))
+ const W=Math.min(w-1,col+4+Math.max(...options.map(c=>size(c.desc)))), y=h-4-count
+ s.box(0,y,W,count+2,color.brand)
+ s.put(2,y,fit(' Commands ',W-4),`1;${color.brand}`)
+ const place=` ${pick+1} of ${options.length} `
+ if(W>place.length+16)s.put(W-2-place.length,y,place,color.dim)
+ const help=' ↑↓ choose   Tab complete '
+ if(W>help.length+4)s.put(2,y+count+1,help,color.dim)
+ options.slice(top,top+count).forEach((c,k)=>{
+ const row=y+1+k, sel=top+k===pick, on=sgr=>sel?`${sgr};${color.pick}`:sgr
+ if(sel){s.fill(1,row,W-2,color.pick);s.put(1,row,'▌',on(color.brand))}
+ s.put(3,row,c.name,on(`1;${color.brand}`))
+ s.put(4+c.name.length,row,fit(c.args,col-5-c.name.length),on(color.dim))
+ s.put(col,row,fit(c.desc,W-col-2),on(sel?color.bright:''))
+ })
+ }
  function draw(){
  const w=Math.max(20,o.columns||80),h=Math.max(8,o.rows||24)
  const s=frame(w,h), q=panels.get('Queue')
  boxes=tiles([...panels.keys()],w,h-3,layout)
- s.fill(0,0,w,'48;5;236')
- s.put(1,0,' BUFFET ','1;30;46')
- const busy=q.waiting?.size?`${q.waiting.size} PR waiting`:'idle'
- s.put(10,0,`${[...panels.keys()].length-1} agents · ${busy}`,'37;48;5;236')
- const hint='Tab focus · / commands · ^C stop'
- s.put(w-hint.length-1,0,hint,'90;48;5;236')
- for(const b of boxes){
- const p=panels.get(b.id), W=Math.max(4,b.w-1), H=Math.max(2,b.h), x=b.x, y=b.y+1
- const focus=b.id===layout.focus, edge=focus?'36':'90'
- for(let r=0;r<H;r++)s.fill(x,y+r,W,'')
- s.put(x,y,'╭'+'─'.repeat(W-2)+'╮',edge)
- for(let r=1;r<H-1;r++){s.put(x,y+r,'│',edge);s.put(x+W-1,y+r,'│',edge)}
- s.put(x,y+H-1,'╰'+'─'.repeat(W-2)+'╯',edge)
- const title=` ${b.floating?'⧉ ':''}${b.id} `, sub=[p.provider,p.account].filter(Boolean).join(' · ')
- s.put(x+2,y,clip(title,W-3),focus?'1;30;46':'1;37')
- if(sub)s.put(x+3+title.length,y,clip(` ${sub} `,W-5-title.length),'90')
- const inner=W-4, rows=[]
- if(p.total&&config.fields?.usage!==false){
- const pct=p.quota??Math.round(100*p.left/p.total)
- rows.push([...bar(pct,Math.min(20,Math.max(4,inner-18))),[` ${p.left}/${p.total} calls${p.quota==null?'':` · ${p.quota}%`}`,'37']])
- }
- for(const r of queueRows(p))rows.push([[r,'33']])
- if(config.fields?.logs!==false){
- const log=[]
- for(const l of p.lines){const t=tone(l);for(const piece of wrap(l,Math.max(1,inner)))log.push([[piece,t]])}
- if(p.proc)log.push([[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} ${p.thinking?'thinking':'working'}…`,'36']])
- rows.push(...log.slice(-Math.max(0,H-2-rows.length)))
- }
- rows.slice(0,H-2).forEach((parts,r)=>{
- let cx=x+2
- for(const [text,sgr] of parts){const t=clip(text,inner+2-(cx-x-2));s.put(cx,y+1+r,t,sgr);cx+=[...t].length}
- })
- }
+ drawHeader(s,w,q)
+ for(const b of boxes)drawPanel(s,b)
  const masked=/\/share\s+add\s/i.test(line)?'/share add ********':line
  const target=chatTarget()
  const status=q.invite?`One-time code: ${q.invite}`:note||q.status||''
- s.fill(0,h-2,w,'')
- s.put(1,h-2,clip(status,w-1),q.invite?'1;33':'90')
- const options=suggest(line)
- if(pick>=options.length)pick=0
- options.slice(0,8).forEach((c,k,list)=>{
- const row=h-2-list.length+k, sel=k===pick
- s.fill(0,row,w,sel?'48;5;24':'48;5;235')
- s.put(2,row,c.name,sel?'1;37;48;5;24':'1;36;48;5;235')
- s.put(3+c.name.length,row,c.args,sel?'37;48;5;24':'90;48;5;235')
- s.put(26,row,clip(c.desc,w-27),sel?'37;48;5;24':'37;48;5;235')
- })
- s.fill(0,h-1,w,'')
- s.put(0,h-1,'❯ ','1;36')
- const shown=clip(masked.slice(-(w-4)),w-2)
- const placeholder=target?`Message ${target}, or type / for commands`:'Type / for commands'
- s.put(2,h-1,shown||placeholder,shown?'':'90')
- const out='\x1b[?25l'+s.render()+at(2+(shown?[...shown].length:0),h-1)+'\x1b[?25h'
+ s.put(1,h-2,fit(status,w-2),q.invite?`1;${color.warn}`:color.dim)
+ drawMenu(s,w,h)
+ s.fill(0,h-1,w,color.strip)
+ s.put(1,h-1,'❯',`1;${tint(panels.get(target))};${color.strip}`)
+ // Keep the end of a long message in view, next to the cursor.
+ let shown=clean(masked)
+ while(size(shown)>w-5)shown=[...shown].slice(1).join('')
+ const placeholder=target?`Message ${label(panels.get(target))||target}, or type / for commands`:'Type / for commands'
+ s.put(3,h-1,shown||fit(placeholder,w-4),`${shown?color.bright:color.dim};${color.strip}`)
+ const out='\x1b[?25l'+s.render()+at(3+size(shown),h-1)+'\x1b[?25h'
  if(out!==last){last=out;o.write(out)}
  }
  i.setRawMode(true);i.setEncoding('utf8');o.write('\x1b[?1049h\x1b[2J\x1b[?1002h\x1b[?1006h\x1b[?2004h')

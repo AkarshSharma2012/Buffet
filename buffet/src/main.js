@@ -13,7 +13,7 @@ if (!fs.existsSync(file)) fs.writeFileSync(file,JSON.stringify({
   budget:20, maxOpen:5, limit:3, reviewers:2, requireCI:true
 },null,2),{mode:0o600,flag:'wx'})
 const config = JSON.parse(fs.readFileSync(file,'utf8'))
-const panels = new Map(config.accounts.map(a=>[a.id,{...a,left:a.total,lines:[`Chat with ${a.provider} here. Tab switches panels.`]}]))
+const panels = new Map(config.accounts.map(a=>[a.id,{...a,left:a.total,lines:[]}]))
 const queue = restoreQueue(home,config.repo)
 queue.lines.push(file)
 panels.set('Queue',queue)
@@ -40,12 +40,12 @@ function submit(line,{focus}={}){
     return
   }
   if(line==='/help'){
-    queue.lines.push('Commands:',...COMMANDS.map(c=>`${c.name} ${c.args} — ${c.desc}`))
+    queue.lines.push('Commands:',...COMMANDS.map(c=>`- **${c.name}**${c.args?' '+c.args:''}: ${c.desc}`))
     return say('Commands listed in the Queue panel. Type / to see suggestions')
   }
   if(line==='/new'){
     if(!agent)return
-    stopChat(agent);delete agent.session;agent.lines=['New conversation']
+    stopChat(agent);delete agent.session;agent.lines=[]
     return say(`Fresh conversation in ${agent.id}`)
   }
   const repo=/^\/repo ([\w-]+\/[\w.-]+)$/.exec(line)
