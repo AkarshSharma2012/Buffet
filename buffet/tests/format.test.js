@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import {mkdtempSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import path from 'node:path'
+import {EventEmitter} from 'node:events'
+import {autoTree,tiles} from '../src/layout.js'
+import {sorted} from '../src/format.js'
+import {startUI} from '../src/ui.js'
+const agent=(id,provider,parent)=>[id,{id,provider,parent,lines:[]}]
+const panels=new Map([agent('A1','openai'),agent('B1','claude'),['Queue',{id:'Queue',lines:[]}],['Chat',{id:'Chat',room:true,lines:[],posts:[]}],agent('B1.1','claude','B1'),agent('B1.2','openai','B1')])
+const ids=[...panels.keys()]
+const boxes=opts=>Object.fromEntries(tiles(ids,160,40,{ratio:.5,focus:'A1',tree:autoTree(panels,ids,160,opts)}).map(b=>[b.id,b]))
+// Every arrangement shows each panel once and fills the screen exactly.
+for(const mode of [undefined,'grid','rows','main'])for(const side of [undefined,'right','bottom']){
+ const all=Object.values(boxes({mode,side}))
+ assert.equal(all.length,ids.length)
+ assert.equal(all.reduce((n,b)=>n+b.w*b.h,0),160*40,`${mode} ${side}`)
+}
+assert.equal(boxes({mode:'grid'}).A1.h,boxes({mode:'grid'})['B1.2'].h)
+assert.equal(boxes({mode:'rows'}).A1.w,boxes({mode:'rows'})['B1.1'].w)
+assert.ok(boxes({mode:'main',main:'B1.1'})['B1.1'].w>60)
+assert.equal(boxes({side:'bottom'}).Queue.x,0)
+// Auto sort: a team with a working sub agent leads, then the latest used.
+assert.deepEqual(sorted(panels),['A1','B1','B1.1','B1.2'])
+panels.get('A1').started=50;panels.get('B1.2').proc={};panels.get('B1.2').started=10
+assert.deepEqual(sorted(panels),['B1','B1.2','A1','B1.1'])
+assert.ok(boxes({order:sorted(panels)}).B1.x<boxes({order:sorted(panels)}).A1.x)
+assert.ok(boxes({order:sorted(panels)})['B1.2'].y<boxes({order:sorted(panels)})['B1.1'].y)
+
+const home=mkdtempSync(path.join(tmpdir(),'buffet-format-'));writeFileSync(path.join(home,'layout-work.json'),'{"ratio":0.5}')
+const input=Object.assign(new EventEmitter(),{setRawMode(){},setEncoding(){}}), sent=[], grid=[]
+const write=s=>{let x=0,y=0;for(const m of s.matchAll(/\x1b\[(\d+);(\d+)H|\x1b\[[0-9;?]*[A-Za-z]|([^\x1b])/gu)){if(m[1]){y=+m[1]-1;x=+m[2]-1;grid[y]??=[]}else if(m[3])grid[y][x++]=m[3]}}
+const close=startUI({config:{},home,panels,submit:c=>{sent.push(c)}},{stdin:input,stdout:{columns:160,rows:40,write}})
+const lines=()=>grid.map(r=>r.join('')), text=()=>lines().join('\n')
+const click=t=>{const y=lines().findIndex(l=>l.includes(t));assert.ok(y>=0,`${t} is on screen`);const x=lines()[y].indexOf(t)+2;input.emit('data',`\x1b[<0;${x};${y+1}M\x1b[<0;${x};${y+1}m`)}
+const at=t=>lines().find(l=>l.includes(t)).indexOf(t)
+const before=text()
+click('Format ▾')
+for(const t of ['Reset to default','Auto sort','Even grid','One big','Along the bottom','Load work'])assert.match(text(),new RegExp(t))
+click('Format ▾');assert.equal(text(),before,'a second click closes it')
+click('Format ▾');click('Auto sort')
+assert.ok(at('B1 Claude')<at('A1 OpenAI'));assert.doesNotMatch(text(),/Even grid/)
+click('Format ▾');click('Along the bottom');assert.equal(at('─ Live')<5,true)
+input.emit('data','/format\r');assert.match(text(),/Even grid/)
+input.emit('data','\r')
+assert.match(text(),/Layout reset to default/)
+assert.equal(lines().slice(0,-2).join('\n'),before.split('\n').slice(0,-2).join('\n'),'reset puts everything back')
+input.emit('data','/format\r\x1b[B\x1b[B\x1b[B\r')
+assert.match(text(),/Arranged in a grid/)
+click('Format ▾');click('Save this layout');assert.match(lines().at(-1),/❯ \/save/)
+click('Format ▾');click('Show team chat');assert.deepEqual(sent,['/close Chat'])
+close()

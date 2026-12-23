@@ -24,6 +24,7 @@ export const COMMANDS=[
  {name:'/claim',args:'ISSUE',desc:'Claim and build a signed task from a peer'},
  {name:'/key',args:'',desc:'Show this machine\u2019s public claim key'},
  {name:'/share',args:'give|add|list|revoke',desc:'Share team usage grants'},
+ {name:'/format',args:'',desc:'Reset, auto sort or pick another layout'},
  {name:'/split',args:'[ID]',desc:'Split the focused panel side by side'},
  {name:'/stack',args:'[ID]',desc:'Stack the focused panel vertically'},
  {name:'/pop',args:'[ID]',desc:'Float or dock a panel'},

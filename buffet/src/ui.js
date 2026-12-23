@@ -6,7 +6,8 @@ export function preset(home,name,value){
  if(value)fs.writeFileSync(file,JSON.stringify(value))
  return JSON.parse(fs.readFileSync(file))
 }
-import {tiles,arrange,move,pop} from './layout.js'
+import {tiles,arrange,move,pop,autoTree} from './layout.js'
+import {formatItems} from './format.js'
 import {suggest} from './commands.js'
 import {findPanel,usageName} from './team.js'
 import {liveRows,TABS} from './live.js'
@@ -21,7 +22,7 @@ export function queueRows(panel,now=Date.now()){
 }
 export function startUI({config,home,panels,submit},terminal=process){
  const {stdin:i,stdout:o}=terminal
- let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0,hits=[],escape=0
+ let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0,hits=[],escape=0,drop=null
  const scroll=new Map(), shown=()=>[...panels.keys()].filter(id=>!panels.get(id).closed)
  // Clickable spots drawn this frame. The last one drawn is on top.
  const hit=(x,y,W,run)=>hits.push({x,y,W,H:1,run})
@@ -82,13 +83,14 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.fill(0,0,w,color.strip)
  const left=[[' ◆ Buffet ',on('1;'+color.brand)],[config.repo?` ${config.repo}  `:' no repo set  ',on(color.dim)],
  [busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',on(busy?color.good:waiting?color.warn:color.dim)],['  ',color.strip]]
- const buttons=[[' + Sub agent ',fill('/add ')],[' Map ',()=>full('Team')],[' Log ',()=>full('Log')]]
+ const buttons=[[' + Sub agent ',fill('/add ')],[' Map ',()=>full('Team')],[' Log ',()=>full('Log')],[' Format ▾ ',()=>{drop={pick:0}}]]
  const need=buttons.reduce((n,[t])=>n+t.length+1,0)
  if(length(left)+need>w)left.splice(1,1)
  buttons.forEach(([text,run],k)=>{
  if(length(left)+text.length>w)return
  hit(length(left),0,text.length,run)
- const on=k&&layout.zoom&&layout.focus==='Queue'&&q.tab===(k===1?'Team':'Log')
+ if(k===3&&drop)drop.x=length(left)
+ const on=k===3?drop:k&&layout.zoom&&layout.focus==='Queue'&&q.tab===(k===1?'Team':'Log')
  left.push([text,k&&!on?`${color.bright};${color.pick}`:color.button],[' ',color.strip])
  })
  const right=keysHint(['Tab','focus'],['/','commands'],['^C','stop']).map(([text,sgr])=>[text,on(sgr)])
@@ -167,6 +169,30 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  rows.slice(0,H-2).forEach((row,r)=>row&&s.parts(x+2,y+1+r,row))
  }
+ const formats=()=>formatItems({layout,panels,home,send,fill,note:text=>{note=text}})
+ // The dropdown under the Format button. Headings are items without a run.
+ function drawDrop(s,w,h){
+ if(!drop)return
+ const items=formats(), col=Math.max(...items.map(m=>m.desc?size(m.name):0))+3
+ const W=Math.min(w,col+Math.max(...items.map(m=>size(m.desc??'')))+6), count=Math.min(items.length,h-5)
+ if(count<1)return
+ if(!items[drop.pick]?.run)drop.pick=Math.max(0,items.findIndex(m=>m.run))
+ const x=Math.max(0,Math.min(drop.x??0,w-W)), top=Math.max(0,drop.pick-count+1)
+ s.box(x,1,W,count+2,color.brand)
+ hits=hits.filter(q=>q.y<1||q.y>count+2||q.x+q.W<=x||q.x>=x+W)
+ items.slice(top,top+count).forEach((m,k)=>{
+ const y=2+k, sel=top+k===drop.pick, on=sgr=>sel?`${sgr};${color.pick}`:sgr
+ if(!m.run){s.put(x+2,y,fit(m.name,W-4),color.dim);return}
+ if(sel)s.fill(x+1,y,W-2,color.pick)
+ s.put(x+2,y,m.on?'●':' ',on(color.good))
+ s.put(x+4,y,fit(m.name,W-6),on(color.bright))
+ if(m.desc)s.put(x+4+col,y,fit(m.desc,W-col-6),on(color.dim))
+ hit(x,y,W,()=>choose(m))
+ })
+ const help=' ↑↓ choose   Enter apply   Esc close '
+ if(W>help.length+4)s.put(x+2,count+2,help,color.dim)
+ }
+ function choose(item){drop=null;note='';item.run()}
  function drawMenu(s,w,h){
  const options=suggest(line,panels,chatTarget()), count=Math.min(8,options.length,h-5)
  if(pick>=options.length)pick=0
@@ -190,23 +216,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.put(col,row,fit(c.desc,W-col-2),on(sel?color.bright:''))
  })
  }
- // Arrange panels until the user moves one: a column per orchestrator with its sub agents below,
- // and Live with the team chat on the side, or along the bottom of a narrow screen.
- function auto(ids,w){
- const stack=(list,axis)=>list.reduceRight((rest,node,k)=>rest?{a:node,b:rest,axis,ratio:1/(list.length-k)}:node,null)
- const pair=(a,b,axis,ratio)=>a&&b?{a,b,axis,ratio}:a||b
- const agents=ids.filter(id=>panels.get(id).provider&&!id.startsWith('R')), tops=agents.filter(id=>!panels.get(id).parent)
- const columns=tops.map(id=>{const subs=agents.filter(s=>panels.get(s).parent===id); // Two side by side once a column would get too short to read.
- const two=subs.length>3&&w*(w>=120?.64:1)/tops.length>=56, lines=[]
- for(let k=0;k<subs.length;k+=two?2:1)lines.push(two?stack(subs.slice(k,k+2),'x'):subs[k])
- return pair(id,stack(lines,'y'),'y',lines.length>2?.34:.5)})
- const side=ids.filter(id=>!agents.includes(id)&&id!=='Chat'), wide=w>=120
- return pair(stack(columns,layout.stack?'y':'x'),pair(stack(side,'y'),ids.includes('Chat')?'Chat':null,wide?'y':'x',wide?.6:.55),wide?'x':'y',wide?.64:.62)
- }
+ // Buffet arranges the panels until the user moves one.
  function place(ids,w){
  if(!layout.custom){
- const key=ids.join()+(w>=120)+layout.stack
- if(layout.auto!==key){layout.tree=auto(ids,w);layout.auto=key}
+ const key=JSON.stringify([ids,w>=120,layout.stack,layout.mode,layout.side,layout.order,layout.main])
+ if(layout.auto!==key){layout.tree=autoTree(panels,ids,w,layout);layout.auto=key}
  return
  }
  const holds=(node,id)=>node===id||!!node&&typeof node==='object'&&(holds(node.a,id)||holds(node.b,id))
@@ -240,6 +254,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  while(size(typed)>w-5)typed=[...typed].slice(1).join('')
  const placeholder=panels.get(target)?.room?'Message the whole team, or @B1 to ask one agent':target?`Message ${target} ${runsOn(panels.get(target))}, or type / for commands`:'Type / for commands'
  s.put(3,h-1,typed||fit(placeholder,w-4),`${typed?color.bright:color.dim};${color.strip}`)
+ drawDrop(s,w,h)
  const out='\x1b[?25l'+s.render()+at(3+size(typed),h-1)+'\x1b[?25h'
  if(out!==last){last=out;o.write(out)}
  }
@@ -288,6 +303,12 @@ export function startUI({config,home,panels,submit},terminal=process){
  scroll.set(id,Math.max(0,(scroll.get(id)??0)+(down?-by:by)))
  }
  function key(s){
+ if(drop&&!s.startsWith('\x1b[<')){
+ const items=formats(), step=s==='\x1b[A'?-1:s==='\x1b[B'?1:0
+ if(step){do drop.pick=(drop.pick+step+items.length)%items.length;while(!items[drop.pick].run);return}
+ if(s==='\r'||s==='\n')return items[drop.pick]?.run&&choose(items[drop.pick])
+ drop=null
+ }
  const options=suggest(line,panels,chatTarget())
  if(s==='+'&&!line){line='/add ';pick=0;return}
  if(options.length){
@@ -305,8 +326,10 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(mouse){
  const [,button,x,y,type]=mouse
  if(button==='0'&&type==='M'){
- const spot=hits.findLast(h=>x>h.x&&x<=h.x+h.W&&+y===h.y+1)
- if(spot){drag=null;return spot.run()}
+ const spot=hits.findLast(h=>x>h.x&&x<=h.x+h.W&&+y===h.y+1), wasOpen=drop
+ drop=null
+ if(spot){drag=null;spot.run();if(wasOpen&&drop)drop=null;return}
+ if(wasOpen)return
  }
  const box=boxes.findLast(b=>x>b.x&&x<=b.x+b.w&&y>b.y+1&&y<=b.y+b.h+1)
  if(button==='64'||button==='65'){if(box)turnPage(box.id,button==='64'?3:-3);return}
@@ -346,6 +369,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(id&&!panels.get(id).closed&&(panels.get(id).provider||panels.get(id).room)){layout.focus=id;layout.zoom=false}
  else note=`No agent called ${name??''}. Type /switch and a space to see them`
  }
+ else if(op==='/format')drop={pick:0}
  else if(op==='/map')full('Team')
  else if(op==='/log')full('Log')
  else if(op==='/prs')full('PRs')
@@ -362,7 +386,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  const timer=setInterval(()=>{
  tick++
  // A lone Esc clears the line. Wait a moment, because longer keys start with the same byte.
- if(pending==='\x1b'&&tick-escape>1){pending='';line='';note='';const q=panels.get('Queue');if(q)q.status=''}
+ if(pending==='\x1b'&&tick-escape>1){pending='';if(drop){drop=null;draw();return}line='';note='';const q=panels.get('Queue');if(q)q.status=''}
  draw()
  },120)
  process.once('exit',close)
