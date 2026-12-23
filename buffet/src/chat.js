@@ -1,7 +1,15 @@
 // Direct conversation with one agent, like a normal jcode prompt.
 // Each panel keeps its own jcode session so follow-ups have context.
 import {spawn,spawnSync} from 'node:child_process'
-import {modelArgs} from './builder.js'
+import {modelArgs,effortArgs} from './models.js'
+import {record} from './log.js'
+// The most telling part of a tool call, such as the command or the file.
+function detail(raw){
+ try{
+  const input=JSON.parse(raw), pick=['command','file_path','path','query','pattern','url','task'].map(k=>input[k]).find(v=>typeof v==='string')
+  return (pick??Object.values(input).find(v=>typeof v==='string')??'').replace(/\s+/g,' ').slice(0,160)
+ }catch{return ''}
+}
 export function parseEvent(panel,raw){
  let event
  try{event=JSON.parse(raw)}catch{return}
@@ -9,12 +17,15 @@ export function parseEvent(panel,raw){
   if(panel.reply==null){panel.lines.push('');panel.reply=panel.lines.length-1}
   return panel.reply
  }
- if(['start','session'].includes(event.type)&&typeof event.session_id==='string')panel.session=event.session_id
+ if(['start','session'].includes(event.type)&&typeof event.session_id==='string'){panel.session=event.session_id;if(typeof event.model==='string')panel.actual=event.model}
  else if(event.type==='text_delta'&&typeof event.text==='string'){panel.lines[reply()]+=event.text;panel.tool=null}
  else if(event.type==='text_replace'&&typeof event.text==='string')panel.lines[reply()]=event.text
- else if(event.type==='tool_start'&&typeof event.name==='string'){panel.lines.push(`\u2699 ${event.name}`);panel.tool=event.name;panel.reply=null}
- else if(event.type==='tool_done'&&event.error){panel.lines.push(`\u2717 ${event.name} failed`);panel.reply=null}
- else if(event.type==='error'&&typeof event.message==='string'){panel.lines.push(`\u2717 ${event.message.split('\n')[0].slice(0,200)}`);panel.reply=null}
+ else if(event.type==='tool_start'&&typeof event.name==='string'){panel.lines.push(`\u2699 ${event.name}`);panel.tool=event.name;panel.detail='';panel.input='';panel.reply=null}
+ else if(event.type==='tool_input'&&typeof event.delta==='string')panel.input=((panel.input??'')+event.delta).slice(0,20000)
+ else if(event.type==='tool_exec'&&typeof event.name==='string'){panel.tool=event.name;panel.detail=detail(panel.input);panel.input='';record(panel.id,'tool',`${event.name} ${panel.detail}`)}
+ else if(event.type==='done')panel.spent=event.usage
+ else if(event.type==='tool_done'&&event.error){panel.lines.push(`\u2717 ${event.name} failed`);record(panel.id,'fail',`${event.name} failed: ${typeof event.error==='string'?event.error:''}`);panel.reply=null}
+ else if(event.type==='error'&&typeof event.message==='string'){panel.lines.push(`\u2717 ${event.message.split('\n')[0].slice(0,200)}`);record(panel.id,'fail',event.message);panel.reply=null}
 }
 // Resolves with the exit code, or -1 when stopped. `show` is the line displayed for the message, or null for none.
 export function chat(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcode',spawnFn=spawn}={}){
@@ -22,9 +33,10 @@ export function chat(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jc
  if(show!=null)panel.lines.push(show)
  panel.started=Date.now()
  panel.tool=null
+ panel.spent=null
  panel.reply=null
  panel.thinking=true
- const args=['--provider',panel.provider,...modelArgs(panel.provider),'--quiet','run','--ndjson','-C',cwd]
+ const args=['--provider',panel.provider,...modelArgs(panel),'--quiet','run','--ndjson',...effortArgs(panel),'-C',cwd]
  if(panel.session)args.push('--resume',panel.session)
  args.push('--',text)
  const proc=spawnFn(bin,args,{cwd,windowsHide:true,detached:process.platform!=='win32'})
@@ -47,6 +59,8 @@ export function chat(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jc
    if(buffer.trim())parseEvent(panel,buffer.trim())
    panel.proc=null;panel.reply=null;panel.thinking=false
    if(code)panel.lines.push(`\u2717 jcode exited with code ${code}. Check that you are logged in for ${panel.provider}`)
+   const k=n=>n>=1000?`${Math.round(n/1000)}k`:String(n), used=panel.spent
+   record(panel.id,code?'fail':'done',`${code?`Failed with code ${code}`:'Finished'} in ${Math.round((Date.now()-panel.started)/1000)}s${used?.output_tokens!=null?`, ${k(used.prompt_tokens??used.input_tokens??0)} tokens in and ${k(used.output_tokens)} out`:''}`)
    resolve(code)
   }
   proc.on('close',finish)
@@ -84,5 +98,6 @@ export function stopChat(panel){
  panel.ending=endProcess(proc).then(()=>{if(panel.closing===proc)panel.closing=null})
  panel.proc=null;panel.reply=null;panel.thinking=false
  panel.lines.push('\u25a0 stopped')
+ record(panel.id,'stop','Stopped')
  return true
 }

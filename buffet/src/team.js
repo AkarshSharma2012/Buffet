@@ -1,21 +1,34 @@
 // Orchestrators (A1, B1) are chats that can hand work to sub agents (A1.1, A1.2).
 // The person picks whose usage each sub agent spends, so an orchestrator can use its team but never grow it.
+import {setTimeout as delay} from 'node:timers/promises'
 import {chat,stopChat} from './chat.js'
+import {record} from './log.js'
+import {EFFORTS,runsOn,validModel} from './models.js'
+import {collect,withNews} from './room.js'
 const ROUNDS=10, TASKS=8, SUBS=8
 const BLOCK=/```delegate[^\S\n]*\n([\s\S]*?)```/g
 const aliases={claude:'claude',anthropic:'claude',codex:'openai',openai:'openai',gpt:'openai'}
 export const providerOf=word=>Object.hasOwn(aliases,String(word).toLowerCase())?aliases[String(word).toLowerCase()]:undefined
 export const usageName=provider=>provider==='openai'?'Codex':'Claude'
-export const findPanel=(panels,name)=>[...panels.keys()].find(id=>id.toLowerCase()===String(name).toLowerCase())
-export const subsOf=(panels,id)=>[...panels.values()].filter(p=>p.parent===id)
+const other={live:'queue',map:'queue',team:'chat'}
+export const findPanel=(panels,name)=>{
+ const want=String(name).toLowerCase()
+ return [...panels.keys()].find(id=>[want,other[want]].includes(id.toLowerCase()))
+}
+export const subsOf=(panels,id)=>[...panels.values()].filter(p=>p.parent===id&&!p.closed)
 export const busy=panel=>!!(panel.proc||panel.talking||panel.tasked)
-export function addSub(panels,parent,provider,id){
+// Settings can come from a hand-edited file, so keep only values that make sense.
+export function settings(saved){
+ return {...validModel(saved.model)&&{model:saved.model},...EFFORTS.includes(saved.effort)&&{effort:saved.effort},
+  ...typeof saved.job==='string'&&saved.job.trim()&&{job:saved.job.trim().slice(0,60)}}
+}
+export function addSub(panels,parent,provider,id,saved={}){
  if(!panels.get(parent)?.provider||panels.get(parent).parent)throw Error('no such orchestrator')
  if(!['claude','openai'].includes(provider))throw Error('choose claude or codex')
  if(subsOf(panels,parent).length>=SUBS)throw Error(`${parent} already has ${SUBS} sub agents`)
  let n=1
  while(panels.has(`${parent}.${n}`))n++
- const sub={id:id??`${parent}.${n}`,parent,provider,lines:[]}
+ const sub={id:id??`${parent}.${n}`,parent,provider,...settings(saved),lines:[]}
  panels.set(sub.id,sub)
  return sub
 }
@@ -23,21 +36,27 @@ export function addSub(panels,parent,provider,id){
 export function restoreSubs(panels,saved){
  for(const s of Array.isArray(saved)?saved:[]){
  if(typeof s?.id!=='string'||typeof s.parent!=='string'||!/^\d{1,2}$/.test(s.id.slice(s.parent.length+1))||!s.id.startsWith(s.parent+'.')||panels.has(s.id))continue
- try{addSub(panels,s.parent,s.provider,s.id)}catch{}
+ try{addSub(panels,s.parent,s.provider,s.id,s)}catch{}
  }
 }
+const TALK=`All agents share a team chat, including other orchestrators. To tell or ask them something, add this block to your reply, with @ID for anyone who should answer:
+\`\`\`team
+@ID your message
+\`\`\`
+Use it only for things others need to know, such as a decision, a clash over a file or a question.`
 function brief(panel,subs){
- const team=subs.length?`Your sub agents:\n${subs.map(s=>`- ${s.id} (${usageName(s.provider)} usage)`).join('\n')}
+ const team=subs.length?`Your sub agents:\n${subs.map(s=>`- ${s.id}${s.job?`: ${s.job}`:''} (${runsOn(s)}, ${usageName(s.provider)} usage)`).join('\n')}
 To hand out work, end your reply with one block like this, then stop:
 \`\`\`delegate
-[{"to":"${subs[0].id}","task":"complete, self-contained instructions"}]
+[{"to":"${subs[0].id}","label":"2 to 4 word name for this work","task":"complete, self-contained instructions"}]
 \`\`\`
 Buffet runs different sub agents at the same time and sends you their reports as the next message. A sub agent remembers its own earlier tasks but cannot see this conversation, so put everything it needs in the task. Sub agents share your folder: give each one different files. Check their reports before you rely on them, then tell the user the result.
-Only delegate when it helps. Answer questions and do small jobs yourself.`
+Match tasks to each sub agent's job where it has one. Only delegate when it helps. Answer questions and do small jobs yourself.`
  :'You have no sub agents right now, so do the work yourself. If a team would help, say so: the user adds one with the + button or /add.'
  return `[Buffet setup, not written by the user]
-You are ${panel.id}, an orchestrator the user chats with in Buffet. Talk with them directly and plainly: say what you will do, do it, and report the result.
+You are ${panel.id}, an orchestrator the user chats with in Buffet.${panel.job?` Your job is: ${panel.job}.`:''} Talk with them directly and plainly: say what you will do, do it, and report the result.
 ${team}
+${TALK}
 The user decides whose usage is spent, so do not start agents any other way, such as with a swarm or spawn tool.
 [End of setup]`
 }
@@ -51,24 +70,36 @@ export function parseTasks(text,subs){
  if(!sub)errors.push(`There is no sub agent called ${String(item?.to).slice(0,20)}.`)
  else if(typeof item.task!=='string'||!item.task.trim())errors.push(`The task for ${sub.id} was empty.`)
  else if(tasks.length>=TASKS)errors.push(`Only ${TASKS} tasks can run per round. The task for ${sub.id} was skipped.`)
- else tasks.push({sub,task:item.task.trim()})
+ else tasks.push({sub,task:item.task.trim(),label:typeof item.label==='string'?item.label.replace(/\s+/g,' ').trim().slice(0,40):''})
  }
  }
  return {tasks,errors}
 }
-const said=lines=>lines.filter(l=>!/^[⚙✗■❯→←] ?/u.test(l)).join('\n').trim()
+export const said=lines=>lines.filter(l=>!/^[⚙✗■❯→←] ?/u.test(l)).join('\n').trim()
 const short=text=>{const line=text.replace(/\s+/g,' ');return line.length>90?line.slice(0,89)+'…':line}
-async function runTask(panels,parent,{sub,task},send){
+async function runTask(panels,parent,{sub,task,label},send,live){
+ // A turn in the team chat is short, so wait for it.
+ while(sub.tasked==='Chat'&&live())await delay(100)
+ if(!live())return 'Stopped.'
+ if(sub.closed||panels.get(sub.id)!==sub)return 'Not started: the user closed this sub agent.'
  if(busy(sub))return 'Not started: the user is talking to this sub agent.'
  sub.tasked=parent.id
+ sub.label=label
+ sub.reported=false
+ record(parent.id,'task',`${sub.id}: ${label?label+'. ':''}${task}`)
  const from=sub.lines.length
  try{
  await sub.ending
- const code=await send(sub,`[Task from ${parent.id}, your orchestrator in Buffet]
+ const code=await send(sub,withNews(panels,sub,`[Task from ${parent.id}, your orchestrator in Buffet]${sub.job?`
+Your job in this team is: ${sub.job}.`:''}
 Do only this task. Other agents work in the same folder, so leave files outside the task alone. Do not start other agents. Finish with a short report: what you did, what you checked, and anything unfinished.
+${TALK}
 
-${task}`,{show:`❯ ${parent.id}: ${task.replace(/\s+/g,' ')}`})
+${task}`),{show:`❯ ${parent.id}: ${task.replace(/\s+/g,' ')}`})
+ if(code===0)collect(panels,sub,from,send)
  const report=said(sub.lines.slice(from+1))
+ sub.reported=code===0
+ record(sub.id,'report',report||'Finished without a report')
  return code===0?report||'Finished without a report.':`Did not finish (${code===-1?'stopped by the user':'error'}). ${report}`
  }finally{
  delete sub.tasked
@@ -79,27 +110,34 @@ ${task}`,{show:`❯ ${parent.id}: ${task.replace(/\s+/g,' ')}`})
 export async function talk(panels,panel,text,send=chat){
  const run=panel.run=(panel.run??0)+1
  let prompt=text, show=`❯ ${text}`
+ record('You','user',`to ${panel.id}: ${text}`)
+ for(const s of subsOf(panels,panel.id))s.reported=false
  for(let round=0;;round++){
- const subs=panel.parent?[]:subsOf(panels,panel.id), roster=subs.map(s=>s.id+s.provider).join()
+ const subs=panel.parent?[]:subsOf(panels,panel.id), roster=JSON.stringify([panel.job,...subs.map(s=>[s.id,s.provider,s.job,runsOn(s)])])
  const setup=!panel.parent&&panel.briefed!==roster
  const from=panel.lines.length
  await panel.ending
  if(panel.run!==run)return
+ prompt=withNews(panels,panel,prompt)
  const code=await send(panel,setup?`${brief(panel,subs)}\n\n${prompt}`:prompt,{show})
- if(code!==0||panel.run!==run||panel.parent)return
+ if(code!==0||panel.run!==run)return
+ collect(panels,panel,from,send)
+ const answer=said(panel.lines.slice(from+(show==null?0:1))).replace(BLOCK,'').trim()
+ if(answer)record(panel.id,'reply',answer)
+ if(panel.parent)return
  panel.briefed=roster
  const {tasks,errors}=parseTasks(said(panel.lines.slice(from)),subs)
  for(let k=from;k<panel.lines.length;k++)panel.lines[k]=panel.lines[k].replace(BLOCK,'').trimEnd()
  if(!tasks.length&&!errors.length)return
  if(round===ROUNDS){panel.lines.push(`■ Paused after ${ROUNDS} rounds of sub agent work. Send a message to continue`);return}
- panel.lines.push(...tasks.map(t=>`→ ${t.sub.id} ${short(t.task)}`))
+ panel.lines.push(...tasks.map(t=>`→ ${t.sub.id} ${t.label||short(t.task)}`))
  // One sub agent takes its own tasks in order. Different sub agents run together.
  const reports=[]
  panel.delegated=new Set(tasks.map(t=>t.sub.id))
  await Promise.all([...panel.delegated].map(async id=>{
  for(const t of tasks.filter(t=>t.sub.id===id)){
  if(panel.run!==run)return
- const report=await runTask(panels,panel,t,send)
+ const report=await runTask(panels,panel,t,send,()=>panel.run===run)
  reports.push({id,report})
  }
  panel.delegated?.delete(id)
@@ -113,6 +151,16 @@ export async function talk(panels,panel,text,send=chat){
  ...reports.map(r=>`${r.id}:\n${r.report.length>room?r.report.slice(0,room)+'\n(cut short)':r.report}`),...errors].join('\n\n')
  show=null
  }
+}
+// Closing hides a panel and stops its agent. Sub agents go with their orchestrator, and /open brings them back.
+export function closePanel(panels,panel){
+ if(panel.provider)stopAgent(panels,panel)
+ for(const sub of subsOf(panels,panel.id)){stopAgent(panels,sub);sub.closed=panel.id}
+ panel.closed=panel.id
+}
+export function openPanel(panels,panel){
+ delete panel.closed
+ for(const sub of panels.values())if(sub.closed===panel.id)delete sub.closed
 }
 // Messages sent while an agent is busy wait their turn.
 export async function message(panels,panel,text,send=chat){

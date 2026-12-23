@@ -9,7 +9,9 @@ export function preset(home,name,value){
 import {tiles,arrange,move,pop} from './layout.js'
 import {suggest} from './commands.js'
 import {findPanel,usageName} from './team.js'
-import {liveRows} from './live.js'
+import {liveRows,TABS} from './live.js'
+import {roomRows} from './room.js'
+import {runsOn} from './models.js'
 import {color,tint,label,clean,cell,size,fit,wrap,chatRows} from './render.js'
 export {tiles,wrap}
 export function queueRows(panel,now=Date.now()){
@@ -19,7 +21,19 @@ export function queueRows(panel,now=Date.now()){
 }
 export function startUI({config,home,panels,submit},terminal=process){
  const {stdin:i,stdout:o}=terminal
- let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0,plus=null,menu=null
+ let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0,hits=[],escape=0
+ const scroll=new Map(), shown=()=>[...panels.keys()].filter(id=>!panels.get(id).closed)
+ // Clickable spots drawn this frame. The last one drawn is on top.
+ const hit=(x,y,W,run)=>hits.push({x,y,W,H:1,run})
+ const fill=text=>()=>{line=text;pick=0}
+ const send=(cmd,focus=chatTarget())=>{const next=submit(cmd,{focus});if(typeof next==='string'){line=next;pick=0}}
+ // Show one tab of the Live panel on the whole screen, or go back.
+ function full(tab){
+ const q=panels.get('Queue'), same=layout.zoom&&layout.focus==='Queue'&&q.tab===tab
+ if(same){q.tab='All';layout.zoom=false;layout.focus=layout.back??layout.focus}
+ else{if(layout.focus!=='Queue')layout.back=layout.focus;delete q.closed;q.tab=tab;layout.focus='Queue';layout.zoom=true}
+ scroll.delete('Queue')
+ }
  let drag
  const keys={'\t':'next','\x13':'stack','\x16':'split','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right','\x1b[A':'up','\x1b[B':'down',...config.keys}
  const at=(x,y)=>`\x1b[${y+1};${x+1}H`
@@ -55,7 +69,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  const n=Math.max(0,Math.min(width,Math.round(pct/100*width)))
  return [['█'.repeat(n),pct>50?color.good:pct>20?color.warn:color.bad],['░'.repeat(width-n),color.edge]]
  }
- const chatTarget=()=>panels.get(layout.focus)?.provider?layout.focus:[...panels.keys()].find(id=>panels.get(id).provider)
+ const chatTarget=()=>{
+ const p=panels.get(layout.focus)
+ if((p?.provider||p?.room)&&!p.closed)return layout.focus
+ return [layout.back,...shown()].find(id=>panels.get(id)?.provider&&!panels.get(id).closed)
+ }
  const keysHint=(...pairs)=>pairs.flatMap(([key,what],k)=>[[(k?'   ':'')+key,color.bright],[' '+what,color.dim]])
  const length=row=>row.reduce((n,[text])=>n+size(text),0)
  function drawHeader(s,w,q){
@@ -64,49 +82,93 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.fill(0,0,w,color.strip)
  const left=[[' ◆ Buffet ',on('1;'+color.brand)],[config.repo?` ${config.repo}  `:' no repo set  ',on(color.dim)],
  [busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',on(busy?color.good:waiting?color.warn:color.dim)],['  ',color.strip]]
- const add=' + Sub agent '
- if(length(left)+add.length+1>w)left.splice(1,1)
- plus={from:length(left)+1,to:length(left)+add.length}
- left.push([add,color.button])
+ const buttons=[[' + Sub agent ',fill('/add ')],[' Map ',()=>full('Team')],[' Log ',()=>full('Log')]]
+ const need=buttons.reduce((n,[t])=>n+t.length+1,0)
+ if(length(left)+need>w)left.splice(1,1)
+ buttons.forEach(([text,run],k)=>{
+ if(length(left)+text.length>w)return
+ hit(length(left),0,text.length,run)
+ const on=k&&layout.zoom&&layout.focus==='Queue'&&q.tab===(k===1?'Team':'Log')
+ left.push([text,k&&!on?`${color.bright};${color.pick}`:color.button],[' ',color.strip])
+ })
  const right=keysHint(['Tab','focus'],['/','commands'],['^C','stop']).map(([text,sgr])=>[text,on(sgr)])
  s.parts(0,0,left)
  if(length(left)+length(right)+3<=w)s.parts(w-length(right)-1,0,right)
  }
  function drawPanel(s,b){
- const p=panels.get(b.id), W=Math.max(4,b.w-1), H=Math.max(2,b.h), x=b.x, y=b.y+1
+ const p=panels.get(b.id), live=b.id==='Queue', W=Math.max(4,b.w-1), H=Math.max(2,b.h), x=b.x, y=b.y+1
  const focus=b.id===layout.focus, accent=tint(p), inner=W-4, rows=[]
  s.box(x,y,W,H,focus?accent:color.edge)
- const name=label(p), title=fit(` ${b.floating?'⧉ ':''}${b.id==='Queue'?'Live':b.id}${name?' '+name:''} `,W-4)
+ // A floating panel hides what is under it, including the spots to click.
+ hits=hits.filter(h=>h.y<y||h.y>=y+H||h.x+h.W<=x||h.x>=x+W)
+ const name=label(p), title=fit(` ${b.floating?'⧉ ':''}${live?'Live':p.room?'Team chat':b.id}${name?' '+name:''}${p.job?' · '+p.job:''} `,W-9)
  s.put(x+2,y,title,focus?`1;${accent};7`:`1;${accent}`)
+ s.put(x+W-5,y,' × ',focus?`1;${color.bad}`:color.bad)
+ hit(x+W-5,y,3,()=>send(`/close ${live?'Live':b.id}`))
  const account=p.parent?` for ${p.parent} `:p.account&&p.account!=='default'?` ${p.account} `:p.total?' orchestrator ':''
- if(account&&size(title)+size(account)+6<=W)s.put(x+W-2-size(account),y,account,color.dim)
- if((p.total||p.quota!=null)&&config.fields?.usage!==false){
+ if(account&&size(title)+size(account)+10<=W)s.put(x+W-6-size(account),y,account,color.dim)
+ // A short panel keeps one line of settings so the conversation stays visible.
+ const small=H<11, usage=config.fields?.usage!==false&&(p.total||p.quota!=null)
+ if(usage&&!small){
  const pct=p.quota??Math.round(100*p.left/p.total)
  const full=` ${pct}% left${p.total?`  ${p.left}/${p.total} calls`:''}`, note=size(full)+6<=inner?full:fit(` ${pct}% left`,Math.max(0,inner-4))
- rows.push([...bar(pct,Math.min(20,Math.max(4,inner-size(note)))),[note,color.dim]],[])
+ rows.push([...bar(pct,Math.min(20,Math.max(4,inner-size(note)))),[note,color.dim]])
  }
- if(b.id==='Queue'){
- rows.push(...liveRows(panels,p,inner))
- if(p.waiting?.size)rows.push([],...queueRows(p).map((r,k)=>[[(k?'  ':'● Buffet queue: ')+r,color.warn]]))
- if(p.lines.length)rows.push([],[['Log',color.bright]])
+ if(p.provider){
+ const model=` ${runsOn(p)} ▾ `, effort=` ${p.effort??'auto'} effort ▾ `
+ if(size(model)+size(effort)+1<=inner){
+ hit(x+2,y+1+rows.length,size(model),fill(`/model ${b.id} `))
+ hit(x+3+size(model),y+1+rows.length,size(effort),fill(`/effort ${b.id} `))
+ rows.push([[model,`${accent};${color.strip}`],[' ',''],[effort,`${color.base.slice(0,8)};${color.strip}`]])
+ if(small&&usage){const t=` ${p.quota??Math.round(100*p.left/p.total)}% left`;if(size(model)+size(effort)+1+size(t)<=inner)rows.at(-1).push([t,color.dim])}
+ }else rows.push([[fit(model,inner),accent]])
+ if(!small)rows.push([])
+ }
+ // Fill the panel with rows. Chats and logs stay at the newest line, other lists start at the top.
+ const place=(list,tail)=>{
+ const space=Math.max(0,H-2-rows.length), max=Math.max(0,list.length-space), off=Math.min(max,scroll.get(b.id)??0)
+ if(off)scroll.set(b.id,off);else scroll.delete(b.id)
+ const from=tail?max-off:off
+ rows.push(...(space?list.slice(from,from+space):[]))
+ const hidden=max-from
+ if(hidden&&W>24)s.put(x+2,y+H-1,` ↓ ${hidden} more `,color.warn)
+ }
+ if(live){
+ let tx=x+2
+ const tab=p.tab??'All'
+ for(const name of TABS){
+ if(tx+name.length+2>x+W-2)break
+ const click=name
+ hit(tx,y+1,name.length+2,()=>{p.tab=click;scroll.delete('Queue')})
+ s.put(tx,y+1,` ${name} `,tab===name?`1;${accent};7`:color.dim);tx+=name.length+3
+ }
+ rows.push(null,[])
+ const waiting=p.waiting?.size?queueRows(p).map((r,k)=>[[(k?'  ':'● Buffet queue: ')+r,color.warn]]):[]
+ const view=liveRows(panels,p,inner,H-4-waiting.length)
+ place([...waiting,...view.rows],view.tail)
  }
  const space=Math.max(0,H-2-rows.length)
- if(config.fields?.logs!==false&&!p.lines.length&&!p.proc&&p.provider&&space>=5){
+ if(p.room){
+ const list=roomRows(panels,p,inner)
+ if(!list.length&&!p.talking)for(const [text,sgr] of [['Agents talk to each other here',color.bright],['Click here and type a topic, or use',color.dim],['/discuss TOPIC. @B1 asks one agent',color.dim]])list.push([[fit(text,inner),sgr]])
+ if(p.talking)list.push([],[[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[fit(p.speaker?`${p.speaker} is writing…`:'reading…',inner-2),color.dim]])
+ place(list,true)
+ }else if(live){}
+ else if(config.fields?.logs!==false&&!p.lines.length&&!p.proc&&p.provider&&space>=5){
  const text=p.parent?[['Ready for work',color.bright],[`${p.parent} can hand it tasks`,color.dim],[`Spends ${usageName(p.provider)} usage`,color.dim]]
  :[[`Talk to ${name}`,color.bright],['Chat, or ask it to run your sub agents',color.dim],['Press + to add a sub agent',color.dim]]
  while(rows.length<(H-2-text.length>>1))rows.push([])
  for(const [line,sgr] of text){const t=fit(line,inner);rows.push([[' '.repeat(inner-size(t)>>1),''],[t,sgr]])}
  }else if(config.fields?.logs!==false){
- const log=chatRows(p.lines.slice(-200),Math.max(1,inner),accent)
+ const log=chatRows(p.lines.slice(-400),Math.max(1,inner),accent)
  for(const m of p.queued??[])log.push([],[[fit(`Next: ${m}`,inner),color.dim]])
  if(p.proc||p.delegated?.size)log.push([[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',color.dim]])
- rows.push(...(space?log.slice(-space):[]))
+ place(log,true)
  }
- rows.slice(0,H-2).forEach((row,r)=>s.parts(x+2,y+1+r,row))
+ rows.slice(0,H-2).forEach((row,r)=>row&&s.parts(x+2,y+1+r,row))
  }
  function drawMenu(s,w,h){
- menu=null
- const options=suggest(line,panels), count=Math.min(8,options.length,h-5)
+ const options=suggest(line,panels,chatTarget()), count=Math.min(8,options.length,h-5)
  if(pick>=options.length)pick=0
  if(count<1)return
  // Scroll so the selection stays visible, and start descriptions after the longest arguments.
@@ -119,7 +181,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(W>place.length+16)s.put(W-2-place.length,y,place,color.dim)
  const help=' ↑↓ choose   Tab complete '
  if(W>help.length+4)s.put(2,y+count+1,help,color.dim)
- menu={y:y+1,top,count,W}
+ for(let k=0;k<count;k++)hit(0,y+1+k,W,()=>{pick=top+k;key('\r')})
  options.slice(top,top+count).forEach((c,k)=>{
  const row=y+1+k, sel=top+k===pick, on=sgr=>sel?`${sgr};${color.pick}`:sgr
  if(sel){s.fill(1,row,W-2,color.pick);s.put(1,row,'▌',on(color.brand))}
@@ -128,15 +190,28 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.put(col,row,fit(c.desc,W-col-2),on(sel?color.bright:''))
  })
  }
-// Keep each sub agent next to its orchestrator, and on a wide screen give Live its own column.
- function place(w){
- const holds=(node,id)=>node===id||!!node&&typeof node==='object'&&(holds(node.a,id)||holds(node.b,id))
- const all=[...panels.values()].filter(p=>p.parent), agents=[...panels.keys()].filter(id=>id!=='Queue'&&!panels.get(id).parent)
- if(!layout.tree&&agents.length&&panels.has('Queue')){
- let tree=agents[0]
- agents.slice(1).forEach((id,k)=>tree={a:tree,b:id,axis:layout.stack?'y':'x',ratio:(k+1)/(k+2)})
- layout.tree={a:tree,b:'Queue',axis:w>=120?'x':'y',ratio:w>=120?.68:.7}
+ // Arrange panels until the user moves one: a column per orchestrator with its sub agents below,
+ // and Live with the team chat on the side, or along the bottom of a narrow screen.
+ function auto(ids,w){
+ const stack=(list,axis)=>list.reduceRight((rest,node,k)=>rest?{a:node,b:rest,axis,ratio:1/(list.length-k)}:node,null)
+ const pair=(a,b,axis,ratio)=>a&&b?{a,b,axis,ratio}:a||b
+ const agents=ids.filter(id=>panels.get(id).provider&&!id.startsWith('R')), tops=agents.filter(id=>!panels.get(id).parent)
+ const columns=tops.map(id=>{const subs=agents.filter(s=>panels.get(s).parent===id); // Two side by side once a column would get too short to read.
+ const two=subs.length>3&&w*(w>=120?.64:1)/tops.length>=56, lines=[]
+ for(let k=0;k<subs.length;k+=two?2:1)lines.push(two?stack(subs.slice(k,k+2),'x'):subs[k])
+ return pair(id,stack(lines,'y'),'y',lines.length>2?.34:.5)})
+ const side=ids.filter(id=>!agents.includes(id)&&id!=='Chat'), wide=w>=120
+ return pair(stack(columns,layout.stack?'y':'x'),pair(stack(side,'y'),ids.includes('Chat')?'Chat':null,wide?'y':'x',wide?.6:.55),wide?'x':'y',wide?.64:.62)
  }
+ function place(ids,w){
+ if(!layout.custom){
+ const key=ids.join()+(w>=120)+layout.stack
+ if(layout.auto!==key){layout.tree=auto(ids,w);layout.auto=key}
+ return
+ }
+ const holds=(node,id)=>node===id||!!node&&typeof node==='object'&&(holds(node.a,id)||holds(node.b,id))
+ const all=ids.map(id=>panels.get(id)).filter(p=>p.parent)
+ if(ids.includes('Chat')&&!holds(layout.tree,'Chat')&&holds(layout.tree,'Queue'))move(layout,'Chat','Queue','y')
  for(const p of all){
  if(holds(layout.tree,p.id))continue
  const last=all.filter(o=>o.parent===p.parent&&o!==p&&holds(layout.tree,o.id)).at(-1)
@@ -146,8 +221,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  function draw(){
  const w=Math.max(20,o.columns||80),h=Math.max(8,o.rows||24)
  const s=frame(w,h), q=panels.get('Queue')
- place(w)
- boxes=tiles([...panels.keys()],w,h-3,layout)
+ hits=[]
+ const ids=shown()
+ if(ids.length&&!ids.includes(layout.focus)){layout.focus=ids.includes(layout.back)?layout.back:ids.find(id=>panels.get(id).provider)??ids[0];layout.zoom=false}
+ place(ids,w)
+ boxes=ids.length?tiles(ids,w,h-3,layout):[]
  drawHeader(s,w,q)
  for(const b of boxes)drawPanel(s,b)
  const masked=/\/share\s+add\s/i.test(line)?'/share add ********':line
@@ -158,11 +236,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.fill(0,h-1,w,color.strip)
  s.put(1,h-1,'❯',`1;${tint(panels.get(target))};${color.strip}`)
  // Keep the end of a long message in view, next to the cursor.
- let shown=clean(masked)
- while(size(shown)>w-5)shown=[...shown].slice(1).join('')
- const placeholder=target?`Message ${target} ${label(panels.get(target))}, or type / for commands`:'Type / for commands'
- s.put(3,h-1,shown||fit(placeholder,w-4),`${shown?color.bright:color.dim};${color.strip}`)
- const out='\x1b[?25l'+s.render()+at(3+size(shown),h-1)+'\x1b[?25h'
+ let typed=clean(masked)
+ while(size(typed)>w-5)typed=[...typed].slice(1).join('')
+ const placeholder=panels.get(target)?.room?'Message the whole team, or @B1 to ask one agent':target?`Message ${target} ${runsOn(panels.get(target))}, or type / for commands`:'Type / for commands'
+ s.put(3,h-1,typed||fit(placeholder,w-4),`${typed?color.bright:color.dim};${color.strip}`)
+ const out='\x1b[?25l'+s.render()+at(3+size(typed),h-1)+'\x1b[?25h'
  if(out!==last){last=out;o.write(out)}
  }
  i.setRawMode(true);i.setEncoding('utf8');o.write('\x1b[?1049h\x1b[2J\x1b[?1002h\x1b[?1006h\x1b[?2004h')
@@ -175,7 +253,8 @@ export function startUI({config,home,panels,submit},terminal=process){
  o.write('\x1b[0m\x1b[?25h\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?1049l')
  }
  function action(a){
- const ids=[...panels.keys()]
+ const ids=shown()
+ if(['left','right','up','down','stack','split'].includes(a))layout.custom=true
  if(a==='next')layout.focus=ids[(ids.indexOf(layout.focus)+1)%ids.length]
  else if(a==='zoom')layout.zoom=!layout.zoom
  else if(a==='pop')pop(layout,layout.focus)
@@ -192,7 +271,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(pending.length<64)break
  pending='';break
  }
- if(pending==='\x1b')break
+ if(pending==='\x1b'){escape=tick;break}
  const s=/^\x1b\[[0-?]*[ -/]*[@-~]/.exec(pending)?.[0]??pending[0]
  pending=pending.slice(s.length)
  if(s==='\x1b[200~')paste=true
@@ -203,8 +282,13 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  draw()
  }
+ // Scroll a panel back towards older lines, or down a list that starts at the top.
+ function turnPage(id,by){
+ const q=panels.get('Queue'), down=id==='Queue'&&q.tab!=='Log'
+ scroll.set(id,Math.max(0,(scroll.get(id)??0)+(down?-by:by)))
+ }
  function key(s){
- const options=suggest(line,panels)
+ const options=suggest(line,panels,chatTarget())
  if(s==='+'&&!line){line='/add ';pick=0;return}
  if(options.length){
  const chosen=options[Math.min(pick,options.length-1)]
@@ -221,13 +305,13 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(mouse){
  const [,button,x,y,type]=mouse
  if(button==='0'&&type==='M'){
- if(+y===1&&plus&&x>=plus.from&&x<=plus.to){line='/add ';pick=0;return}
- const row=y-1-(menu?.y??0)
- if(menu&&row>=0&&row<menu.count&&x<=menu.W){pick=menu.top+row;return key('\r')}
+ const spot=hits.findLast(h=>x>h.x&&x<=h.x+h.W&&+y===h.y+1)
+ if(spot){drag=null;return spot.run()}
  }
  const box=boxes.findLast(b=>x>b.x&&x<=b.x+b.w&&y>b.y+1&&y<=b.y+b.h+1)
+ if(button==='64'||button==='65'){if(box)turnPage(box.id,button==='64'?3:-3);return}
  if(type==='m'){
- if(drag?.header&&!drag.floating&&box&&panels.has(drag.id))move(layout,drag.id,box.id,y>box.y+1+box.h/2?'y':'x')
+ if(drag?.header&&!drag.floating&&box&&panels.has(drag.id)&&box.id!==drag.id){layout.custom=true;move(layout,drag.id,box.id,y>box.y+1+box.h/2?'y':'x')}
  drag=null
  }else if(button==='32'&&drag?.floating&&layout.floats[drag.id]){
  const f=layout.floats[drag.id], w=o.columns,h=o.rows-3
@@ -240,6 +324,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  }else if(button==='32'&&drag&&!drag.header){
  const parent=boxes.find(b=>b.id===drag.id)?.parents[0]
+ if(parent)layout.custom=true
  if(parent)parent.node.ratio=((parent.node.axis==='x'?+x:y-1)-parent.start)/parent.size
  }else if(box&&button!=='32'){
  layout.focus=box.id
@@ -248,29 +333,38 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(button==='2')action(box.parents[0]?.node.axis==='x'?'stack':'split')
  if(button==='1')action('zoom')
  }
- }else if(Object.hasOwn(keys,s))action(keys[s])
+ }else if(s==='\x1b[5~'||s==='\x1b[6~')turnPage(layout.focus,s==='\x1b[5~'?10:-10)
+ else if(Object.hasOwn(keys,s))action(keys[s])
  else if(s==='\r'||s==='\n'){
  const cmd=line.trim();line='';note=''
  const [op,name]=cmd.split(/ +/)
  if(op==='/quit'){submit('/stop');process.exit()}
  try{
- if(op==='/save'||op==='/layout')layout=preset(home,name||'',op==='/save'?layout:null)
+ if(op==='/save'||op==='/layout')layout=preset(home,name||'',op==='/save'?layout:null),layout.custom=true
  else if(op==='/switch'){
  const id=findPanel(panels,name??'')
- if(id&&panels.get(id).provider)layout.focus=id
+ if(id&&!panels.get(id).closed&&(panels.get(id).provider||panels.get(id).room)){layout.focus=id;layout.zoom=false}
  else note=`No agent called ${name??''}. Type /switch and a space to see them`
  }
+ else if(op==='/map')full('Team')
+ else if(op==='/log')full('Log')
+ else if(op==='/prs')full('PRs')
  else if(op==='/pop'&&panels.has(name||layout.focus))pop(layout,name||layout.focus)
  else if(op==='/split'||op==='/stack'){
  if(!name)action(op.slice(1))
- else if(panels.has(name))move(layout,name,layout.focus,op==='/split'?'x':'y')
- }else if(cmd)submit(cmd,{focus:chatTarget()})
+ else if(panels.has(name)){layout.custom=true;move(layout,name,layout.focus,op==='/split'?'x':'y')}
+ }else if(cmd){scroll.delete(chatTarget());send(cmd)}
  }catch{note='That command failed. Try /help'}
  }else if(['\x7f','\b'].includes(s))line=line.slice(0,-1)
  else if(!s.includes('\x1b'))line+=s.replace(/[\x00-\x1f]/g,'')
  }
  draw()
- const timer=setInterval(()=>{tick++;draw()},120)
+ const timer=setInterval(()=>{
+ tick++
+ // A lone Esc clears the line. Wait a moment, because longer keys start with the same byte.
+ if(pending==='\x1b'&&tick-escape>1){pending='';line='';note='';const q=panels.get('Queue');if(q)q.status=''}
+ draw()
+ },120)
  process.once('exit',close)
  i.on('data',receive)
  return close
