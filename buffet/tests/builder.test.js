@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import {meter,build,validate} from '../src/builder.js'
-for(const provider of ['openai','claude']){
+for(const [provider,reported] of [['openai','OpenAI'],['claude','Claude'],['claude','anthropic']]){
  const agent={provider,left:2,lines:[]}
  const ask=meter({budget:1},[agent],new AbortController().signal,async(cmd,args)=>{
  assert.equal(args[1],provider)
  assert.ok(args.includes('--ndjson'))
+ assert.equal(args.includes('claude-opus-5-6'),provider==='claude')
  const events=[{type:'start'},{type:'text_delta',text:'partial'},
- {type:'done',provider,text:JSON.stringify({text:'const ok=true'})}]
+ {type:'done',provider:reported,text:JSON.stringify({text:'const ok=true'})}]
  return {stdout:events.map(e=>JSON.stringify(e)).join('\r\n')}
  })
  const job={agent,file:'test.js'}
