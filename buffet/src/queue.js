@@ -1,3 +1,4 @@
+import {note} from './log.js'
 import {setTimeout as delay} from 'node:timers/promises'
 import fs from 'node:fs'
 import {createHash,randomUUID} from 'node:crypto'
@@ -67,7 +68,7 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  lines.push(body)
  await g.api(`issues/${j.pr}/comments`,{body})
  lines.push('Verdict posted')
- j.agent.lines.push(`#${j.pr} ${body}`)
+ note(j.agent,`#${j.pr} ${body}`)
  if(verdict.approve===true)return
  }catch(error){
  if(!signal?.aborted)lines.push('Review or verdict delivery failed')
@@ -79,7 +80,7 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  }
  }
  if(attempt===2)throw Error('repair limit')
- j.agent.lines.push(`Repair #${j.pr}`)
+ note(j.agent,`Repair #${j.pr}`)
  const previous=j.sha
  await build(g,ask,j,feedback)
  // The Contents API can publish before the PR read model catches up.
@@ -116,6 +117,6 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  q.reviews?.delete(j.pr)
  q.save?.()
  fs.writeFileSync(receipt(home,config.repo,j.pr),result.sha,{mode:0o600})
- j.agent.lines.push(`Merged #${j.pr}`)
+ note(j.agent,`Merged #${j.pr}`)
  }
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import {addSub,busy,message,parseTasks,providerOf,restoreSubs,stopAgent,subsOf} from '../src/team.js'
+import {size} from '../src/render.js'
 import {suggest} from '../src/commands.js'
-import {describe,liveRows,pollPRs,repoFrom,elapsed} from '../src/live.js'
+import {describe,liveRows,mapRows,treeRows,pollPRs,repoFrom,elapsed} from '../src/live.js'
 const setup=()=>new Map([['A1',{id:'A1',provider:'openai',lines:[]}],['B1',{id:'B1',provider:'claude',quota:76,lines:[]}],['Queue',{lines:[]}]])
 assert.equal(providerOf('Codex'),'openai')
 assert.equal(providerOf('claude'),'claude')
@@ -42,7 +43,7 @@ let log=[]
 const b1=panels.get('B1')
 await message(panels,b1,'build it',actor({B1:[block('[{"to":"B1.1","task":"one"},{"to":"B1.2","task":"two"}]'),'All done'],'B1.1':['did one'],'B1.2':['did two']},log))
 assert.deepEqual(log.map(l=>l[0]),['B1','B1.1','B1.2','B1'])
-assert.match(log[0][1],/You are B1, an orchestrator[\s\S]+B1\.2 \(Codex usage\)[\s\S]+build it$/)
+assert.match(log[0][1],/You are B1, an orchestrator[\s\S]+B1\.2 \(.*Codex usage\)[\s\S]+build it$/)
 assert.match(log[1][1],/Task from B1[\s\S]+one$/)
 assert.match(log[3][1],/B1\.1:\ndid one/)
 assert.match(log[3][1],/B1\.2:\ndid two/)
@@ -81,7 +82,7 @@ assert.equal(stopAgent(panels,b1),false)
 
 assert.deepEqual(suggest('/switch b',panels).map(c=>c.name),['/switch B1','/switch B1.1','/switch B1.2'])
 assert.deepEqual(suggest('/remove ',panels).map(c=>c.name),['/remove B1.1','/remove B1.2'])
-assert.match(suggest('/add ',panels)[0].desc,/Spend Claude usage, 76% left/)
+assert.match(suggest('/add ',panels)[0].desc,/Add on Claude usage, 76% left/)
 
 assert.equal(repoFrom('https://github.com/a/b.git\n'),'a/b')
 assert.equal(repoFrom('git@github.com:a/b.c.git'),'a/b.c')
@@ -100,7 +101,17 @@ const gh=async(_,args)=>{
 }
 await pollPRs(live,['A/B','a/b',undefined,'a/gone'],gh,now)
 assert.deepEqual(live.repos.map(r=>[r.repo,r.prs.map(p=>p.number),r.error]),[['A/B',[7,6],undefined],['a/gone',[],'not found, or no access']])
-b1.proc={};b1.tool='bash';b1.started=now-5000
-const text=liveRows(panels,{live},36,now).map(row=>row.map(p=>p[0]).join(''))
-assert.ok(text.every(l=>l.length<=36),text.join('\n'))
-assert.match(text.join('\n'),/● B1 using bash +5s\n[\s\S]+○ #7 Add a very long[^\n]*… open\n● #6 Done +merged/)
+b1.proc={};b1.tool='bash';b1.detail='npm test';b1.started=now-5000
+const show=rows=>rows.map(row=>row.map(p=>p[0]).join(''))
+const text=show(liveRows(panels,{live},44,40,now).rows)
+assert.ok(text.every(l=>size(l)<=44),text.join('\n'))
+assert.match(text.join('\n'),/└━► B1 .*● bash npm.* 5s\n[\s\S]+○ #7 Add a very long[^\n]*… open\n● #6 Done +merged/)
+// The map: working sub agents get a bright arrow down, finished ones an arrow back.
+panels.get('B1.1').tasked='B1';panels.get('B1.1').proc={};panels.get('B1.1').label='Login page'
+panels.get('B1.2').reported=true;panels.get('B1.2').job='Tests'
+assert.match(show(treeRows(panels,60,now)).join('\n'),/├━► B1\.1 Login page[\s\S]+└◄─ B1\.2 Tests +√ reported back/)
+const map=show(mapRows(panels,110,40,now))
+assert.ok(map.every(l=>size(l)<=110))
+assert.match(map.join('\n'),/You ┬─► [\s\S]+└━► │[\s\S]+┬━━► │[\s\S]+└◄── │/)
+assert.equal(mapRows(panels,60,40,now),null)
+assert.equal(mapRows(panels,110,8,now),null)

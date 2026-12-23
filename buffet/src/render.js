@@ -20,7 +20,7 @@ export function fit(text,width){
  return width>0?out+'…':''
 }
 // Break styled parts at spaces, and split a word only when it is longer than the row.
-function flow(parts,width){
+export function flow(parts,width){
  let chars=parts.flatMap(([text,sgr])=>[...clean(text)].map(ch=>[ch,sgr]))
  const rows=[], join=list=>{
   const row=[]
@@ -49,11 +49,11 @@ const inline=(text,sgr='')=>text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).filter(Boolean
 const hang=(lead,parts,width)=>flow(parts,Math.max(1,width-size(lead[0]))).map((row,k)=>
  [k?[' '.repeat(size(lead[0])),lead[2]??'']:[lead[0],lead[1]],...row])
 // The small part of Markdown that agents use most in replies.
-function reply(text,width,accent){
+export function reply(text,width,accent){
  const rows=[];let fence=false
  for(const line of text.split('\n')){
   if(/^\s*```/.test(line)){
-   if(!fence&&/^\s*```delegate/.test(line)){rows.push([['Handing out work…',color.dim]]);return rows}
+   if(!fence&&/^\s*```(delegate|team)/.test(line)){rows.push([['Writing to the team…',color.dim]]);return rows}
    fence=!fence;continue
   }
   if(fence){rows.push(...hang(['│ ',color.edge],[[line,color.code]],width).map(row=>[['│ ',color.edge],...row.slice(1)]));continue}

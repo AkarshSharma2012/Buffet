@@ -1,7 +1,7 @@
 // Dev preview: renders the dashboard into plain text so layout can be checked without a terminal.
 import {EventEmitter} from 'node:events'
 import {startUI} from '../src/ui.js'
-const [w,h]=[96,22]
+const [w,h]=[+process.argv[2]||96,+process.argv[3]||26]
 const screen=Array.from({length:h},()=>Array(w).fill(' '))
 let cx=0,cy=0
 const write=s=>{
@@ -11,9 +11,10 @@ const write=s=>{
 }
 const input=Object.assign(new EventEmitter(),{setRawMode(){},setEncoding(){}})
 const panels=new Map([
- ['A1',{provider:'openai',account:'default',total:30,left:24,quota:72,lines:['Planning goal','Claimed #52','theme.json validation passed','PR #53 on buffet/52']}],
- ['B1',{provider:'claude',account:'default',total:30,left:29,lines:['Ready']}],
- ['Queue',{lines:[],waiting:new Map([[53,Date.now()-42000]]),status:'Planning: add a dark theme'}]])
+ ['A1',{id:'A1',job:'Planner',provider:'openai',account:'default',total:30,left:24,quota:72,lines:['Planning goal','Claimed #52','theme.json validation passed','PR #53 on buffet/52']}],
+ ['B1',{id:'B1',provider:'claude',account:'default',total:30,left:29,lines:['Ready']}],
+ ['Queue',{id:'Queue',lines:[],waiting:new Map([[53,Date.now()-42000]]),status:'Planning: add a dark theme'}]])
+panels.set('Chat',{id:'Chat',room:true,lines:[],posts:[]})
 const close=startUI({config:{},home:'.',panels,submit:()=>{}},{stdin:input,stdout:{columns:w,rows:h,write}})
 input.emit('data','add a dark theme')
 close()

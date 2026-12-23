@@ -1,10 +1,19 @@
 // Single source for slash commands so the prompt can suggest them and /help can list them.
-import {label} from './render.js'
-import {busy,usageName} from './team.js'
+import {busy,findPanel,usageName} from './team.js'
+import {EFFORTS,modelsFor,runsOn} from './models.js'
 export const COMMANDS=[
  {name:'/switch',args:'ID',desc:'Talk to another agent, such as A1 or B1'},
- {name:'/add',args:'claude|codex [ID]',desc:'Add a sub agent that spends the usage you pick'},
- {name:'/remove',args:'ID',desc:'Remove a sub agent'},
+ {name:'/add',args:'MODEL [ID]',desc:'Add a sub agent, such as /add sonnet or /add sol'},
+ {name:'/model',args:'[ID] MODEL',desc:'Change the model an agent runs on'},
+ {name:'/effort',args:'[ID] LEVEL',desc:'Change how hard an agent thinks'},
+ {name:'/job',args:'[ID] LABEL',desc:'Label what an agent does'},
+ {name:'/discuss',args:'TOPIC',desc:'Have the agents discuss something in the team chat'},
+ {name:'/map',args:'',desc:'Show or leave the full orchestration map'},
+ {name:'/log',args:'',desc:'Show or leave the full activity log'},
+ {name:'/prs',args:'',desc:'Show or leave the full pull request list'},
+ {name:'/close',args:'ID',desc:'Stop an agent and close its panel'},
+ {name:'/open',args:'ID',desc:'Bring back a closed panel'},
+ {name:'/remove',args:'ID',desc:'Delete a sub agent for good'},
  {name:'/build',args:'GOAL',desc:'Plan a goal across agents, open PRs, review and merge'},
  {name:'/repo',args:'OWNER/NAME',desc:'Set the GitHub repo Buffet works on'},
  {name:'/stop',args:'',desc:'Stop the running chat or build'},
@@ -22,18 +31,35 @@ export const COMMANDS=[
  {name:'/layout',args:'NAME',desc:'Load a saved layout'},
  {name:'/help',args:'',desc:'List commands'},
  {name:'/quit',args:'',desc:'Exit Buffet'}]
-// Choices for commands that take an agent or a usage. `run` means Enter runs it at once.
-function choices(command,panels){
- const agents=[...panels.values()].filter(p=>p.provider)
- const left=p=>p?.quota==null?'':`, ${p.quota}% left`
- if(command==='/add')return ['claude','openai'].map(provider=>({name:`/add ${usageName(provider).toLowerCase()}`,args:'',run:true,
-  desc:`Spend ${usageName(provider)} usage${left(agents.find(p=>p.provider===provider))}`}))
- return agents.filter(p=>command==='/switch'||p.parent).map(p=>({name:`${command} ${p.id}`,args:'',run:true,
-  desc:`${label(p)} ${p.parent?`sub agent of ${p.parent}`:'orchestrator'}${busy(p)?', busy':''}`}))
+// Split "/model B1.1 sonnet" into the agent it is about and the rest. Without an ID it is the focused agent.
+export function aim(rest,panels,focus){
+ const [first,...more]=rest.split(' '), id=findPanel(panels,first), named=id&&panels.get(id).provider
+ return {id:named?id:focus,rest:(named?more.join(' '):rest).trim(),named:!!named}
 }
-export function suggest(line,panels){
- const command=/^\/(?:switch|add|remove) /.exec(line)?.[0].trim()
- if(command&&panels)return choices(command,panels).filter(c=>c.name.toLowerCase().startsWith(line.toLowerCase()))
+const words=s=>s.toLowerCase().replace(/[\s_-]+/g,' ').trim()
+// Choices for commands that take an agent, a model or an effort. `run` means Enter runs it at once.
+function choices(command,typed,panels,focus){
+ const all=[...panels.values()], agents=all.filter(p=>p.provider&&!p.closed)
+ const pick=(name,desc)=>({name:`${command} ${name}`,args:'',run:true,desc})
+ const about=p=>p.provider?`${p.job?p.job+', ':''}${runsOn(p)}, ${p.parent?`sub agent of ${p.parent}`:'orchestrator'}${busy(p)?', busy':''}`:p.room?'Team chat':'Live map, PRs and log'
+ const usage=m=>{const left=agents.find(p=>p.provider===m.provider&&p.quota!=null)?.quota;return `${usageName(m.provider)} usage${left==null?'':`, ${left}% left`}`}
+ const ids=list=>list.map(p=>pick(p.id==='Queue'?'Live':p.id??'Live',about(p))).filter(c=>words(c.name).startsWith(words(`${command} ${typed}`)))
+ if(command==='/switch')return ids(all.filter(p=>(p.provider||p.room)&&!p.closed))
+ if(command==='/remove')return ids(all.filter(p=>p.parent))
+ if(command==='/close')return ids(all.filter(p=>!p.closed))
+ if(command==='/open')return ids(all.filter(p=>p.closed))
+ const models=['claude','openai'].flatMap(modelsFor), fits=m=>words(`${m.name} ${m.id} ${usageName(m.provider)}`).includes(words(typed))
+ if(command==='/add')return models.filter(m=>(m.newest||typed)&&fits(m)).map(m=>pick(m.name,`Add on ${usage(m)}`))
+ const at=aim(typed,panels,focus), agent=panels.get(at.id)
+ if(!agent?.provider)return []
+ typed=at.rest
+ if(command==='/effort')return ['auto',...EFFORTS].filter(e=>e.startsWith(typed.toLowerCase())).map(e=>pick(`${at.id} ${e}`,
+  {auto:'Let jcode decide',low:'Quickest, least usage',medium:'Balanced',high:'Careful',xhigh:'Very careful, slower',max:'Most thinking, most usage'}[e]))
+ return models.filter(fits).map(m=>pick(`${at.id} ${m.name}`,`${usage(m)}${m.id===agent.model?', in use':''}`))
+}
+export function suggest(line,panels,focus){
+ const command=/^(\/(?:switch|add|remove|close|open|model|effort)) (.*)$/.exec(line)
+ if(command&&panels)return choices(command[1],command[2],panels,focus)
  if(!line.startsWith('/')||line.includes(' '))return []
  const typed=line.toLowerCase()
  return COMMANDS.filter(c=>c.name.startsWith(typed))

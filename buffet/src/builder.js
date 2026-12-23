@@ -2,8 +2,9 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {Script} from 'node:vm'
 import os from 'node:os'
-// Pin Claude to one model. Other providers keep jcode's default.
-export const modelArgs=provider=>provider==='claude'?['--model','claude-opus-5-6']:[]
+import {modelArgs,effortArgs} from './models.js'
+import {note} from './log.js'
+
 export function clean(text){
  if(typeof text!=='string'||!text.trim()||text.length>10000)throw Error('unsafe content')
  // Scan a normalized copy, including JSON nested in a model prompt. Never rewrite source.
@@ -32,7 +33,7 @@ export function meter(config,agents,signal,run=promisify(execFile),budget={left:
  const prompt='Return only JSON, no markdown. '+clean(JSON.stringify(task))
  budget.left--;agent.left--
  const {stdout}=agent.shared?await config.share.run(agent.provider,prompt,signal):await run('jcode',[
-   '--provider',agent.provider,...modelArgs(agent.provider),'--tool-profile','none','--quiet','run','--ndjson','--',prompt
+   '--provider',agent.provider,...modelArgs(agent),'--tool-profile','none','--quiet','run','--ndjson',...effortArgs(agent),'--',prompt
  ],{signal,timeout:180000,cwd:os.tmpdir()})
  signal.throwIfAborted()
  const text=agent.shared?stdout:finalText(stdout,agent.provider)
@@ -58,8 +59,8 @@ export async function build(g,ask,job,feedback=''){
  }
  const {text}=await ask(agent,{instruction:'Implement this task. Return {"text":"complete file contents"}. Use JS script syntax, not modules.',file,title,before,feedback})
  validate(file,text)
- agent.lines.push(`${file} validation passed`)
+ note(agent,`${file} validation passed`)
  await g.publish(job,file,text,prev?.sha)
- agent.lines.push(`PR #${job.pr} on ${branch}`)
+ note(agent,`PR #${job.pr} on ${branch}`)
  Object.assign(job,{before:job.before??before,text})
 }
