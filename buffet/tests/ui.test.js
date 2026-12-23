@@ -1,4 +1,5 @@
-import {tiles,preset,startUI,queueRows} from '../src/ui.js'
+import {tiles,preset,startUI,queueRows,wrap} from '../src/ui.js'
+import {chatRows,size,fit} from '../src/render.js'
 import {trackPR} from '../src/dispatch.js'
 import {EventEmitter} from 'node:events'
 const input=Object.assign(new EventEmitter(),{setRawMode(){},setEncoding(){}})
@@ -48,7 +49,25 @@ assert.equal(commands.length,1)
 assert.ok(!frames.join('').includes('example'))
 feed('\x15');feed('hello\x03ignored')
 assert.deepEqual(commands,['/stop','/stop'])
+const plain=()=>frames.at(-1).replace(/\x1b\[[0-9;?]*[A-Za-z]/g,'')
+feed('\x15');feed('/')
+for(let n=0;n<12;n++)feed('\x1b[B')
+assert.match(plain(),/▌ \/pop/)
+assert.match(plain(),/13 of 17/)
+feed('\x15');feed('/sh')
+assert.match(plain(),/\/share give\|add\|list\|revoke +Share team usage grants/)
 close()
+assert.deepEqual(wrap('a gentle tartness near',10),['a gentle','tartness','near'])
+assert.deepEqual(wrap('abcdefghijkl',5),['abcde','fghij','kl'])
+assert.deepEqual(wrap('  indented words\n\nend',10),['  indented','words','','end'])
+assert.deepEqual(wrap('exact fits',10),['exact fits'])
+const text=(...a)=>chatRows(...a).map(row=>row.map(p=>p[0]).join(''))
+assert.deepEqual(text(['❯ hi','⚙ read','⚙ read','⚙ bash','- one two three\n**ok** `x`'],10,''),
+ ['❯ hi      ','','⚙ read ×2,','  bash','• one two','  three','ok x'])
+assert.deepEqual(text(['```js\nlet a = 1\n```\n# Title'],20,''),['│ let a = 1','Title'])
+assert.equal(size('日本🍇e\u0301'),7)
+assert.equal(fit('truncate me',6),'trunc…')
+assert.deepEqual(wrap('日本語',4),['日本','語'])
 arrange(floated,windows.at(-1),'left')
 assert.ok(tiles(ids,80,20,floated).at(-1).x<windows.at(-1).x)
 pop(floated,'B')
