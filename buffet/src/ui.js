@@ -15,6 +15,9 @@ import {roomRows} from './room.js'
 import {runsOn} from './models.js'
 import {ownFolder} from './folders.js'
 import {limitOf} from './keys.js'
+import {paid} from './router.js'
+import {today} from './engine.js'
+import {tokens} from './usage-view.js'
 import {color,tint,label,clean,cell,size,fit,wrap,chatRows} from './render.js'
 export {tiles,wrap}
 export function queueRows(panel,now=Date.now()){
@@ -62,7 +65,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  x+=n
  }
  }
- const parts=(x,y,row)=>{for(const [text,sgr] of row){put(x,y,text,sgr);x+=size(text)}}
+ const parts=(x,y,row,most=Infinity)=>{for(const [text,sgr] of row){const t=size(text)>most?fit(text,most):text;put(x,y,t,sgr);x+=size(t);most-=size(t)}}
  const fill=(x,y,len,sgr)=>put(x,y,' '.repeat(Math.max(0,len)),sgr)
  const box=(x,y,W,H,edge)=>{
  for(let r=0;r<H;r++)fill(x,y+r,W,'')
@@ -96,13 +99,14 @@ export function startUI({config,home,panels,submit},terminal=process){
  const left=[[' ◆ Buffet ',on('1;'+color.brand)],[config.repo?` ${config.repo}  `:' no repo set  ',on(color.dim)],
  [busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',on(busy?color.good:waiting?color.warn:color.dim)],['  ',color.strip]]
  const all=totals(q.app)
- if(all&&all.done<all.total&&w>=110)left.splice(3,0,[` · ${Math.round(all.pct)}% done ${leftText(all)} `,on(color.brand)])
+ if(all&&all.done<all.total&&w>=110)left.splice(3,0,[` · ${Math.round(all.pct)}% done ${leftText(all,q.app.board.paused)} `,on(color.brand)])
  const buttons=[[' + Agent ',fill('/add ')],[' Chief ',()=>goTo('Chief')],...['Tasks','Map','Usage','Log'].map(name=>[` ${name} `,()=>full(name==='Map'?'Team':name),name==='Map'?'Team':name]),[' Format ▾ ',()=>toggle({}),'menu']]
  // Narrow windows keep the menu and the main views, and drop the repo name first.
  const need=buttons.reduce((n,[t])=>n+t.length+1,0)
  if(length(left)+need>w)left.splice(1,1)
  buttons.forEach(([text,run,kind],k)=>{
- if(length(left)+text.length>w)return
+ // Format stays, whatever else has to go.
+ if(length(left)+text.length+(k<buttons.length-1?buttons.at(-1)[0].length+1:0)>w)return
  hit(length(left),0,text.length,run,kind==='menu'?'opens':undefined)
  if(kind==='menu'&&drop&&!drop.id)drop.x=length(left)
  const on=kind==='menu'?drop&&!drop.id:kind?layout.zoom&&layout.focus==='Queue'&&q.tab===kind:k&&layout.focus==='Chief'
@@ -126,11 +130,12 @@ export function startUI({config,home,panels,submit},terminal=process){
  const account=p.chief?' runs the team ':p.parent?` for ${p.parent} `:p.account&&p.account!=='default'?` ${p.account} `:p.total?' orchestrator ':''
  if(account&&size(title)+size(account)+12<=W)s.put(x+W-8-size(account),y,account,color.dim)
  // A short panel keeps one line of settings so the conversation stays visible.
- const small=H<11, usage=config.fields?.usage!==false&&(p.total||p.quota!=null)
+ const small=H<11, usage=config.fields?.usage!==false&&!!p.provider
+ const pct=p.quota??(p.shared&&p.total?Math.round(100*p.left/p.total):null), spent=p.today?.day===today()?p.today.tokensIn+p.today.tokensOut:0, cap=limitOf(p,config)
  if(usage&&!small){
- const pct=p.quota??Math.round(100*p.left/p.total)
- const full=` ${pct}% left${p.total?`  ${p.left}/${p.total} calls`:''}`, note=size(full)+6<=inner?full:fit(` ${pct}% left`,Math.max(0,inner-4))
- rows.push([...bar(pct,Math.min(20,Math.max(4,inner-size(note)))),[note,color.dim]])
+ const note=fit(` ${pct}% left`,Math.max(0,inner-4))
+ if(pct==null)rows.push([[paid(p)?`Paid by key, ${tokens(spent)}${cap?` of ${tokens(cap)}`:''} tokens today`:['claude','openai'].includes(p.provider)?'Usage unknown':'Runs on this computer',color.dim]])
+ else rows.push([...bar(pct,Math.min(20,Math.max(4,inner-size(note)))),[note,color.dim]])
  }
  if(p.provider){
  const model=` ${runsOn(p)} ▾ `, effort=` ${p.effort??'auto'} effort ▾ `
@@ -138,11 +143,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  hit(x+2,y+1+rows.length,size(model),fill(`/model ${b.id} `))
  hit(x+3+size(model),y+1+rows.length,size(effort),fill(`/effort ${b.id} `))
  rows.push([[model,`${accent};${color.strip}`],[' ',''],[effort,`${color.base.slice(0,8)};${color.strip}`]])
- if(small&&usage){const t=` ${p.quota??Math.round(100*p.left/p.total)}% left`;if(size(model)+size(effort)+1+size(t)<=inner)rows.at(-1).push([t,color.dim])}
+ if(small&&usage&&pct!=null){const t=` ${pct}% left`;if(size(model)+size(effort)+1+size(t)<=inner)rows.at(-1).push([t,color.dim])}
  }else rows.push([[fit(model,inner),accent]])
  const app=panels.get('Queue')?.app, now=taskNow(app,p.task)??(p.chief?totals(app):null)
  if(now&&(now.task||now.done<now.total)&&inner>=24){
- const head=now.task?`${now.task.id} `:'All tasks ', tail=` ${Math.round(now.pct)}% ${leftText(now)}`
+ const head=now.task?`${now.task.id} `:'All tasks ', tail=` ${Math.round(now.pct)}% ${leftText(now,!now.task&&app.board.paused)}`
  rows.push([[head,color.bright],...progressBar(now.pct,Math.max(4,Math.min(24,inner-size(head)-size(tail))),accent),[tail,color.dim]])
  }
  if(!small)rows.push([])
@@ -188,7 +193,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(p.proc||p.syncing||p.delegated?.size)log.push([[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[p.syncing?`${p.syncing}…`:p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',color.dim]])
  place(log,true)
  }
- rows.slice(0,H-2).forEach((row,r)=>row&&s.parts(x+2,y+1+r,row))
+ rows.slice(0,H-2).forEach((row,r)=>row&&s.parts(x+2,y+1+r,row,inner))
  }
  const formats=()=>{
  const ui={layout,panels,home,send,fill,float:id=>pop(layout,id),note:text=>{note=text},limit:p=>{const n=limitOf(p,config);return n?n.toLocaleString('en-US'):'none'}}
@@ -268,6 +273,9 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(ids.length&&!ids.includes(layout.focus)){layout.focus=ids.includes(layout.back)?layout.back:ids.find(id=>panels.get(id).provider)??ids[0];layout.zoom=false}
  place(ids,w)
  boxes=ids.length?tiles(ids,w,h-3,layout):[]
+ // Too small for all of them: show the one in use. Tab goes to the others.
+ const folded=boxes.some(b=>b.h<5||b.w<12)
+ if(folded)boxes=tiles(ids,w,h-3,{...layout,zoom:true})
  drawHeader(s,w,q)
  for(const b of boxes)drawPanel(s,b)
  if(!ids.length){
@@ -278,7 +286,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  const masked=/\/share\s+add\s/i.test(line)?'/share add ********':line
  const target=chatTarget()
- const status=q.invite?`One-time code: ${q.invite}`:note||q.status||''
+ const status=q.invite?`One-time code: ${q.invite}`:note||q.status||(folded?'This window is small. Tab shows the next panel':'')
  s.put(1,h-2,fit(status,w-2),q.invite?`1;${color.warn}`:color.dim)
  drawMenu(s,w,h)
  s.fill(0,h-1,w,color.strip)
@@ -346,14 +354,16 @@ export function startUI({config,home,panels,submit},terminal=process){
  const options=suggest(line,panels,chatTarget())
  if(s==='+'&&!line){line='/add ';pick=0;return}
  if(options.length){
- const chosen=options[Math.min(pick,options.length-1)]
+ // A complete task or agent ID means exactly that one, never a longer one that starts the same.
+ const whole=/^\/(?:move|swap|priority|pause|go|retry|drop|stop|switch|remove|close|open|ask|limit|bring) (?:e\d+ )?[a-z]{1,2}\d+(?:\.\d+)?$/i.test(line)
+ const same=options.find(c=>c.name.toLowerCase()===line.toLowerCase()), chosen=pick?options[Math.min(pick,options.length-1)]:same??options[0]
  const complete=()=>{line=chosen.name+(chosen.args?' ':'');pick=0}
  if(s==='\x1b[A'){pick=(pick+options.length-1)%options.length;return}
  if(s==='\x1b[B'){pick=(pick+1)%options.length;return}
  if(s==='\t'||s==='\x1b[C'){complete();return}
- if(s==='\r'||s==='\n'){
+ if((s==='\r'||s==='\n')&&(pick||same||!whole)){
  if(chosen.run)line=chosen.name
- else if(line!==chosen.name||chosen.args&&!/^(?:\[[^\]]*\] ?)+$/.test(chosen.args)){complete();return}
+ else if(line.toLowerCase()!==chosen.name||chosen.args&&!/^(?:\[[^\]]*\] ?)+$/.test(chosen.args)){complete();return}
  }
  }
  const mouse=/^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(s)
@@ -393,18 +403,20 @@ export function startUI({config,home,panels,submit},terminal=process){
  }else if(s==='\x1b[5~'||s==='\x1b[6~')turnPage(layout.focus,s==='\x1b[5~'?10:-10)
  else if(Object.hasOwn(keys,s))action(keys[s])
  else if(s==='\r'||s==='\n'){
- const cmd=line.trim();line='';note=''
+ const cmd=line.trim().replace(/^\/\S+/,c=>c.toLowerCase()).replace(/^\/switch to /i,'/switch ');line='';note=''
  const [op,name]=cmd.split(/ +/)
- if(op==='/quit'){submit('/stop');process.exit()}
+ if(op==='/quit'||op==='/exit'){submit('/stop');process.exit()}
  try{
  if(op==='/save'||op==='/layout')layout=preset(home,name||'',op==='/save'?layout:null),layout.custom=true
  else if(op==='/switch'){
  const id=findPanel(panels,name??'')
- if(id&&!panels.get(id).closed&&(panels.get(id).provider||panels.get(id).room))goTo(id)
- else note=`No agent called ${name??''}. Type /switch and a space to see them`
+ if(id&&!panels.get(id).closed&&(panels.get(id).provider||panels.get(id).room)){goTo(id);note=`Now talking to ${id==='Chat'?'the team':id}`}
+ else note=`There is no open agent called "${name??''}". Type /switch and a space to see them`
  }
  else if(op==='/chat'){if(panels.get('Chat')?.closed)send('/open Chat');layout.focus='Chat';layout.zoom=false}
  else if(op==='/format')drop={pick:0}
+ else if(op==='/help'){send(cmd);full('Help')}
+ else if(/^\/remove \S+$/.test(cmd)&&panels.get(findPanel(panels,name))?.parent)drop={id:findPanel(panels,name),page:'delete',pick:0}
  else if(op==='/map')full('Team')
  else if(op==='/log')full('Log')
  else if(op==='/prs')full('PRs')

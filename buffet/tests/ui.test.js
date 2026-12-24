@@ -73,3 +73,19 @@ arrange(floated,windows.at(-1),'left')
 assert.ok(tiles(ids,80,20,floated).at(-1).x<windows.at(-1).x)
 pop(floated,'B')
 assert.deepEqual(tiles(ids,80,20,floated).map(b=>b.h),[20,11,9])
+
+// Typing a whole ID means that one, also when only longer IDs are left in the list.
+const task=(id,status)=>({id,title:id,status,after:[],priority:3}), sent=[], keys=Object.assign(new EventEmitter(),{setRawMode(){},setEncoding(){}}), shots=[]
+const team=new Map([['Chief',{id:'Chief',chief:true,provider:'claude',lines:[]}],['A1',{id:'A1',provider:'openai',lines:[],quota:40}],['B1',{id:'B1',provider:'groq',model:'llama',lines:[]}],['B1.1',{id:'B1.1',parent:'B1',provider:'claude',lines:['hi']}],
+ ['Queue',{id:'Queue',lines:[],status:'',app:{config:{},forecast:{},board:{tasks:[task('E1','done'),task('E10','waiting'),task('E11','running')],paused:true},engine:{lanes:()=>2,slots:()=>4}}}]])
+const stop=startUI({config:{repo:''},home,panels:team,submit(cmd){sent.push(cmd)}},{stdin:keys,stdout:{columns:140,rows:50,write:x=>shots.push(x)}})
+const type=(text,...more)=>{keys.emit('data','\x15');keys.emit('data',text);for(const k of ['\r',...more])keys.emit('data',k);return sent.splice(0)}, seen=()=>shots.findLast(x=>x.startsWith('\x1b[?25l')).replace(/\x1b\[[0-9;?]*[A-Za-z]/g,'')
+assert.deepEqual([type('/drop E1'),type('/pause e1'),type('/go E1'),type('/drop E10')],[['/drop E1'],['/pause e1'],['/go E1'],['/drop E10']])
+// Capitals work, and the whole board is the first choice for /pause.
+assert.deepEqual([type('/PAUSE'),type('/pau','\r'),type('/MOVE E10 b1')],[['/pause'],['/pause'],['/move E10 B1']])
+assert.deepEqual(type('/switch to b1'),[]);assert.match(seen(),/Now talking to B1/)
+// Deleting an agent asks first, and Enter alone goes back.
+assert.deepEqual(type('/remove B1.1','\r'),[]);assert.deepEqual(type('/remove B1.1','\x1b[B','\r'),['/remove B1.1'])
+// Usage that nobody reported is not shown as 100%, and a key says that it costs money.
+assert.match(seen(),/40% left/);assert.match(seen(),/Usage unknown/);assert.match(seen(),/Paid by key, 0 of 300k tokens/);assert.ok(!/100% left/.test(seen()))
+stop()
