@@ -101,10 +101,11 @@ export function autoTree(panels,all,w,{mode,side,order=[],main,stack:rowsOnly}={
   const big=agents.includes(main)?main:agents[0]
   area=pair(big,stack(agents.filter(id=>id!==big),'y'),'x',.65)
  }else{
+ const each=room*(chief&&w>=150?.58:1)/tops.length
  area=stack(tops.map(id=>{
   const subs=agents.filter(s=>panels.get(s).parent===id)
   // Two side by side once a column would get too short to read.
-  const two=subs.length>3&&room/tops.length>=56, lines=Math.ceil(subs.length/(two?2:1))
+  const two=subs.length>3&&each>=56, lines=Math.ceil(subs.length/(two?2:1))
   return pair(id,grid(subs,two?2:1),'y',lines>2?.34:.5)
  }),'x')
   // The Chief gets a column of its own when there is room for one.
