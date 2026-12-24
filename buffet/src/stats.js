@@ -16,7 +16,10 @@ function row(id,now){
 }
 export function count(id,more,now=Date.now()){
  const r=row(id,now)
+// Who else wants to know about new counts. The speed limits do.
+export const heard=[]
  for(const [k,n] of Object.entries(more))if(n)r[k]=(r[k]??0)+n
+ for(const hear of heard)hear(id,more,now)
 }
 // For a level, such as whether an agent is working, where the newest reading replaces the one before.
 export function mark(id,key,value,now=Date.now()){row(id,now)[key]=value}
