@@ -214,3 +214,10 @@ await wait(()=>s.chief.panel.lines.some(l=>/news for the Chief/.test(l)),'waits 
 // /limit off wins over the setting for everyone, and reset goes back to it.
 s=setup(()=>'ok',{settings:{agentDaily:500}});const b1=s.panels.get('B1'), use=()=>message(s.panels,b1,'x',s.engine.send);await use();await use();assert.equal(s.log.length,1)
 s.cmd('/limit B1 off');await use();assert.equal(s.log.length,2);s.cmd('/limit B1 reset');assert.match(s.hints.at(-1),/after 500 tokens a day/);await use();assert.equal(s.log.length,2)
+// Two tasks trade places also while one of them runs.
+{
+ let go=0;s=setup(async(p,text)=>{if(!go++)await new Promise(r=>setTimeout(r,3000));return 'ok'},{slots:1})
+ s.cmd('/task p2 small @B1.1 one');await wait(()=>s.panels.get('B1.1').proc,'runs');s.cmd('/task p5 small @A1.1 two')
+ s.cmd('/swap e1 E2');await wait(()=>s.board.tasks.every(t=>t.status==='done'),'both end')
+ assert.deepEqual(s.board.tasks.map(t=>[t.agent,t.priority]),[['A1.1',5],['B1.1',2]])
+}
