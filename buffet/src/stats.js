@@ -3,6 +3,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 export const STEP=10000, DAY=86400000
+// A day has 25 hours when the clock goes back, and the count for today needs all of them.
+const oldest=now=>Math.min(now-DAY,new Date(now).setHours(0,0,0,0)-1)
 const KEYS=['in','cached','out','timed','msgs','tools','fails','ms','wait','waits','busy','left']
 export const rows=[]
 let file, saved=0
@@ -11,15 +13,15 @@ function row(id,now){
  for(let k=rows.length-1;k>=0&&rows[k].t>=t;k--)if(rows[k].t===t&&rows[k].id===id)return rows[k]
  const made={t,id}
  rows.push(made)
- while(rows[0].t<now-DAY){rows.shift();saved=Math.max(0,saved-1)}
+ while(rows[0].t<oldest(now)){rows.shift();saved=Math.max(0,saved-1)}
  return made
 }
-export function count(id,more,now=Date.now()){
- const r=row(id,now)
 // Who else wants to know about new counts. The speed limits do.
 export const heard=[]
- for(const [k,n] of Object.entries(more))if(n)r[k]=(r[k]??0)+n
+export function count(id,more,now=Date.now()){
  for(const hear of heard)hear(id,more,now)
+ const r=row(id,now)
+ for(const [k,n] of Object.entries(more))if(n)r[k]=(r[k]??0)+n
 }
 // For a level, such as whether an agent is working, where the newest reading replaces the one before.
 export function mark(id,key,value,now=Date.now()){row(id,now)[key]=value}
@@ -36,7 +38,7 @@ export function openStats(home,now=Date.now()){
  try{old=fs.readFileSync(file,'utf8').split('\n').filter(Boolean)}catch{return}
  const kept=old.flatMap(text=>{
   let r;try{r=JSON.parse(text)}catch{return []}
-  return typeof r?.id==='string'&&r.t>now-DAY&&r.t<now+DAY?[{t:r.t,id:r.id.slice(0,40),...Object.fromEntries(KEYS.filter(k=>Number.isFinite(r[k])).map(k=>[k,r[k]]))}]:[]
+  return typeof r?.id==='string'&&r.t>oldest(now)&&r.t<now+DAY?[{t:r.t,id:r.id.slice(0,40),...Object.fromEntries(KEYS.filter(k=>Number.isFinite(r[k])).map(k=>[k,r[k]]))}]:[]
  })
  const newer=rows.splice(0)
  for(const r of kept.concat(newer))rows.push(r)
