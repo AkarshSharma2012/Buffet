@@ -61,3 +61,11 @@ await new Promise(r=>setTimeout(r,700))
 assert.match(text(),/Every panel is closed/)
 click('Open everything');assert.deepEqual(sent,['/open all'])
 close()
+// The panel menu changes the priority of what that agent works on.
+{
+ const {panelItems}=await import('../src/format.js'), sent=[], task={id:'E1',agent:'B1',status:'running',priority:3}
+ const panels=new Map([['B1',{id:'B1',provider:'claude',lines:[]}],['Queue',{id:'Queue',app:{board:{tasks:[task]}}}]]), ui={layout:{},panels,send:t=>sent.push(t),fill:()=>()=>{},float(){}}
+ assert.equal(panelItems(ui,'B1','').find(i=>i.name==='Priority').desc,'E1 is P3 ›')
+ panelItems(ui,'B1','priority').find(i=>i.name==='P1').run();assert.deepEqual(sent,['/priority E1 1'])
+ task.status='done';assert.ok(panelItems(ui,'B1','priority').some(i=>i.name.includes('no task yet')))
+}

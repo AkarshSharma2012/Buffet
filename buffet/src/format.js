@@ -70,6 +70,8 @@ export function panelItems(ui,id,page){
   {name:layout.floats?.[id]?'Dock':'Float',desc:'Drag a floating panel by its title',run:()=>float(id)},
   ...p.provider?[{name:'Make it big',desc:'The rest go beside it',run:tidy({mode:'main',main:id},`${id} is large`)},
    {name:'Move to the front',desc:'First in its row or team',run:tidy({order:[id,...sorted(panels).filter(o=>o!==id)]},`${id} is first`)}]:[]]
+ const first=['running','waiting','paused'], task=panels.get('Queue')?.app?.board?.tasks.filter(t=>t.agent===id&&first.includes(t.status)).sort((a,b)=>first.indexOf(a.status)-first.indexOf(b.status)||a.priority-b.priority)[0]
+ if(page==='priority'&&task)return [back,{name:`Priority of ${task.id}`},...[1,2,3,4,5].map(n=>({name:`P${n}`,desc:{1:'First',3:'Normal',5:'Last'}[n],on:task.priority===n,run:()=>send(`/priority ${task.id} ${n}`)}))]
  if(page==='close')return [back,{name:`${id} or its team is still working`},{name:'Stop and close',run:()=>send(`/close ${id} now`)}]
  if(page==='delete')return [back,{name:`Delete ${id}? Its chat and folder are lost`},{name:'Yes, delete it',run:()=>send(`/remove ${id}`)}]
  const working=p.provider&&[p,...subsOf(panels,id)].some(busy)
@@ -80,6 +82,7 @@ export function panelItems(ui,id,page){
   {name:'Model',desc:`${runsOn(p)} ›`,run:fill(`/model ${id} `)},
   {name:'Effort',desc:`${p.effort??'auto'} ›`,page:'effort'},
   p.provider==='openai'?{name:'Speed',desc:`${p.speed??'standard'} ›`,page:'speed'}:{name:'  Speed: Codex agents only'},
+  task?{name:'Priority',desc:`${task.id} is P${task.priority} ›`,page:'priority'}:{name:'  Priority: no task yet'},
   {name:'Job label',desc:`${p.job??'none'} ›`,page:'job'},
   ...p.chief?[]:[{name:'Folder',desc:`${p.waiting?`${p.waiting} to bring over`:ownFolder(p)?'its own':'shared'} ›`,page:'folder'}],
   {name:'Tokens a day',desc:`${now} ›`,page:'limit'},
