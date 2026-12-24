@@ -94,7 +94,8 @@ export function endAll(procs){
  else live.forEach(endProcess)
 }
 export function stopChat(panel){
- if(!panel.proc)return false
+ // Still getting its folder ready: tell that step not to go on.
+ if(!panel.proc){panel.halt=true;return false}
  const proc=panel.closing=panel.proc
  panel.ending=endProcess(proc).then(()=>{if(panel.closing===proc)panel.closing=null})
  panel.proc=null;panel.reply=null;panel.thinking=false

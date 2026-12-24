@@ -41,13 +41,15 @@ export async function pollPRs(live,repos,run=exec,now=Date.now()){
 }
 export const elapsed=ms=>{const s=Math.max(0,Math.floor(ms/1000));return s<60?`${s}s`:s<3600?`${Math.floor(s/60)}m ${s%60}s`:`${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m`}
 export function doing(p){
+ if(p.syncing)return p.syncing
  if(p.delegated?.size)return `waiting for ${[...p.delegated].join(', ')}`
  const work=p.thinking?'thinking':p.tool?`${p.tool} ${p.detail??''}`.trim():'writing'
  return p.tasked==='Chat'?'in team chat':work
 }
 export function stateOf(p,now=Date.now()){
- if(p.proc||p.delegated?.size)return {icon:'●',text:doing(p),time:p.started?elapsed(now-p.started):'',tone:color.good,active:true}
+ if(p.proc||p.syncing||p.delegated?.size)return {icon:'●',text:doing(p),time:p.started?elapsed(now-p.started):'',tone:color.good,active:true}
  if(p.quota===0)return {icon:'×',text:'out of usage',time:'',tone:color.bad}
+ if(p.waiting)return {icon:'!',text:`${p.waiting} file${p.waiting===1?'':'s'} to bring over`,time:'',tone:color.warn}
  if(p.reported)return {icon:'√',text:'reported back',time:'',tone:color.good}
  return {icon:'○',text:'idle',time:'',tone:color.dim}
 }

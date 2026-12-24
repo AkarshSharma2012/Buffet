@@ -13,6 +13,7 @@ import {findPanel,usageName} from './team.js'
 import {liveRows,TABS} from './live.js'
 import {roomRows} from './room.js'
 import {runsOn} from './models.js'
+import {ownFolder} from './folders.js'
 import {color,tint,label,clean,cell,size,fit,wrap,chatRows} from './render.js'
 export {tiles,wrap}
 export function queueRows(panel,now=Date.now()){
@@ -81,7 +82,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  const keysHint=(...pairs)=>pairs.flatMap(([key,what],k)=>[[(k?'   ':'')+key,color.bright],[' '+what,color.dim]])
  const length=row=>row.reduce((n,[text])=>n+size(text),0)
  function drawHeader(s,w,q){
- const busy=[...panels.values()].filter(p=>p.proc||p.delegated?.size).length, waiting=q.waiting?.size
+ const busy=[...panels.values()].filter(p=>p.proc||p.syncing||p.delegated?.size).length, waiting=q.waiting?.size
  const on=sgr=>`${sgr};${color.strip}`
  s.fill(0,0,w,color.strip)
  const left=[[' ◆ Buffet ',on('1;'+color.brand)],[config.repo?` ${config.repo}  `:' no repo set  ',on(color.dim)],
@@ -160,15 +161,15 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(p.talking)list.push([],[[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[fit(p.speaker?`${p.speaker} is writing…`:'reading…',inner-2),color.dim]])
  place(list,true)
  }else if(live){}
- else if(config.fields?.logs!==false&&!p.lines.length&&!p.proc&&p.provider&&space>=5){
- const text=p.parent?[['Ready for work',color.bright],[`${p.parent} can hand it tasks`,color.dim],[`Spends ${usageName(p.provider)} usage`,color.dim]]
+ else if(config.fields?.logs!==false&&!p.lines.length&&!p.proc&&!p.syncing&&p.provider&&space>=5){
+ const text=p.parent?[['Ready for work',color.bright],[`${p.parent} can hand it tasks`,color.dim],[`Spends ${usageName(p.provider)} usage`,color.dim],[ownFolder(p)?'Works in its own folder':'Works in the main folder',color.dim]]
  :[[`Talk to ${name}`,color.bright],['Chat, or ask it to run your sub agents',color.dim],['Press + to add a sub agent',color.dim]]
  while(rows.length<(H-2-text.length>>1))rows.push([])
  for(const [line,sgr] of text){const t=fit(line,inner);rows.push([[' '.repeat(inner-size(t)>>1),''],[t,sgr]])}
  }else if(config.fields?.logs!==false){
  const log=chatRows(p.lines.slice(-400),Math.max(1,inner),accent)
  for(const m of p.queued??[])log.push([],[[fit(`Next: ${m}`,inner),color.dim]])
- if(p.proc||p.delegated?.size)log.push([[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',color.dim]])
+ if(p.proc||p.syncing||p.delegated?.size)log.push([[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[p.syncing?`${p.syncing}…`:p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',color.dim]])
  place(log,true)
  }
  rows.slice(0,H-2).forEach((row,r)=>row&&s.parts(x+2,y+1+r,row))
