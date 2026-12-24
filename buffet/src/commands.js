@@ -48,7 +48,7 @@ export const COMMANDS=[
  {name:'/remove',args:'ID',desc:'Delete a sub agent for good'},
  {name:'/build',args:'GOAL',desc:'Plan a goal across agents, open PRs, review and merge'},
  {name:'/repo',args:'OWNER/NAME',desc:'Set the GitHub repo Buffet works on'},
- {name:'/stop',args:'',desc:'Stop the running chat or build'},
+ {name:'/stop',args:'[AGENT]',desc:'Stop an agent, or the running chat or build'},
  {name:'/new',args:'',desc:'Start a fresh conversation with this agent'},
  {name:'/resume',args:'',desc:'Retry PR reviews stopped in this session'},
  {name:'/undo',args:'PR',desc:'Revert a PR Buffet merged'},
@@ -91,16 +91,17 @@ function choices(command,typed,panels,focus){
  if(command==='/priority'&&second!==undefined)return starts([1,2,3,4,5].map(n=>pick(`${first} ${n}`,n===1?'First':n===5?'Last':'')),typed)
  if(command==='/swap')return second===undefined?more(open):starts(open.filter(t=>t.id!==first).map(t=>pick(`${first} ${t.id}`,t.title)),typed)
  if(command==='/move'||command==='/priority')return more(open)
- if(command==='/retry')return named(tasks.filter(t=>['failed','paused','done'].includes(t.status)))
+ if(command==='/retry')return named(tasks.filter(t=>['failed','done'].includes(t.status)))
  if(command==='/drop')return named(tasks.filter(t=>t.status!=='running'))
- if(command==='/pause')return named(tasks.filter(t=>['running','waiting'].includes(t.status)))
- if(command==='/go')return named(tasks.filter(t=>t.status==='paused'))
+ const board=typed?[]:[{name:command,args:'',run:true,desc:'The whole board'}]
+ if(command==='/pause')return board.concat(named(tasks.filter(t=>['running','waiting'].includes(t.status))))
+ if(command==='/go')return board.concat(named(tasks.filter(t=>t.status==='paused')))
  if(command==='/pool'||command==='/notify')return starts([pick('on',''),pick('off','')],typed)
  if(command==='/addkey')return Object.entries(KEY_PROVIDERS).map(([id,k])=>pick(id,k.label)).filter(c=>words(c.name+' '+c.desc).includes(words(typed)))
  if(command==='/ask'||command==='/limit')return second!==undefined?[]:ids(agents).map(c=>({...c,run:false,args:'...'}))
  if(command==='/loadteam')return starts(Object.entries(panels.get('Queue')?.app?.config.teams??{}).map(([id,subs])=>pick(id,`${subs.length} sub agents`)),typed)
  if(command==='/remove')return ids(all.filter(p=>p.parent))
- if(command==='/close')return ids(all.filter(p=>!p.closed))
+ if(command==='/close'||command==='/stop')return ids(all.filter(p=>!p.closed))
  if(command==='/open')return [...ids(all.filter(p=>p.closed)),...all.some(p=>p.closed)&&'all'.startsWith(typed.toLowerCase())?[pick('all','Bring back every closed panel')]:[]]
  const models=providers().flatMap(modelsFor), fits=m=>words(`${m.name} ${m.id} ${usageName(m.provider)}`).includes(words(typed))
  if(command==='/add')return models.filter(m=>(m.newest||typed||Object.hasOwn(KEY_PROVIDERS,m.provider))&&fits(m)).slice(0,60).map(m=>pick(m.name,`Add on ${usage(m)}`))
@@ -114,7 +115,8 @@ function choices(command,typed,panels,focus){
  return models.filter(fits).map(m=>pick(`${at.id} ${m.name}`,`${usage(m)}${m.id===agent.model?', in use':''}`))
 }
 export function suggest(line,panels,focus){
- const command=/^(\/(?:move|swap|priority|pause|go|retry|drop|pool|notify|addkey|ask|limit|loadteam|switch|add|remove|close|open|model|effort|speed|folder)) (.*)$/.exec(line)
+ line=line.replace(/^\/\S+/,c=>c.toLowerCase())
+ const command=/^(\/(?:move|swap|priority|pause|go|retry|drop|pool|notify|addkey|ask|limit|loadteam|stop|switch|add|remove|close|open|model|effort|speed|folder)) (.*)$/.exec(line)
  if(command&&panels)return choices(command[1],command[2],panels,focus)
  if(!line.startsWith('/')||line.includes(' '))return []
  const typed=line.toLowerCase()
