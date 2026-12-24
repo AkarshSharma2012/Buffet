@@ -1,0 +1,38 @@
+# Buffet guide
+
+Details for `/build`, layouts, several machines and sharing. Start with the [README](../README.md).
+
+Install Node 24+, GitHub CLI and jcode on PATH. Run `gh auth login` with issue, branch, PR and checks access. Use `jcode login` for OpenAI and Claude. From this repo in PowerShell or macOS Terminal:
+
+```sh
+cd buffet
+npm test
+npm start
+```
+
+Install once with `npm install -g ./buffet` (Node 24+), then run `buffet` from any terminal. Exit and edit `~/.buffet/config.json`. Set `repo` to `owner/disposable-repo` with initialized main, Issues, required CI checks and squash merging enabled. Restart and run `/build Add a JSON palette and a Markdown guide`. Live providers may cost money. Never enter secrets or expose them to PR jobs. Content filtering is heuristic.
+
+- Accounts use IDs like A1 and B2 (R reserved). Use one per provider (`openai`, `claude`). Local calls use jcode's active login. `account` is a display label. Bars show the tightest jcode quota window refreshed each minute when available, otherwise remaining session calls out of `total`. Known positive quotas rank above unknowns. `budget` limits calls per goal, not dollars.
+- `maxOpen`, `limit` (default 3) and available agents bound each wave. `reviewers` caps parallel reviews. Keep `requireCI` true. False accepts absent checks after static validation in disposable sandboxes. One JS script, JSON or Markdown file per issue. Only in-process creation receipts qualify. PR numbers and wait times survive restarts locally and are checked against GitHub before new goals. These records reserve capacity, not permission to review or merge. No global multi-controller queue or automatic task resumption. Stale branches use GitHub update-branch, not history rewriting. Review events: `~/.buffet/review-*.log`.
+- Tab/click selects. Arrows or dragging a pane body adjusts splits. Ctrl-S stacks, Ctrl-V splits, right click rotates, Ctrl-Z/middle click zooms. `/split ID` or `/stack ID` moves that panel beside or below the focused pane. Drag a header onto the top or bottom half of another pane for the same effect. `/save NAME` and `/layout NAME` persist and recall layouts. Optional `"theme":{"active":46}`, `"fields":{"usage":true,"logs":true}`, `"keys":{"\u000e":"next"}`. Actions: next, stack, split, zoom, left, right, up, down.
+- `/stop` or Ctrl-C aborts local work. Ctrl-U clears the prompt. Bracketed paste requires Enter to submit. `/quit` exits. Remote actions already sent cannot be recalled. `/undo NUMBER` writes a reversal directly on main only for locally recorded squash merges with unchanged file hashes. Branch rules may prevent it.
+
+To wait for specific CI jobs, set `"requiredCI":["check:lint","status:tests"]` using your exact GitHub check-run names and commit status contexts. Missing entries block review and merge even if other jobs pass. Names do not authenticate the publisher. Restrict status writers and enforce required checks on GitHub too.
+
+`/resume` retries outstanding PR reviews from this running session with fresh CI and review checks, using the original remaining goal budget. It cannot restart unpublished tasks or authorize reviews from saved wait times.
+
+Multiple machines can share one repo. Run `/key` on each machine and add the other machines' keys to config as `"peers":{"A1":"BASE64_KEY"}`. `/post GOAL` plans and posts signed issues without building them. On a peer, `/claim NUMBER` checks the signature, expiry (1 hour) and that the issue author has write access, then builds it, gets an independent review and merges through the usual checks. GitHub branch creation ensures only one machine wins each claim. Keys are local to each machine. Never share `claim-key.pem`.
+
+`/pop [ID]`, Ctrl-P or Alt-right-click toggles a floating pane inside the terminal. Drag the header or use arrows to move it. Drag the body to resize. Docking restores the original split. Mouse modifiers depend on your terminal.
+
+## Optional sharing
+
+Never share subscription logins. Sign in separately on your own machines. For teams, run `node src/relay.js` (loopback 8765) and separately `node src/share.js` (broker, loopback 8766) on always-on infrastructure behind private HTTPS proxies without request logging. Set `relay` and `broker` URLs in both client configs. Relay sees ciphertext. Broker sees prompts and holds the team key. Restarts invalidate pending invitations or grants.
+
+Supply broker environment via secret manager: `TEAM_URL` (trusted HTTPS chat completions endpoint), `TEAM_KEY` (set a provider-side spending limit), `MODEL_openai`, `MODEL_claude`, `BUFFET_ADMIN` (32 random bytes encoded unpadded base64url). Supply the same admin secret only to giver. Receiver needs a separate persistent `BUFFET_VAULT` key in the same format. Never put keys in config.
+
+`/share give A1` selects that provider on the team gateway, not the giver's login. The single-use ten-minute code displays for 30 seconds. `/share add CODE` stores one encrypted grant on receiver. Set `"shared":true` on the corresponding receiver account and restart. Each grant permits ten calls. Giver can disconnect. `/share list` on giver shows device fingerprints and remaining calls. `/share revoke` blocks all future grant calls, not in-flight requests.
+
+## Validation scope
+
+`npm test` is offline. Optional `BUFFET_SMOKE=yes` and `BUFFET_E2E=yes` tests write to a hardcoded private sandbox. The latter uses scripted providers, checks the exact committed file locally and publishes real GitHub commit statuses, including an intentional failure and repair. It does not run hosted CI. Sharing tests use separate processes and temporary home directories on one host. The giver exits before redemption. A restarted receiver calls a loopback broker with simulated inference, then loses access on revocation. Windows startup checked. Chat with live Claude models was tried on Windows. macOS and Linux are unverified. Popouts stay within the terminal. Not production-ready.
