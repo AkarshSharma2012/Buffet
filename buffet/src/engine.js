@@ -4,13 +4,17 @@ import {addSub,busy,message,said,stopAgent,subsOf,talk,usageName} from './team.j
 import {addPlan,moveTask,findTask,ready,readSteps,removeTask} from './board.js'
 import {guess,learn,runway} from './forecast.js'
 import {choose,poolMove,strength} from './router.js'
-import {limitOf,overLimit} from './keys.js'
+import {limitHit,overLimit,teamFull} from './keys.js'
+import {ease} from './chat.js'
+import {pausedFor} from './pace.js'
+import {get,useSettings} from './settings.js'
 import {findModel,modelName,runsOn} from './models.js'
 import {ownFolder,removeFolder,setAside,waiting,work} from './folders.js'
 import {record} from './log.js'
 const PLANS=['claude','openai'], TRIES=2
 export const today=(t=Date.now())=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()=>{},turn=work,notify=()=>{}}){
+ useSettings(config)
  const engine={board,forecast,record:{}}
  // A swarm runs all of its agents at once, whatever the setting.
  const slots=()=>Math.min(16,Math.max(1,Number(config.slots)||4,[...panels.values()].filter(p=>p.temp&&p.tucked&&p.temp!=='race').length))
@@ -38,19 +42,26 @@ export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()
  }
  // Every turn of every agent goes through here, so limits and pooling hold no matter who asked for it.
  engine.send=async(p,text,opts={})=>{
-  if(overLimit(p,config)){
-   if(opts.show!==null)p.lines.push(opts.show??`❯ ${text}`)
-   p.lines.push(`✗ ${p.id} reached its limit of ${limitOf(p,config).toLocaleString('en-US')} tokens for today. /limit ${p.id} changes it`)
-   record(p.id,'fail','Reached its token limit')
-   return 1
+  const show=()=>{if(opts.show!==null)p.lines.push(opts.show??`❯ ${text}`);opts={...opts,show:null}}
+  const over=()=>{
+   const why=limitHit(p,config)
+   if(why){show();p.lines.push(`✗ ${why}`);record(p.id,'fail',why)}
+   return why
   }
+  if(over())return 1
   engine.send.before(p)
+  if(pausedFor(p)){
+   show();p.halt=false;p.started=Date.now()
+   if(!await ease(p))return -1
+   // The others may have used up the day meanwhile.
+   if(over())return 1
+  }
   if(p.carry&&!p.session)text=p.carry+text
   delete p.carry
   // Windows cannot start a program with more than about 32,000 characters, and quotes count twice.
   const long=t=>t.length+(t.match(/["\\]/g)?.length??0)>29000, whole=text
   for(let n=20000;long(text)&&n>0;n-=2000)text=`${whole.slice(0,n)}\n(cut short)\n${whole.slice(-n*.4)}`
-  const code=await turn(p,text,opts)
+  const code=await turn(p,text,{...opts,full:p=>get('limitStops')?limitHit(p,config):null})
   save()
   return code
  }
@@ -88,6 +99,8 @@ ${t.text}`.trim()
   if(ownFolder(p))t.held=p.id
   p.tasked='Board';p.task=t.id;p.label=t.title;p.reported=false
   p.onTool=(name,input)=>{const s=readSteps(track,name,input);if(s){t.steps={done:s.done,total:s.total};t.note=s.current}}
+  // Waiting for the speed limit is not work, so the progress and what Buffet learns leave it out.
+  p.onWait=ms=>{t.started+=ms;if(t.bestOf!=null)t.bestOf+=ms}
   record(p.id,'task',`${t.id} ${t.title} (${why})`)
   const from=p.lines.length, before=p.today?.day===today()?{...p.today}:{tokensIn:0,tokensOut:0}, provider=p.provider
   let code
@@ -99,7 +112,7 @@ ${t.text}`.trim()
    if(code===0&&p.waiting&&ownFolder(p)){code=1;t.tries=TRIES;t.note=`its files still clash with the main folder. They are safe with ${p.id}`}
   }catch(error){code=1;t.note=String(error?.message??error).slice(0,120)}
   const report=[said(p.lines.slice(from+1)),p.outcome].filter(Boolean).join('\n')
-  delete p.tasked;delete p.task;delete p.onTool
+  delete p.tasked;delete p.task;delete p.onTool;delete p.onWait
   t.ended=Date.now();t.result=report.slice(-8000)
   const key=runsOn(p)
   for(const k of [p.id,key]){const r=engine.record[k]??={ok:0,failed:0};if(code!==-1)r[code===0?'ok':'failed']++}
@@ -140,7 +153,7 @@ ${t.text}`.trim()
    const pick=(!t.pinned&&panels.has(t.held)&&choose({...t,pinned:true,agent:t.held},panels,ctx))||choose(t,panels,ctx)
    // Say why a task you gave to one agent does not start. Otherwise it looks like nothing happens.
    const full=!pick&&t.pinned&&panels.get(t.agent).waiting>0&&t.held!==t.agent, other=full&&board.tasks.find(o=>o.held===t.agent&&o.status!=='done')
-   t.note=full?other?`after ${other.id} on ${t.agent}`:`needs /bring ${t.agent}`:undefined
+   t.note=full?other?`after ${other.id} on ${t.agent}`:`needs /bring ${t.agent}`:!pick&&teamFull()?'team limit for today reached':undefined
    if(pick)run(t,pick.agent,pick.why).catch(error=>{t.status='failed';t.note=String(error?.message??error).slice(0,120);save()})
   }
  }

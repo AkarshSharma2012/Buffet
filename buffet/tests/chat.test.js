@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
 import {chat,stopChat} from '../src/chat.js'
 import {suggest} from '../src/commands.js'
-import {bars} from '../src/stats.js'
+import {bars,rows} from '../src/stats.js'
+import {set,useSettings} from '../src/settings.js'
 // Fake jcode process that streams NDJSON in awkward chunk boundaries.
 function fake(events,code=0){
  const calls=[]
@@ -54,3 +55,37 @@ await chat(busy,'x',{spawnFn:fake(ask(100,10,0),1).spawnFn,cwd:'.'})
 assert.deepEqual([busy.today.tokensIn,busy.today.tokensOut],[1000,103])
 const {agents}=bars(600000,60,{id:'T1'})
 assert.deepEqual([agents[0].in,agents[0].cached,agents[0].out,agents[0].waits,agents[0].fails],[1000,500,103,3,1])
+
+// Too fast with "stop": the turn ends after a model request that leads to a command, waits, and goes on in the same session.
+const later=ms=>new Promise(r=>setTimeout(r,ms)), until=async ok=>{for(let k=0;k<300&&!ok();k++)await later(10);assert.ok(ok())}
+const config={settings:{speedAction:'stop',speedAgent:1}};useSettings(config)
+const step=(n,last)=>[{type:'connection_phase',phase:'sending request'},{type:'text_delta',text:`Part ${n}. `},...last?[]:[{type:'tool_start',name:'bash'}],{type:'message_end'},{type:'tokens',input:10,output:500}]
+// Its events come one by one until it is killed.
+function slow(...runs){
+ const calls=[]
+ return {calls,spawnFn:(bin,args)=>{
+  const events=runs[calls.push(args)-1], proc=new EventEmitter();proc.stdout=new EventEmitter()
+  const timer=setInterval(()=>{const e=events.shift();if(e)proc.stdout.emit('data',JSON.stringify(e)+'\n');else{clearInterval(timer);proc.emit('close',0)}},2)
+  proc.kill=()=>{clearInterval(timer);setImmediate(()=>proc.emit('close',1))}
+  return proc
+ }}
+}
+const start={type:'start',session_id:'s9'}, fastOne={id:'F1',provider:'claude',lines:[]}
+let run=slow([start,...step(1),...step(2),...step(3,true)],[start,...step(4),...step(5,true)],[start,...step(6,true)])
+let turn=chat(fastOne,'job',{spawnFn:run.spawnFn,cwd:'.'})
+await until(()=>/^waiting \d+s, over 1 tokens a second$/.test(fastOne.syncing));await later(300)
+assert.equal(run.calls.length,1,'waits while it is too fast');assert.equal(fastOne.proc,null)
+// A changed limit counts at once. This one lets the second run start and stops it again.
+set('speedAgent','15');await until(()=>run.calls.length===2&&fastOne.syncing);set('speedAgent','off')
+assert.equal(await turn,0)
+assert.deepEqual(run.calls.map(a=>a.slice(-3)),[run.calls[0].slice(-3),['s9','--','Go on where you stopped.'],['s9','--','Go on where you stopped.']])
+assert.deepEqual(fastOne.lines,['\u276f job','Part 1. ','\u2699 bash','Part 4. ','\u2699 bash','Part 6. '])
+assert.deepEqual([fastOne.today.tasks,fastOne.today.tokensOut,fastOne.syncing],[1,1500,null])
+// Stopping while it waits is final, and a turn on its last request just finishes.
+set('speedAgent','1');rows.length=0;run=slow([start,...step(1)],[]);turn=chat(fastOne,'job',{spawnFn:run.spawnFn,cwd:'.'})
+await until(()=>fastOne.syncing);stopChat(fastOne);assert.equal(await turn,-1);await later(250);assert.equal(run.calls.length,1);assert.equal(fastOne.syncing,null)
+rows.length=0;run=slow([start,...step(1,true)]);assert.equal(await chat(fastOne,'job',{spawnFn:run.spawnFn,cwd:'.'}),0);assert.equal(run.calls.length,1)
+// A limit for the day ends the turn for good, also when the tokens come before the end of the request.
+set('speedAgent','off');run=slow([start,...[0,1,2,4,3].map(k=>step(1)[k]),...Array(200).fill({type:'status_detail'}),...step(2)])
+assert.equal(await chat(fastOne,'job',{spawnFn:run.spawnFn,cwd:'.',full:()=>'F1 is done for today'}),1)
+assert.equal(fastOne.lines.at(-1),'\u2717 F1 is done for today');assert.equal(run.calls.length,1)
