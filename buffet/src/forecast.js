@@ -26,7 +26,7 @@ function entry(x,now){
  const ms=length(x?.ms), at=Number.isFinite(x?.at)?x.at:now
  if(!ms||!Object.hasOwn(PRIOR,x.size??'')||!Number.isFinite(at))return null
  return {size:x.size,kind:word(x.kind),model:word(x.model),effort:word(x.effort),provider:word(x.provider),ms,tokensIn:count(x.tokensIn),tokensOut:count(x.tokensOut),
-  ok:x.ok!==false,guess:length(x.guess?.ms??x.guess),cost:Number.isFinite(x.cost)&&x.cost>=0&&x.cost<=100?x.cost:undefined,at}
+  ok:x.ok!==false,guess:length(x.guess?.ms??x.guess),at}
 }
 function readings(windows){
  const kept=new Map()
@@ -131,7 +131,8 @@ function schedule(running,waiting,slots){
  return time
 }
 export function overall(board,state,slots,now=Date.now()){
- const tasks=list(board?.tasks), ids=new Set(tasks.map(t=>t.id)), lanes=Number.isFinite(slots)?Math.max(1,Math.floor(slots)):1
+ // Earlier jobs that are over do not count towards the current one.
+ const tasks=list(board?.tasks).filter(t=>!(['done','failed'].includes(t.status)&&t.ended<board.since)), ids=new Set(tasks.map(t=>t.id)), lanes=Number.isFinite(slots)?Math.max(1,Math.floor(slots)):1
  const done=tasks.filter(t=>t.status==='done'), running=tasks.filter(t=>t.status==='running')
  // What can still finish. Anything behind a failed or paused task, or in a circle, never joins this set.
  const can=new Set([...done,...running].map(t=>t.id)), after=t=>list(t.after).filter(id=>ids.has(id))
@@ -155,10 +156,11 @@ export function overall(board,state,slots,now=Date.now()){
  const run=key=>schedule(live.map(l=>({id:l.id,agent:l.agent,end:l.p[key]})),queue.map(q=>({...q,ms:q.g[key]})),lanes)
  // The range is every task being quick against every task being slow, so it is wide on purpose.
  const ms=run('ms'), low=Math.min(ms,run('low')), high=Math.max(ms,run('high'))
- const total=done.length+live.length+queue.length, sum=(items,f)=>items.reduce((n,i)=>n+f(i),0)
- const finished=sum(done,weigh), all=finished+sum(live,l=>l.weight)+sum(queue,q=>q.g.ms)
+ // Failed, paused and held up tasks are work that is not done, so they count, but nobody knows when they finish.
+ const held=tasks.filter(t=>!can.has(t.id)), total=tasks.length, sum=(items,f)=>items.reduce((n,i)=>n+f(i),0)
+ const finished=sum(done,weigh), all=finished+sum(live,l=>l.weight)+sum(queue,q=>q.g.ms)+sum(held,weigh)
  const pct=!total?0:done.length===total?100:Math.min(99,Math.floor(100*(finished+sum(live,l=>l.weight*l.p.pct/100))/all))
- return {pct,ms,low,high,done:done.length,total,running:live.length,stuck:tasks.length-total}
+ return {pct,ms,low,high,done:done.length,total,running:live.length,stuck:held.length}
 }
 
 export function sample(state,provider,windows,now=Date.now()){
@@ -190,15 +192,6 @@ export function runway(state,provider,now=Date.now()){
  })
  return found.sort((a,b)=>(a.emptyAt??Infinity)-(b.emptyAt??Infinity)||a.left-b.left)[0]??null
 }
-export function perTask(state,provider){
- const costs=list(state?.history).filter(h=>h.provider===provider&&h.cost!=null).slice(-30)
- return costs.length<3?null:costs.reduce((n,h)=>n+h.cost,0)/costs.length
-}
-export function tasksLeft(state,provider,now=Date.now()){
- const each=perTask(state,provider), r=runway(state,provider,now)
- return each&&r?Math.floor(r.left/each):null
-}
-
 // Two accounts of one plan cannot be told apart here, so they count as unknown, like in usage.js.
 export function readWindows(json){
  const read=alias=>{

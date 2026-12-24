@@ -40,14 +40,14 @@ const index=board=>new Map(board.tasks.map(t=>[t.id,t]))
 const deps=(board,after)=>[...new Set(listOf(after).map(id=>need(board,id).id))]
 
 export function newBoard(saved,now=Date.now()){
- const board={tasks:[],next:1,paused:saved?.paused===true}, wanted=new Map(), byId=new Map()
+ const board={tasks:[],next:1,paused:saved?.paused===true,...isTime(saved?.since)&&{since:saved.since}}, wanted=new Map(), byId=new Map()
  for(const s of Array.isArray(saved?.tasks)?saved.tasks:[]){
   const id=typeof s?.id==='string'&&/^E[1-9]\d{0,8}$/.test(s.id)?s.id:null, title=flat(s?.title,TITLE), text=body(s?.text)||title
   if(!id||!title||byId.has(id)||text.length>TEXT||!STATUSES.includes(s.status))continue
   // Its agent process ended with the last session, so the work starts over.
   const status=s.status==='running'?'waiting':s.status, agent=agentOf(s.agent), pinned=!!agent&&s.pinned===true, steps=s.steps, guess=s.guess
   const task={id,title,text,priority:clampPriority(s.priority),size:pickOf(SIZES,s.size,'medium'),kind:pickOf(KINDS,s.kind,'other'),after:[],status,
-   ...agent&&(pinned||status!=='waiting')&&{agent},...pinned&&{pinned},
+   ...agent&&(pinned||status!=='waiting')&&{agent},...pinned&&{pinned},...s.told===true&&{told:true},...agentOf(s.held)&&{held:agentOf(s.held)},
    added:isTime(s.added)?s.added:now,tries:Number.isSafeInteger(s.tries)&&s.tries>0?s.tries:0}
   for(const [key,most] of [['swarm',20],['note',500],...task.agent?[['why',200]]:[]]){const v=flat(s[key],most);if(v)task[key]=v}
   if(body(s.result))task.result=body(s.result).slice(0,TEXT)
@@ -73,6 +73,8 @@ export function addTask(board,{title,text,priority,size,kind,after,agent,swarm}=
  const wait=deps(board,after), group=flat(swarm,20)
  const task={id:`E${board.next}`,title:name,text:words||name,priority:clampPriority(priority),size:pickOf(SIZES,size,'medium'),kind:pickOf(KINDS,kind,'other'),
   after:wait,status:'waiting',...who&&{agent:who,pinned:true},...group&&{swarm:group},added:now,tries:0}
+ // With nothing else open this starts a new job, so progress counts from here.
+ if(!board.tasks.some(t=>['waiting','running','paused'].includes(t.status)))board.since=now
  board.next++
  board.tasks.push(task)
  return task
@@ -156,7 +158,8 @@ export function resumeTask(board,id){
  return task
 }
 export function clearDone(board){
- const gone=new Set(board.tasks.filter(t=>t.status==='done').map(t=>t.id))
+ // Results the Chief has not heard about yet stay.
+ const gone=new Set(board.tasks.filter(t=>t.status==='done'&&(!t.swarm||t.told)).map(t=>t.id))
  board.tasks=board.tasks.filter(t=>!gone.has(t.id))
  for(const t of board.tasks)t.after=t.after.filter(d=>!gone.has(d))
  return gone.size

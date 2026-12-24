@@ -1,6 +1,6 @@
 // The Usage tab: how far along the work is, how long each plan lasts, and what every agent used today.
 import {color,tint,size,fit} from './render.js'
-import {accuracy,overall,runway,span,tasksLeft} from './forecast.js'
+import {accuracy,overall,runway,span} from './forecast.js'
 const PLANS={claude:'Claude',openai:'Codex'}
 // Cut a row to the width, so nothing wraps in a narrow panel.
 function trim(parts,width){
@@ -19,17 +19,17 @@ const bar=(pct,width,tone)=>{
 }
 // The same colours as the bar on each agent's panel.
 const tone=left=>left>50?color.good:left>20?color.warn:color.bad
-const tokens=n=>n<1000?`${n}`:n<999500?`${Math.round(n/1000)}k`:`${(n/1e6).toFixed(1).replace('.0','')}M`
+export const tokens=n=>n<1000?`${n}`:n<999500?`${Math.round(n/1000)}k`:`${(n/1e6).toFixed(1).replace('.0','')}M`
 const whole=n=>Number.isFinite(n)&&n>0?Math.round(n):0
 const today=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 const plural=(n,name)=>`${n} ${name}${n===1?'':'s'}`
 
 function overallRows({state,board,slots},wide,now){
- const o=overall(board,state,slots,now), a=accuracy(state), rows=[], stuck=o.stuck?`${plural(o.stuck,'task')} failed, paused or held up, not counted`:''
- if(!o.total)rows.push([[stuck?'Nothing can run right now':'No tasks yet',color.dim]])
+ const o=overall(board,state,slots,now), a=accuracy(state), rows=[], stuck=o.stuck?`${plural(o.stuck,'task')} failed, paused or held up, so not in the time left`:''
+ if(!o.total)rows.push([['No tasks yet',color.dim]])
  else{
   rows.push([...bar(o.pct,wide,color.good),[` ${o.pct}% done`,''],[`  ${o.done} of ${plural(o.total,'task')}${o.running?`, ${o.running} running`:''}`,color.dim]])
-  if(o.done<o.total)rows.push([[`~${span(o.ms)} left${board.paused?' once resumed':''}`,''],[`  between ${span(o.low)} and ${span(o.high)}`,color.dim]])
+  if(o.ms>0)rows.push([[`~${span(o.ms)} left${board.paused?' once resumed':''}`,''],[`  between ${span(o.low)} and ${span(o.high)}`,color.dim]])
  }
  if(stuck)rows.push([['! ',color.warn],[stuck,color.warn]])
  rows.push([[a?`Guesses are usually ${Math.round(a.typicalError*100)}% off, from the last ${a.samples} tasks`:'Time left is a rough guess until 3 tasks have finished',color.dim]])
@@ -44,9 +44,9 @@ function planRows(state,plans,wide,now){
  return Object.entries(PLANS).flatMap(([provider,name])=>{
   const r=plans[provider], head=[name.padEnd(7),`1;${tint({provider})}`]
   if(!r)return [[head,['no usage reported',color.dim]]]
-  const more=tasksLeft(state,provider,now), reset=r.resetsAt==null?'':`, resets in ${span(r.resetsAt-now)}`
+  const reset=r.resetsAt==null?'':`, resets in ${span(r.resetsAt-now)}`
   return [[head,...bar(r.left,wide,tone(r.left)),[` ${Math.floor(r.left)}% left`,'']],
-   [[' '.repeat(7),''],pace(r,now),...more==null?[]:[[`, about ${plural(more,'more task')}`,color.dim]]],
+   [[' '.repeat(7),''],pace(r,now)],
    [[' '.repeat(7),''],[`${r.window}${reset}`,color.dim]]]
  })
 }
@@ -54,9 +54,9 @@ function poolRows(pool,plans,wide){
  if(!pool)return [[['Off. Each agent uses only its own plan',color.dim]]]
  const known=Object.keys(PLANS).filter(p=>plans[p]).sort((a,b)=>plans[b].left-plans[a].left)
  if(!known.length)return [[['No plan reports its usage yet',color.dim]]]
- const left=known.reduce((n,p)=>n+plans[p].left,0)/known.length, [first,second]=known
+ const [first,second]=known
  const note=!second?`Only ${PLANS[first]} reports its usage`:plans[first].left===plans[second].left?'Both have the same left':`${PLANS[first]} has more left`
- return [[...bar(left,wide,tone(left)),[` ${Math.floor(left)}% left`,''],[second?' on average':'',color.dim]],[[note,color.dim]]]
+ return [[[known.map(p=>`${PLANS[p]} ${Math.floor(plans[p].left)}% left`).join(', '),'']],[[note,color.dim]]]
 }
 function agentRows(panels,limits,now){
  const day=today(now), rows=[]

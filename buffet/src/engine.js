@@ -6,13 +6,14 @@ import {guess,learn,runway} from './forecast.js'
 import {choose,poolMove,strength} from './router.js'
 import {limitOf,overLimit} from './keys.js'
 import {findModel,modelName,runsOn} from './models.js'
-import {ownFolder,removeFolder,waiting,work} from './folders.js'
+import {ownFolder,removeFolder,setAside,waiting,work} from './folders.js'
 import {record} from './log.js'
 const PLANS=['claude','openai'], TRIES=2
 export const today=(t=Date.now())=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()=>{},turn=work,notify=()=>{}}){
- const engine={board,forecast,record:{},goals:new Map()}
- const slots=()=>Math.min(16,Math.max(1,Number(config.slots)||4))
+ const engine={board,forecast,record:{}}
+ // A swarm runs all of its agents at once, whatever the setting.
+ const slots=()=>Math.min(16,Math.max(1,Number(config.slots)||4,[...panels.values()].filter(p=>p.temp&&p.tucked&&p.temp!=='race').length))
  // The forecast follows the window that fills fastest. The hard stop is the fullest one, so count that too.
  const plan=(p,now)=>{
   const r=runway(forecast,p,now), quota=[...panels.values()].find(o=>o.provider===p&&!o.shared&&o.quota!=null)?.quota
@@ -43,16 +44,37 @@ export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()
    record(p.id,'fail','Reached its token limit')
    return 1
   }
-  const move=config.pool&&!p.shared&&poolMove(p,context())
-  if(move)shift(p,move,move.why)
+  engine.send.before(p)
   if(p.carry&&!p.session)text=p.carry+text
   delete p.carry
- // Windows cannot start a program with more than about 32,000 characters.
- if(text.length>29000)text=`${text.slice(0,20000)}\n(cut short)\n${text.slice(-8000)}`
+  // Windows cannot start a program with more than about 32,000 characters, and quotes count twice.
+  const long=t=>t.length+(t.match(/["\\]/g)?.length??0)>29000, whole=text
+  for(let n=20000;long(text)&&n>0;n-=2000)text=`${whole.slice(0,n)}\n(cut short)\n${whole.slice(-n*.4)}`
   const code=await turn(p,text,opts)
   save()
   return code
  }
+ engine.send.before=p=>{
+  const move=config.pool&&!p.shared&&poolMove(p,context())
+  if(move)shift(p,move,move.why)
+ }
+ // The unfinished files of a task that someone else does now, or that nobody does any more, leave its agent's folder.
+ engine.release=async t=>{
+  const p=panels.get(t.held)
+  delete t.held
+  if(!p?.waiting||busy(p))return
+  p.locked=true
+  try{
+   const file=await setAside(p.id,`${t.id}-${p.id}`)
+   if(file)p.lines.push(`■ Its unfinished work on ${t.id} was set aside in ${file}`)
+   p.waiting=0
+  }catch(error){record(p.id,'fail',`Could not set its work on ${t.id} aside: ${error?.message}`)}
+  finally{unlock(p)}
+ }
+ const unlock=engine.unlock=p=>{delete p.locked;if(p.queued?.length)message(panels,p,'',engine.send).catch(()=>{})}
+ // How many tasks can really run at once: each agent does one at a time.
+ engine.lanes=()=>Math.max(1,Math.min(slots(),[...panels.values()].filter(p=>p.provider&&!p.chief&&!p.closed).length))
+ engine.forget=id=>{panels.delete(id);if(config.limits)delete config.limits[id]}
  const prompt=t=>`[Task ${t.id} from the Buffet task board, priority ${t.priority} of 5]
 Do only this task. Other agents work on this project too, so leave files outside the task alone. If it has more than one step, keep a to-do list with your todo tool and update it as you go, because Buffet shows the user your progress from it. Finish with a short report: what you did, what you checked, and anything unfinished.
 
@@ -62,18 +84,19 @@ ${t.text}`.trim()
   const now=Date.now(), track={}
   Object.assign(t,{status:'running',agent:p.id,why,started:now,ended:undefined,steps:undefined,best:undefined,note:undefined,tries:t.tries+1})
   t.guess=guess(forecast,{size:t.size,kind:t.kind,model:p.model,effort:p.effort})
+  if(t.held&&t.held!==p.id)engine.release(t)
+  if(ownFolder(p))t.held=p.id
   p.tasked='Board';p.task=t.id;p.label=t.title;p.reported=false
   p.onTool=(name,input)=>{const s=readSteps(track,name,input);if(s){t.steps={done:s.done,total:s.total};t.note=s.current}}
   record(p.id,'task',`${t.id} ${t.title} (${why})`)
-  const from=p.lines.length, before=p.today?.day===today()?{...p.today}:{tokensIn:0,tokensOut:0}, left=p.quota, provider=p.provider
-  const others=()=>board.tasks.filter(o=>o.status==='running'&&panels.get(o.agent)?.provider===provider).length
-  const crowd=others()
+  const from=p.lines.length, before=p.today?.day===today()?{...p.today}:{tokensIn:0,tokensOut:0}, provider=p.provider
   let code
   try{
    code=await talk(panels,p,prompt(t),engine.send,{show:`❯ ${t.id}: ${t.title}`,by:'Board'})
    // The work clashed with someone else's. The next turn gets both versions, so let it settle that once.
    if(code===0&&p.waiting&&ownFolder(p))code=await talk(panels,p,`Your changes for ${t.id} clash with newer ones in the main folder. Sort that out so both sides' intent is kept, then report.`,engine.send,{show:`❯ ${t.id}: sort out the clash`,by:'Board'})
-   if(code===0&&p.waiting){code=1;t.note='its files still clash with the main folder'}
+   // Doing the whole task again would not settle that.
+   if(code===0&&p.waiting&&ownFolder(p)){code=1;t.tries=TRIES;t.note=`its files still clash with the main folder. They are safe with ${p.id}`}
   }catch(error){code=1;t.note=String(error?.message??error).slice(0,120)}
   const report=[said(p.lines.slice(from+1)),p.outcome].filter(Boolean).join('\n')
   delete p.tasked;delete p.task;delete p.onTool
@@ -81,7 +104,7 @@ ${t.text}`.trim()
   const key=runsOn(p)
   for(const k of [p.id,key]){const r=engine.record[k]??={ok:0,failed:0};if(code!==-1)r[code===0?'ok':'failed']++}
   if(!board.tasks.includes(t)){}
-  else if(code===0){delete t.moving;t.status='done';p.reported=true;if(t.steps)t.steps.done=t.steps.total}
+  else if(code===0){delete t.moving;delete t.held;t.status='done';p.reported=true;if(t.steps)t.steps.done=t.steps.total}
   else if(t.moving!==undefined){const to=t.moving;delete t.moving;t.status='waiting';t.tries=0;moveTask(board,t.id,to)}
   else if(code===-1)t.status='paused'
   else{
@@ -90,59 +113,67 @@ ${t.text}`.trim()
    if(t.status==='failed')notify(`${t.id} failed`)
   }
   // Old results leave the board by themselves, unless something still depends on them.
-  const old=board.tasks.filter(o=>o.status==='done'&&!board.tasks.some(w=>w.status!=='done'&&w.after.includes(o.id)))
+  const old=board.tasks.filter(o=>o.status==='done'&&(!o.swarm||o.told)&&!board.tasks.some(w=>w.status!=='done'&&w.after.includes(o.id)))
   for(const o of old.slice(0,Math.max(0,old.length-100)))removeTask(board,o.id)
   save()
   await poll()
   if(code===0){
    const used=k=>Math.max(0,(p.today?.[k]??0)-(before[k]??0))
-   learn(forecast,{size:t.size,kind:t.kind,model:p.model,effort:p.effort,provider,ms:t.ended-t.started,tokensIn:used('tokensIn'),tokensOut:used('tokensOut'),ok:true,guess:t.guess.ms,
-    ...left!=null&&p.quota!=null&&p.provider===provider&&left>=p.quota&&{cost:(left-p.quota)/Math.max(1,(crowd+others()+1)/2)}})
+   learn(forecast,{size:t.size,kind:t.kind,model:p.model,effort:p.effort,provider,ms:t.ended-t.started,tokensIn:used('tokensIn'),tokensOut:used('tokensOut'),ok:true,guess:t.guess.ms})
   }
   if(p.queued?.length)message(panels,p,'',engine.send)
-  await settle(t)
   engine.pump()
  }
  // Give waiting tasks to free agents until every slot is used.
  engine.pump=()=>{
+  sweep()
   if(board.paused)return
-  const free=()=>slots()-board.tasks.filter(t=>t.status==='running').length
-  for(const t of ready(board)){
+  settle()
+  const free=()=>slots()-board.tasks.filter(t=>t.status==='running').length, next=ready(board)
+  // An agent with nothing left on its plan would never be picked, so move it first.
+  if(config.pool&&next.length)for(const p of panels.values())if(p.provider&&!p.chief&&!p.closed&&p.quota===0&&!busy(p))engine.send.before(p)
+  for(const t of next){
    if(free()<1)return
-   const pick=choose(t,panels,context())
+   if(t.pinned&&(!panels.has(t.agent)||panels.get(t.agent).closed)){record('Buffet','info',`${t.agent} is not there, so Buffet picks who does ${t.id}`);moveTask(board,t.id,null)}
+   // Files left from one task must not end up in the next, so only that task may go on there.
+   const ctx={...context(),busy:p=>busy(p)||p.waiting>0&&t.held!==p.id}
+   const pick=(!t.pinned&&panels.has(t.held)&&choose({...t,pinned:true,agent:t.held},panels,ctx))||choose(t,panels,ctx)
    if(pick)run(t,pick.agent,pick.why).catch(error=>{t.status='failed';t.note=String(error?.message??error).slice(0,120);save()})
   }
  }
- // When the last task of a goal ends, whoever planned it hears about it.
- async function settle(t){
-  const goal=t.swarm&&engine.goals.get(t.swarm)
-  if(!goal||goal.told)return
-  const mine=board.tasks.filter(o=>o.swarm===t.swarm)
-  const stuck=o=>o.status==='waiting'&&o.after.some(id=>{const d=findTask(board,id);return !d||['failed','paused'].includes(d.status)||stuck(d)})
-  if(mine.some(o=>o.status==='running'||o.status==='waiting'&&!stuck(o)))return
-  goal.told=true
-  if(goal.temp?.length)await dismiss(goal.temp)
-  goal.done?.(mine)
- }
- // Swarm workers leave when the goal is over, unless they still hold work.
- async function dismiss(ids){
-  for(const id of ids){
-   const p=panels.get(id)
-   if(!p||busy(p)||board.tasks.some(t=>t.agent===id&&t.pinned&&!['done','failed'].includes(t.status)))continue
-   try{await p.ending;if((await waiting(id)).length){delete p.tucked;continue}await removeFolder(id)}catch{delete p.tucked;continue}
-   panels.delete(id)
+ // A goal is over when none of its tasks can still run. Then whoever planned it hears the results.
+ function settle(){
+  const stuck=t=>t.status==='waiting'&&t.after.some(id=>{const d=findTask(board,id);return d&&(d.status==='failed'||stuck(d))})
+  for(const goal of new Set(board.tasks.filter(t=>t.swarm&&!t.told).map(t=>t.swarm))){
+   const mine=board.tasks.filter(t=>t.swarm===goal)
+   if(mine.some(t=>['running','paused'].includes(t.status)||t.status==='waiting'&&!stuck(t)))continue
+   for(const t of mine)t.told=true
+   save();sweep()
+   engine.over?.(mine)
   }
-  save()
  }
- engine.stopTask=t=>{const p=panels.get(t.agent);if(t.status==='running'&&p)stopAgent(panels,p)}
+ // Extra agents leave when their goal or race is over, also one from before a restart. With work left they show up instead.
+ async function sweep(){
+  for(const p of [...panels.values()].filter(p=>p.temp&&p.tucked&&!busy(p)&&!board.tasks.some(t=>t.swarm===p.temp&&!t.told))){
+   p.locked=true
+   try{await p.ending;if(!(await waiting(p.id)).length){await removeFolder(p.id);engine.forget(p.id);save();continue}}catch{}
+   delete p.tucked;unlock(p);save()
+  }
+ }
+ engine.stopTask=t=>{
+  const p=panels.get(t.agent)
+  if(t.status!=='running'||!p)return
+  if(p.syncing?.startsWith('copying'))throw Error(`${t.id} is finished and its files are being copied right now`)
+  // Messages from the user wait there too, and they still count.
+  const next=p.queued;stopAgent(panels,p);p.queued=next
+ }
  engine.move=(t,to)=>{
   if(t.status!=='running'){moveTask(board,t.id,to);engine.pump();return}
-  t.moving=to;engine.stopTask(t)
+  engine.stopTask(t);t.moving=to
  }
- engine.plan=(items,extra,done)=>{
-  let n=1;while(engine.goals.has(`G${n}`)||board.tasks.some(t=>t.swarm===`G${n}`))n++
+ engine.plan=(items,extra)=>{
+  let n=1;while(board.tasks.some(t=>t.swarm===`G${n}`)||[...panels.values()].some(p=>p.temp===`G${n}`))n++
   const id=`G${n}`, {tasks,errors}=addPlan(board,items,{...extra,swarm:id})
-  if(tasks.length)engine.goals.set(id,{done})
   save()
   return {id,tasks,errors}
  }
@@ -162,7 +193,6 @@ ${t.text}`.trim()
    const sub=addSub(panels,parent.id,plan,undefined,{model:findModel(family)?.id,job:`Swarm ${goal}`})
    sub.tucked=true;sub.temp=goal;taken[plan]++;temp.push(sub.id)
   }
-  const g=engine.goals.get(goal);if(g)g.temp=temp
   save()
   return temp
  }

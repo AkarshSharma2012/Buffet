@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {accuracy,guess,learn,newForecast,overall,perTask,progress,readWindows,runway,sample,span,tasksLeft,usageRows} from '../src/forecast.js'
+import {accuracy,guess,learn,newForecast,overall,progress,readWindows,runway,sample,span,usageRows} from '../src/forecast.js'
 import {size} from '../src/render.js'
 const MIN=60000, HOUR=60*MIN, T=1_800_000_000_000
 const near=(a,b,slack,why)=>assert.ok(Math.abs(a-b)<=slack,`${why??''} got ${a}, wanted ${b}`)
@@ -19,9 +19,9 @@ assert.equal(learn(s,{size:'huge',ms:MIN},T),null)
 assert.equal(learn(s,{size:'small',ms:NaN},T),null)
 assert.equal(s.history.length,400)
 s=newForecast()
-learn(s,{size:'small',kind:'code',model:'m'.repeat(9999),provider:'claude',ms:MIN,tokensIn:-4,tokensOut:NaN,guess:{ms:2*MIN,low:1,high:9},cost:-3},T)
+learn(s,{size:'small',kind:'code',model:'m'.repeat(9999),provider:'claude',ms:MIN,tokensIn:-4,tokensOut:NaN,guess:{ms:2*MIN,low:1,high:9}},T)
 assert.equal(s.history[0].model.length,80)
-assert.deepEqual([s.history[0].tokensIn,s.history[0].tokensOut,s.history[0].guess,s.history[0].cost],[0,0,2*MIN,undefined])
+assert.deepEqual([s.history[0].tokensIn,s.history[0].tokensOut,s.history[0].guess],[0,0,2*MIN])
 assert.deepEqual(newForecast(JSON.parse(JSON.stringify(s))),s)
 
 // guess: starting values, then a blend, then only what was measured.
@@ -159,12 +159,17 @@ near(o.low,11.5*MIN,1);near(o.high,46*MIN,1)
 // Percent is weighted by expected time: 8 of 31 minutes are done.
 o=overall({tasks:[job('E1','small'),job('E2','medium',{status:'done'}),job('E3','large')]},none,1,T)
 assert.deepEqual([o.pct,o.done,o.total,o.running,o.stuck],[25,1,3,0,0])
-// Failed and paused tasks, and everything behind them, are left out.
+// Failed and paused tasks, and everything behind them, count as work that is not done but not as time left.
 o=overall({tasks:[job('E1','small',{status:'failed'}),job('E2','small',{after:['E1']}),job('E3','small',{after:['E2']}),job('E4','small',{status:'paused'}),job('E5','medium'),job('E6','small',{after:['gone']})]},none,1,T)
-near(o.ms,11*MIN,1);assert.deepEqual([o.total,o.stuck],[2,4])
+near(o.ms,11*MIN,1);assert.deepEqual([o.total,o.stuck],[6,4])
+o=overall({tasks:[job('E1','small',{status:'done'}),job('E2','small',{status:'failed'}),job('E3','small',{after:['E2']})]},none,1,T)
+assert.deepEqual([o.pct,o.ms,o.stuck],[33,0,2],'a failed task keeps it below 100%')
+// A job that was over before this one started does not count.
+o=overall({since:T,tasks:[job('E1','large',{status:'done',ended:T-1}),job('E2','small',{status:'failed',ended:T-1}),job('E3','small')]},none,1,T)
+assert.deepEqual([o.pct,o.total,o.stuck],[0,1,0])
 // A circle in damaged data is stuck, not an endless loop.
 o=overall({tasks:[job('E1','small',{after:['E2']}),job('E2','small',{after:['E1']}),job('E3','small',{after:['E3']})]},none,1,T)
-assert.deepEqual([o.ms,o.pct,o.total,o.stuck],[0,0,0,3])
+assert.deepEqual([o.ms,o.pct,o.total,o.stuck],[0,0,3,3])
 for(const empty of [undefined,null,{},{tasks:[]},{tasks:'x'}])assert.deepEqual(overall(empty,none,2,T),{pct:0,ms:0,low:0,high:0,done:0,total:0,running:0,stuck:0})
 assert.deepEqual([overall({tasks:[job('E1','small',{status:'done'})]},none,2,T).pct,overall({tasks:[job('E1','large',{status:'done'}),job('E2','small')]},none,2,T).pct],[100,86])
 for(const slots of [0,-2,NaN,undefined])near(time(three,slots),31,1e-6)
@@ -224,15 +229,6 @@ assert.equal(runway(pace([[{name:'x',used:50}]]),'claude',T).resetsAt,null)
 // Only the last 90 minutes set the pace.
 near(runway(pace([0,40,40,40.5,41],45*MIN),'claude',T+180*MIN).perHour,1/1.5,1e-6)
 
-// Cost of one task
-s=pace([30,35,40])
-assert.equal(perTask(s,'claude'),null)
-for(const cost of [2,4,undefined,6])learn(s,{size:'small',ms:MIN,provider:'claude',cost,ok:cost!==4},T)
-assert.equal(perTask(s,'claude'),4);assert.equal(perTask(s,'openai'),null)
-assert.equal(tasksLeft(s,'claude',T+10*MIN),15);assert.equal(tasksLeft(s,'openai',T),null)
-s=pace([30]);for(let n=0;n<3;n++)learn(s,{size:'small',ms:MIN,provider:'claude',cost:0},T)
-assert.equal(tasksLeft(s,'claude',T),null,'tasks that cost nothing give no count')
-
 // jcode usage --json
 const limit=(name,usage_percent,resets_at)=>({name,usage_percent,resets_at})
 const usage={providers:[{provider_name:'Anthropic (Claude) (someone@example.com)',limits:[limit('5-hour window',30.000002,'2026-12-24T03:10:00+00:00'),limit('7-day window',101,null)],error:null},
@@ -256,14 +252,14 @@ for(const part of [/No tasks yet/,/Time left is a rough guess until 3 tasks have
 assert.ok(!/NaN|undefined|0s left/.test(shown))
 const now=T+10*MIN, state=pace([30,35,40])
 for(let k=0;k<3;k++)sample(state,'openai',[{name:'7-day window \x1b[31m宽宽宽',used:10,resetsAt:T+50*HOUR}],T+k*5*MIN)
-for(let k=0;k<3;k++)learn(state,{size:'small',ms:4*MIN,guess:3*MIN,provider:'claude',cost:5,ok:true},T)
+for(let k=0;k<3;k++)learn(state,{size:'small',ms:4*MIN,guess:3*MIN,provider:'claude',ok:true},T)
 ctx={state,slots:2,pool:true,limits:{'B1':1e6,A1:100000,constructor:1},board:{tasks:[...diamond,job('E9','small',{status:'failed'}),job('E10','small',{status:'done'})]},
  panels:new Map([['A1',{id:'A1',provider:'openai',today:{day:day(now),tasks:1,tokensIn:90000,tokensOut:20000,ms:5*MIN}}],['B1',{id:'B1',provider:'claude',today:{day:'2001-01-01',tasks:9,tokensIn:5,tokensOut:5,ms:5}}],
   ['B1.1',{id:'B1.1',provider:'claude',today:{day:day(now),tasks:2,tokensIn:1250000,tokensOut:NaN,ms:80*MIN}}],['B1.2',{id:'B1.2',provider:'claude'}],['Queue',{lines:[]}]])}
 check(ctx,now)
 shown=text(usageRows(ctx,100,now))
 if(process.env.SHOW)console.log(shown)
-for(const part of [/1 of 5 tasks/,/~\d+m left  between \d+m and /,/! 1 task failed/,/usually 25% off, from the last 3 tasks/,/Claude .* 60% left/,/lasts ~1h at this pace, about 12 more tasks/,/5-hour window, resets in 4h 50m/,/Codex .* 90% left/,/not going down right now/,/75% left on average/,/Codex has more left/,/A1 +1 task +90k in, 20k out +5m +110% of 100k limit/,/B1 +0 tasks .* 0% of 1M limit/,/B1\.1 +2 tasks +1\.3M in, 0 out +1h 20m/])assert.match(shown,part)
+for(const part of [/1 of 6 tasks/,/~\d+m left  between \d+m and /,/! 1 task failed/,/usually 25% off, from the last 3 tasks/,/Claude .* 60% left/,/lasts ~1h at this pace/,/5-hour window, resets in 4h 50m/,/Codex .* 90% left/,/not going down right now/,/Codex 90% left, Claude 60% left/,/Codex has more left/,/A1 +1 task +90k in, 20k out +5m +110% of 100k limit/,/B1 +0 tasks .* 0% of 1M limit/,/B1\.1 +2 tasks +1\.3M in, 0 out +1h 20m/])assert.match(shown,part)
 assert.ok(!/B1\.2|Queue|\x1b|NaN/.test(shown))
 assert.match(text(usageRows({...ctx,board:{...ctx.board,paused:true}},100,now)),/left once resumed/)
-assert.match(text(usageRows({...ctx,board:{tasks:[job('E1','small',{status:'failed'})]}},100,now)),/Nothing can run right now/)
+assert.match(text(usageRows({...ctx,board:{tasks:[job('E1','small',{status:'failed'})]}},100,now)),/0% done  0 of 1 task/)

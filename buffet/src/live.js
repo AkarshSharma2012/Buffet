@@ -143,9 +143,9 @@ export function prRows(live,width,most=Infinity){
 }
 export const TABS=['All','Tasks','Team','Usage','PRs','Log']
 // How the board looks right now: the whole of it, and one running task.
-export const totals=(app,now=Date.now())=>app?.board.tasks.length?overall(app.board,app.forecast,app.engine.slots(),now):null
+export const totals=(app,now=Date.now())=>app?.board.tasks.length?overall(app.board,app.forecast,app.engine.lanes(),now):null
 export const taskNow=(app,id,now=Date.now())=>{const t=id&&app?.board.tasks.find(t=>t.id===id);return t?.status==='running'?{...progress(t,now),task:t}:null}
-export const leftText=o=>o.ms>0?`~${span(o.ms)} left`:''
+export const leftText=(o,paused)=>paused?'paused':o.ms>0?`~${span(o.ms)} left`:''
 // What the Live panel shows for its current tab. `tail` rows stay at the newest line.
 export function liveRows(panels,queue,width,height,now=Date.now()){
  const title=text=>[[text,color.bright]], tab=queue.tab??'All'
@@ -155,7 +155,7 @@ export function liveRows(panels,queue,width,height,now=Date.now()){
  if(tab==='Help')return {rows:queue.help??[]}
  const app=queue.app, look=t=>progress(t,now)
  if(tab==='Tasks')return {rows:app?boardRows(app.board,panels,width,now,look):[]}
- if(tab==='Usage')return {rows:app?[...usageRows({state:app.forecast,panels,board:app.board,slots:app.engine.slots(),pool:!!app.config.pool,limits:Object.fromEntries([...panels.values()].filter(p=>p.provider).map(p=>[p.id,limitOf(p,app.config)]).filter(([,n])=>n))},width,now),[],title('API keys'),...keyRows(app.auth,width)]:[]}
+ if(tab==='Usage')return {rows:app?[...usageRows({state:app.forecast,panels,board:app.board,slots:app.engine.lanes(),pool:!!app.config.pool,limits:Object.fromEntries([...panels.values()].filter(p=>p.provider).map(p=>[p.id,limitOf(p,app.config)]).filter(([,n])=>n))},width,now),[],title('API keys'),...keyRows(app.auth,width)]:[]}
  if(tab==='PRs')return {rows:prRows(queue.live,width)}
  if(tab==='Log')return {rows:events.length?logRows(panels,width):[[['Nothing yet',color.dim]]],tail:true}
  const extra=[...talking,...build], full=tab==='Team'&&mapRows(panels,width,height-extra.length-4,now)

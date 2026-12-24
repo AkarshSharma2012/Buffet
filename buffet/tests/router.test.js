@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {choose,poolMove,pooled,score,strength,twin} from '../src/router.js'
+import {choose,poolMove,score,strength,twin} from '../src/router.js'
 const names=ids=>ids.map(id=>strength(id).tier)
 assert.deepEqual(names(['claude-haiku-5-5','gpt-6-luna']),[1,1])
 assert.deepEqual(names(['claude-sonnet-5-6','gpt-6.1-terra']),[2,2])
@@ -88,10 +88,9 @@ assert.equal(poolMove(undefined,{}),null)
 assert.equal(poolMove({provider:'openai',quota:1},pool(full,full)).family,'opus')
 assert.equal(poolMove({provider:'openai',model:'gpt-7-mini',quota:1},pool(full,full)).family,'haiku')
 assert.equal(poolMove({provider:'claude',model:'claude-next',quota:1},pool(full,full)).family,'terra')
-
-assert.deepEqual(pooled(pool({left:80,emptyAt:null},{left:40,emptyAt:null})),{left:60,of:['Claude','Codex'],first:'Codex'})
-assert.equal(pooled(pool({left:80,emptyAt:now+H,resetsAt:now+3*H},{left:40,emptyAt:null})).first,'Claude')
-assert.equal(pooled(pool({left:80,emptyAt:now+4*H,resetsAt:now+3*H},{left:40,emptyAt:null})).first,'Codex')
-assert.deepEqual(pooled(pool(null,{left:40})),{left:40,of:['Codex'],first:'Codex'})
-assert.equal(pooled(pool(null,{left:NaN})),null)
-assert.equal(pooled({}),null)
+// A key costs money, so free usage goes first however well the key's model fits. Picking it by name still works.
+const key={...opus,id:'K',parent:'B1',provider:'groq',model:'llama-4-70b',quota:undefined}
+assert.equal(who(T('large'),[{...haiku,quota:20},key],ctx),haiku.id)
+assert.equal(choose(T('large'),[{...haiku,quota:20},key],{...ctx,busy:p=>p.id===haiku.id}),null,'waits for the plan instead')
+assert.equal(who(T('large'),[{...haiku,quota:2},key],ctx),'K')
+assert.equal(who(T('large',{pinned:true,agent:'K'}),[{...haiku,quota:20},key],ctx),'K')
