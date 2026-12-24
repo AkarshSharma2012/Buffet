@@ -92,19 +92,24 @@ export function autoTree(panels,all,w,{mode,side,order=[],main,stack:rowsOnly}={
   return stack(lines,'y')
  }
  const right=side?side==='right':w>=120, room=w*(right?.64:1)
- const agents=ids.filter(id=>panels.get(id).provider&&!id.startsWith('R')), tops=agents.filter(id=>!panels.get(id).parent)
+ const agents=ids.filter(id=>panels.get(id).provider&&!id.startsWith('R')), tops=agents.filter(id=>!panels.get(id).parent&&!panels.get(id).chief)
+ const chief=agents.find(id=>panels.get(id).chief)
  let area
  if(mode==='grid')area=grid(agents,Math.max(1,Math.min(Math.ceil(Math.sqrt(agents.length)),Math.floor(room/28))))
  else if(mode==='rows'||rowsOnly)area=stack(agents,'y')
  else if(mode==='main'&&agents.length>1){
   const big=agents.includes(main)?main:agents[0]
   area=pair(big,stack(agents.filter(id=>id!==big),'y'),'x',.65)
- }else area=stack(tops.map(id=>{
+ }else{
+ area=stack(tops.map(id=>{
   const subs=agents.filter(s=>panels.get(s).parent===id)
   // Two side by side once a column would get too short to read.
   const two=subs.length>3&&room/tops.length>=56, lines=Math.ceil(subs.length/(two?2:1))
   return pair(id,grid(subs,two?2:1),'y',lines>2?.34:.5)
  }),'x')
+  // The Chief gets a column of its own when there is room for one.
+  area=chief?pair(chief,area,w>=150?'x':'y',w>=150?.42:.5):area
+ }
  const others=ids.filter(id=>!agents.includes(id)&&id!=='Chat')
  return pair(area,pair(stack(others,'y'),ids.includes('Chat')?'Chat':null,right?'y':'x',right?.6:.55),right?'x':'y',right?.64:.62)
 }

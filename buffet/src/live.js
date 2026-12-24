@@ -5,6 +5,9 @@ import {color,tint,size,fit} from './render.js'
 import {runsOn} from './models.js'
 import {subsOf} from './team.js'
 import {events,logRows} from './log.js'
+import {boardRows} from './board.js'
+import {overall,progress,span,usageRows} from './forecast.js'
+import {keyRows,limitOf} from './keys.js'
 const exec=promisify(execFile)
 const DAY=86400000
 export const repoFrom=url=>/github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(String(url).trim())?.[1]
@@ -59,11 +62,18 @@ const split=(left,right,width)=>{
  const used=left.reduce((n,[t])=>n+size(t),0), end=fit(right[0],Math.max(0,width-used-1))
  return [...left,[' '.repeat(Math.max(1,width-used-size(end))),''],[end,right[1]]]
 }
-const tops=panels=>[...panels.values()].filter(p=>p.provider&&!p.parent&&!p.closed)
+const tops=panels=>[...panels.values()].filter(p=>p.provider&&!p.parent&&!p.chief&&!p.closed)
 // Work flows down a bright arrow. A finished report points back up.
 const link=p=>p.tasked&&p.tasked!=='Chat'?['━►',color.brand]:p.reported?['◄─',color.good]:['─►',color.edge]
+// You talk to the Chief, and the Chief steers everyone below.
+function youRow(panels,width,now){
+ const chief=panels.get('Chief'), you=['You',`1;${color.brand}`]
+ if(!chief||chief.closed)return [you]
+ const s=stateOf(chief,now), on=s.active
+ return split([you,[on?' ━► ':' ─► ',on?color.brand:color.edge],['Chief ',`1;${tint(chief)}`],[fit(runsOn(chief),Math.max(0,width-32)),color.dim]],[`${s.icon} ${s.text}${s.time?' '+s.time:''}`,s.tone],width)
+}
 export function treeRows(panels,width,now=Date.now()){
- const rows=[[['You',`1;${color.brand}`]]], list=tops(panels)
+ const rows=[youRow(panels,width,now)], list=tops(panels)
  const add=(p,lead,last)=>{
   const s=stateOf(p,now), [arrow,tone]=p.parent?link(p):p.proc||p.delegated?.size?['━►',color.brand]:['─►',color.edge]
   const head=[[lead+(last?'└':'├'),color.edge],[arrow+' ',tone],[p.id+' ',`1;${tint(p)}`]]
@@ -131,7 +141,11 @@ export function prRows(live,width,most=Infinity){
  }
  return rows
 }
-export const TABS=['All','Team','PRs','Log']
+export const TABS=['All','Tasks','Team','Usage','PRs','Log']
+// How the board looks right now: the whole of it, and one running task.
+export const totals=(app,now=Date.now())=>app?.board.tasks.length?overall(app.board,app.forecast,app.engine.slots(),now):null
+export const taskNow=(app,id,now=Date.now())=>{const t=id&&app?.board.tasks.find(t=>t.id===id);return t?.status==='running'?{...progress(t,now),task:t}:null}
+export const leftText=o=>o.ms>0?`~${span(o.ms)} left`:''
 // What the Live panel shows for its current tab. `tail` rows stay at the newest line.
 export function liveRows(panels,queue,width,height,now=Date.now()){
  const title=text=>[[text,color.bright]], tab=queue.tab??'All'
@@ -139,10 +153,14 @@ export function liveRows(panels,queue,width,height,now=Date.now()){
  const room=panels.get('Chat')
  const talking=room?.talking?[[['↔ ',color.brand],[fit(`Team chat${room.speaker?`: ${room.speaker} is writing`:''}`,width-2),'']]]:[]
  if(tab==='Help')return {rows:queue.help??[]}
+ const app=queue.app, look=t=>progress(t,now)
+ if(tab==='Tasks')return {rows:app?boardRows(app.board,panels,width,now,look):[]}
+ if(tab==='Usage')return {rows:app?[...usageRows({state:app.forecast,panels,board:app.board,slots:app.engine.slots(),pool:!!app.config.pool,limits:Object.fromEntries([...panels.values()].filter(p=>p.provider).map(p=>[p.id,limitOf(p,app.config)]).filter(([,n])=>n))},width,now),[],title('API keys'),...keyRows(app.auth,width)]:[]}
  if(tab==='PRs')return {rows:prRows(queue.live,width)}
  if(tab==='Log')return {rows:events.length?logRows(panels,width):[[['Nothing yet',color.dim]]],tail:true}
  const extra=[...talking,...build], full=tab==='Team'&&mapRows(panels,width,height-extra.length-4,now)
  const top=[...(full||treeRows(panels,width,now)),...extra]
+ if(tab==='All'&&app?.board.tasks.length)top.push([],title('Tasks'),...boardRows(app.board,panels,width,now,look).slice(0,Math.max(4,height>>2)))
  if(tab==='All')top.push([],title('Pull requests'),...prRows(queue.live,width,height>=30?6:3))
  const space=height-top.length-2
  if(space>=2)top.push([],title('Log'),...(events.length?logRows(panels,width,events.slice(-space)):[[['Nothing yet',color.dim]]]))

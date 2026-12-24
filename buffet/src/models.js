@@ -4,6 +4,10 @@ import {promisify} from 'node:util'
 // Used only until jcode answers, or when it cannot.
 const FALLBACK={claude:['claude-opus-5-6','claude-sonnet-5-6','claude-fable-5-2','claude-haiku-5-5'],openai:['gpt-6.2-sol','gpt-6.3-astra','gpt-6.1-terra','gpt-6-luna']}
 const DEFAULT={claude:'claude-opus-5-6'}
+// Providers paid for with an API key, once the user has added one. Plans come first everywhere.
+export const setKeyModels=(provider,ids)=>{if(ids.length)catalog[provider]=ids;else delete catalog[provider]}
+export const providers=()=>[...new Set(['claude','openai',...Object.keys(catalog)])]
+const onKey=provider=>!['claude','openai'].includes(provider)
 const ORDER=['opus','sonnet','fable','haiku','sol','astra','terra','luna']
 export const EFFORTS=['low','medium','high','xhigh','max']
 // Jcode can set speed per run for OpenAI only. It ignores a speed the model does not offer.
@@ -23,7 +27,7 @@ export function modelName(id){
 const rankOf=f=>{const n=ORDER.indexOf(f);return n<0?ORDER.length:n}
 // Newest of each family first, then everything else jcode lists.
 export function modelsFor(provider){
- const known=(catalog[provider]??[]).map(id=>({id,provider,name:modelName(id),...read(id)}))
+ const known=(catalog[provider]??[]).map(id=>({id,provider,name:(onKey(provider)?provider+' ':'')+modelName(id),...read(id)}))
  const named=known.filter(m=>m.family).sort((a,b)=>rankOf(a.family)-rankOf(b.family)||a.family.localeCompare(b.family)||b.major-a.major||b.minor-a.minor)
  const newest=named.filter((m,k)=>m.family!==named[k-1]?.family)
  return [...newest.map(m=>({...m,newest:true})),...named.filter(m=>!newest.includes(m)),...known.filter(m=>!m.family)]
@@ -31,6 +35,11 @@ export function modelsFor(provider){
 // "sonnet" means the newest Sonnet. "opus 5.5", "sol-6.2" and full ids name one model.
 export function findModel(text){
  const plain=s=>String(s).toLowerCase().replace(/[\s_-]+/g,' ').trim(), want=plain(text)
+ const key=providers().find(p=>onKey(p)&&p===String(text).trim().split(/\s/)[0].toLowerCase())
+ if(key){
+  const list=modelsFor(key), rest=String(text).trim().slice(key.length).trim().toLowerCase()
+  return rest?list.find(m=>m.id.toLowerCase()===rest||m.name.toLowerCase()===`${key} ${rest}`)??list.find(m=>m.newest&&m.family===rest)??list.find(m=>m.id.toLowerCase().includes(rest)):undefined
+ }
  const all=['claude','openai'].flatMap(modelsFor)
  return all.find(m=>m.id.toLowerCase()===String(text).trim().toLowerCase())??all.find(m=>m.newest&&m.family===want)??all.find(m=>plain(m.name)===want)
 }

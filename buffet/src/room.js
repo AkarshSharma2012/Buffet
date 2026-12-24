@@ -84,7 +84,7 @@ export async function converse(panels,room,list,turns,send=work){
 // The user writes to the room. Everyone answers unless the message names someone.
 export function discuss(panels,room,text,send=work){
  post(room,'You',text)
- const named=mentions(panels,text), list=named.length?named:members(panels).filter(p=>p.quota!==0)
+ const named=mentions(panels,text), list=named.length?named:members(panels).filter(p=>p.quota!==0&&!p.chief&&!p.tucked)
  if(room.talking){room.next=list;return Promise.resolve('queued')}
  return converse(panels,room,list,list.length*rounds(list),send)
 }

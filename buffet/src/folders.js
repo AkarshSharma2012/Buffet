@@ -127,6 +127,13 @@ export const bring=id=>alone(async()=>{
  if(tree!==mine)await keep(at,tree)
  return {files,clash}
 })
+// What a folder's changes look like, for someone who has to judge them.
+export const diffOf=(id,most=6000)=>alone(async()=>{
+ const at=await locate(id), copy=await present(at)
+ if(!copy)return ''
+ const text=await git(at.top,['diff-tree','-r','-p','--stat','--no-renames','--ignore-submodules',copy.base,await snapshot(at,at.dir,copy.gitDir)])
+ return text.length>most?`${text.slice(0,most)}\n(cut short)`:text
+})
 // Files changed in a folder that have not reached the main one.
 export const waiting=id=>alone(async()=>{
  if(!place)return []
@@ -173,7 +180,7 @@ Files that git ignores, such as node_modules or .env, are not in your copy. Inst
 [End of your folder]`
 // A turn for any agent. Same shape as chat(), which does the talking.
 export async function work(panel,text,opts={}){
- const {send=chat,show=`❯ ${text}`,...rest}=opts
+ const {send=chat,show=`❯ ${text}`,hold=false,...rest}=opts
  panel.outcome=''
  if(!place||!ownFolder(panel)){moved(panel,place?.cwd);return send(panel,text,{...rest,show})}
  const chatting=panel.tasked==='Chat'
@@ -203,7 +210,8 @@ export async function work(panel,text,opts={}){
  if(chatting)return code
  panel.syncing='copying its work over'
  try{
-  if(code===0)panel.outcome=(await deliver(panel)).note??''
+  if(hold)panel.waiting=(await waiting(panel.id).catch(()=>[])).length
+  else if(code===0)panel.outcome=(await deliver(panel)).note??''
   else{
    const left=await waiting(panel.id).catch(()=>[])
    panel.waiting=left.length
