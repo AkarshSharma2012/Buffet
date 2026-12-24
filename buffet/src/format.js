@@ -51,15 +51,20 @@ export function formatItems(ui){
   ...saved(home).map(name=>({name:`Load ${name}`,run:()=>fill(`/layout ${name}`)()}))
  ].filter(Boolean)
 }
+const JOBS=['Planner','Builder','Reviewer','Tester','Researcher','Designer']
 // Settings of one panel. An item with `page` opens another list instead of doing something.
 export function panelItems(ui,id,page){
  const {layout,panels,send,fill,float}=ui, p=panels.get(id), tidy=tidier(ui), name=id==='Queue'?'Live':id
  if(!p)return []
+ const now=ui.limit?.(p)??'none'
  const back={name:'‹ Back',page:''}, choice=(command,now,notes)=>v=>({name:v,desc:notes[v],on:v===now,run:()=>send(`/${command} ${id} ${v}`)})
  if(page==='effort')return [back,{name:`Effort for ${id}`},...['auto',...EFFORTS].map(choice('effort',p.effort??'auto',EFFORT_NOTES))]
  if(page==='speed')return [back,{name:`Speed for ${id}`},...['standard',...Object.keys(SPEEDS)].map(choice('speed',p.speed??'standard',SPEED_NOTES))]
  if(page==='folder')return [back,{name:`Folder for ${id}`},...['own','shared'].map(choice('folder',ownFolder(p)?'own':'shared',FOLDER_NOTES)),
   ...ownFolder(p)?[{name:'Copy work over now',desc:'Into the main folder',run:()=>send(`/bring ${id}`)}]:[]]
+ if(page==='limit')return [back,{name:`Tokens a day for ${id}`},...['100k','300k','1M','5M'].map(v=>({name:v,on:now===Number(v.replace('k','000').replace('M','000000')).toLocaleString('en-US'),run:()=>send(`/limit ${id} ${v}`)})),
+  {name:'No limit',on:now==='none',run:()=>send(`/limit ${id} off`)},{name:'Another number',desc:'Type it',run:fill(`/limit ${id} `)}]
+ if(page==='job')return [back,{name:`Job of ${id}`},...JOBS.map(v=>({name:v,on:p.job===v,run:()=>send(`/job ${id} ${v}`)})),{name:'Another job',desc:'Type it',run:fill(`/job ${id} `)},{name:'No job',on:!p.job,run:()=>send(`/job ${id}`)}]
  if(page==='format')return [back,{name:`Format ${name}`},
   {name:'Full screen',on:layout.zoom&&layout.focus===id,run:()=>{const on=layout.zoom&&layout.focus===id;layout.focus=id;layout.zoom=!on}},
   {name:layout.floats?.[id]?'Dock':'Float',desc:'Drag a floating panel by its title',run:()=>float(id)},
@@ -75,9 +80,9 @@ export function panelItems(ui,id,page){
   {name:'Model',desc:`${runsOn(p)} ›`,run:fill(`/model ${id} `)},
   {name:'Effort',desc:`${p.effort??'auto'} ›`,page:'effort'},
   p.provider==='openai'?{name:'Speed',desc:`${p.speed??'standard'} ›`,page:'speed'}:{name:'  Speed: Codex agents only'},
-  {name:'Job label',desc:`${p.job??'none'} ›`,run:fill(`/job ${id} `)},
+  {name:'Job label',desc:`${p.job??'none'} ›`,page:'job'},
   ...p.chief?[]:[{name:'Folder',desc:`${p.waiting?`${p.waiting} to bring over`:ownFolder(p)?'its own':'shared'} ›`,page:'folder'}],
-  {name:'Token limit',desc:`${ui.limit?.(p)??'none'} ›`,run:fill(`/limit ${id} `)},
+  {name:'Tokens a day',desc:`${now} ›`,page:'limit'},
   format,update,
   {name:'New conversation',desc:'Clear this chat and start over',run:()=>send('/new',id)},
   close,
