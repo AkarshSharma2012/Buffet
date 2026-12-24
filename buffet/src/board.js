@@ -304,7 +304,7 @@ function status(task,holds,failed,now,look){
  if(task.status==='done')return [...isTime(task.started)&&task.ended>=task.started?[[[`done in ${took(task.ended-task.started)}`,color.dim]]]:[],[['done',color.dim]]]
  if(task.status==='failed')return [[['failed',color.bad]]]
  if(task.status==='paused')return [[['paused',color.dim]]]
- if(!holds.length)return [[['next',color.brand]]]
+ if(!holds.length)return [...task.note?[[[task.note,color.warn]]]:[],[['next',color.brand]]]
  const tone=holds.some(id=>failed.has(id))?color.bad:color.dim
  return [...holds.length<4?[[[`after ${holds.join(', ')}`,tone]]]:[],[[`after ${holds[0]}${holds.length>1?` +${holds.length-1}`:''}`,tone]]]
 }

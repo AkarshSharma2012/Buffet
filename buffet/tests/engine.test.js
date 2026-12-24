@@ -162,3 +162,10 @@ for(const bad of ['/task p1','/task p1 large','/task @B1.1','/task @Chief x','/s
 s=setup(()=>'ok',{limits:{'B1.1':5},slots:2});s.engine.forget('B1.1');assert.deepEqual(s.app.config.limits,{});assert.equal(s.engine.slots(),2)
 // Quote marks count twice on a Windows command line.
 await s.engine.send(s.panels.get('B1'),'"'.repeat(28000)+'end');assert.ok(s.log.at(-1).text.length<15000&&s.log.at(-1).text.endsWith('end'))
+// A task for one agent says why it waits when that agent still has files of another task.
+s=setup(()=>'ok');const kept=s.panels.get('B1.1');kept.waiting=1
+s.cmd('/task small @B1.1 other work');s.engine.pump()
+assert.equal(s.board.tasks[0].note,'needs /bring B1.1')
+addTask(s.board,{title:'First',agent:'B1.1'});Object.assign(s.board.tasks[1],{status:'paused',held:'B1.1'});s.engine.pump()
+assert.equal(s.board.tasks[0].note,'after E2 on B1.1')
+kept.waiting=0;s.engine.pump();await wait(()=>s.board.tasks[0].status==='done','starts once the files are gone')
