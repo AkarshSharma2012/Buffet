@@ -61,7 +61,8 @@ export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()
   // Windows cannot start a program with more than about 32,000 characters, and quotes count twice.
   const long=t=>t.length+(t.match(/["\\]/g)?.length??0)>29000, whole=text
   for(let n=20000;long(text)&&n>0;n-=2000)text=`${whole.slice(0,n)}\n(cut short)\n${whole.slice(-n*.4)}`
-  const code=await turn(p,text,{...opts,full:p=>get('limitStops')?limitHit(p,config):null})
+  // Asked after every model request. Saving then keeps the count for the day right when Buffet closes in the middle of a turn.
+  const code=await turn(p,text,{...opts,full:p=>{save();return get('limitStops')?limitHit(p,config):null}})
   save()
   return code
  }
