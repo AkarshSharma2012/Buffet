@@ -187,3 +187,17 @@ await wait(()=>s.log.some(l=>l.id==='Chief'),'the Chief too');assert.ok(!s.log.s
 // When the team's day is used up, tasks wait and say why.
 s=setup(()=>'ok',{settings:{teamDaily:100}});count('A1',{in:100});s.cmd('/task small x');await nap(20)
 assert.equal(s.log.length,0);assert.equal(s.board.tasks[0].note,'team limit for today reached');set('teamDaily','off');s.engine.pump();await wait(()=>s.board.tasks[0].status==='done','goes on');rows.length=0
+// A task that is still stopping stays paused when it is moved, and /go takes the pause back.
+for(const [then,status] of [['/move E1 A1','paused'],['/go E1','done']]){
+ let first=true;s=setup(async()=>{if(first){first=false;await new Promise(r=>setTimeout(r,3000))}return 'ok'})
+ s.cmd('/task small @B1.1 long one');await wait(()=>s.panels.get('B1.1').proc,'starts')
+ const {kill}=s.panels.get('B1.1').proc;s.panels.get('B1.1').proc.kill=()=>setTimeout(kill,60)
+ s.cmd('/pause E1');s.cmd(then);await wait(()=>s.board.tasks[0].status===status&&!s.panels.get('B1.1').talking,`${then} ends ${status}`)
+ if(status==='paused'){await new Promise(r=>setTimeout(r,30));assert.deepEqual([s.board.tasks[0].status,s.board.tasks[0].agent],['paused','A1']);s.cmd('/go E1');await wait(()=>s.board.tasks[0].status==='done','goes on')}
+}
+// A task that nobody can take says why, and one for a closed agent is refused.
+s=setup(()=>'ok',{limits:{B1:5}});s.panels.get('B1').today={day:today(),tokensIn:9,tokensOut:0};s.cmd('/task @B1 more');s.engine.pump()
+assert.equal(s.board.tasks[0].note,'B1 is at its limit')
+s.panels.get('A1').closed='A1';s.cmd('/task @A1 x');assert.match(s.hints.at(-1),/^! A1 is closed/);assert.equal(s.board.tasks.length,1)
+for(const p of s.panels.values())if(p.provider&&!p.chief&&p.id!=='B1')p.closed=p.id
+s.cmd('/task x');s.engine.pump();assert.equal(s.board.tasks[1].note,'no agent can take it')
