@@ -3,6 +3,7 @@
 import {spawn,spawnSync} from 'node:child_process'
 import {modelArgs,effortArgs,speedEnv} from './models.js'
 import {record} from './log.js'
+import {count} from './stats.js'
 import {KEY_PROVIDERS} from './keys.js'
 // The most telling part of a tool call, such as the command or the file.
 function detail(raw){
@@ -11,9 +12,45 @@ function detail(raw){
   return (pick??Object.values(input).find(v=>typeof v==='string')??'').replace(/\s+/g,' ').slice(0,160)
  }catch{return ''}
 }
+// What an agent used today, for limits and the Usage tab.
+function usedToday(panel){
+ const d=new Date(), day=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+ if(panel.today?.day!==day)panel.today={day,tasks:0,tokensIn:0,tokensOut:0,ms:0}
+ return panel.today
+}
+const none={in:0,cached:0,out:0}, whole=n=>Number.isFinite(n)&&n>0?n:0
+export const amounts=u=>({in:whole(u?.prompt_tokens??u?.input_tokens??u?.input),cached:whole(u?.cache_read_input_tokens??u?.cache_read_input),out:whole(u?.completion_tokens??u?.output_tokens??u?.output)})
+// Add tokens to the turn, today's total and the graphs. `counted` is the part that is already in there.
+export function spend(panel,used,counted=none){
+ const more=Object.fromEntries(Object.entries(used).map(([k,n])=>[k,n-counted[k]])), t=usedToday(panel)
+ t.tokensIn=Math.max(0,t.tokensIn+more.in);t.tokensOut=Math.max(0,t.tokensOut+more.out)
+ panel.spent=Object.fromEntries(Object.entries(panel.spent??none).map(([k,n])=>[k,n+more[k]]))
+ count(panel.id,more)
+}
+// One turn is many model requests. Counting each as it ends also covers a turn that is stopped halfway.
+function measure(panel,event){
+ const now=Date.now()
+ if(event.type==='connection_phase'&&event.phase==='sending request'){panel.call=null;panel.asked=now;panel.writing=null}
+ else if(event.phase==='streaming'||['text_delta','tool_start','tool_input'].includes(event.type)){
+  if(panel.writing)return
+  panel.writing=now
+  if(panel.asked)count(panel.id,{wait:now-panel.asked,waits:1})
+  panel.asked=null
+ }
+ else if(event.type==='message_end'&&panel.writing){count(panel.id,{ms:now-panel.writing});panel.writing=null}
+ else if(event.type==='tokens'){
+  // A second report about the same request replaces the first, and an old one cannot lower it.
+  const was=panel.call??none, call=Object.fromEntries(Object.entries(amounts(event)).map(([k,n])=>[k,Math.max(n,was[k])]))
+  spend(panel,call,was);panel.call=call
+ }
+ // `run_usage` covers the whole turn and `usage` only its last request.
+ else if(event.type==='done'&&(event.run_usage||event.usage&&!panel.spent?.in))spend(panel,amounts(event.run_usage??event.usage),panel.spent??none)
+}
 export function parseEvent(panel,raw){
  let event
  try{event=JSON.parse(raw)}catch{return}
+ if(!event)return
+ measure(panel,event)
  const reply=()=>{
   if(panel.reply==null){panel.lines.push('');panel.reply=panel.lines.length-1}
   return panel.reply
@@ -24,17 +61,9 @@ export function parseEvent(panel,raw){
  else if(event.type==='tool_start'&&typeof event.name==='string'){panel.lines.push(`\u2699 ${event.name}`);panel.tool=event.name;panel.detail='';panel.input='';panel.reply=null}
  else if(event.type==='tool_input'&&typeof event.delta==='string')panel.input=((panel.input??'')+event.delta).slice(0,200000)
  else if(event.type==='tool_exec'&&typeof event.name==='string'){panel.tool=event.name;panel.detail=detail(panel.input);panel.onTool?.(event.name,panel.input);panel.input='';record(panel.id,'tool',`${event.name} ${panel.detail}`)}
- else if(event.type==='done')panel.spent=event.usage
  else if(event.type==='service_tier'&&panel.speed&&typeof event.tier==='string')record(panel.id,'info',`Ran at ${event.tier} speed`)
  else if(event.type==='tool_done'&&event.error){panel.lines.push(`\u2717 ${event.name} failed`);record(panel.id,'fail',`${event.name} failed: ${typeof event.error==='string'?event.error:''}`);panel.reply=null}
  else if(event.type==='error'&&typeof event.message==='string'){panel.lines.push(`\u2717 ${event.message.split('\n')[0].slice(0,200)}`);record(panel.id,'fail',event.message);panel.reply=null}
-}
-// What an agent used today, for limits and the Usage tab.
-function tally(panel,used){
- const d=new Date(), day=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
- if(panel.today?.day!==day)panel.today={day,tasks:0,tokensIn:0,tokensOut:0,ms:0}
- const t=panel.today, n=v=>Number.isFinite(v)&&v>0?v:0
- t.tasks++;t.ms+=n(Date.now()-panel.started);t.tokensIn+=n(used?.prompt_tokens??used?.input_tokens);t.tokensOut+=n(used?.completion_tokens??used?.output_tokens)
 }
 // Resolves with the exit code, or -1 when stopped. `show` is the line displayed for the message, or null for none.
 export function chat(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcode',spawnFn=spawn}={}){
@@ -42,7 +71,7 @@ export function chat(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jc
  if(show!=null)panel.lines.push(show)
  panel.started=Date.now()
  panel.tool=null
- panel.spent=null
+ panel.spent=panel.call=panel.asked=panel.writing=null
  panel.reply=null
  panel.thinking=true
  const args=['--provider',KEY_PROVIDERS[panel.provider]?.jcode??panel.provider,...modelArgs(panel),'--quiet','run','--ndjson',...effortArgs(panel),'-C',cwd]
@@ -68,9 +97,9 @@ export function chat(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jc
    if(buffer.trim())parseEvent(panel,buffer.trim())
    panel.proc=null;panel.reply=null;panel.thinking=false
    if(code)panel.lines.push(`\u2717 jcode exited with code ${code}. Check that you are logged in for ${panel.provider}`)
-   const k=n=>n>=1000?`${Math.round(n/1000)}k`:String(n), used=panel.spent
-   record(panel.id,code?'fail':'done',`${code?`Failed with code ${code}`:'Finished'} in ${Math.round((Date.now()-panel.started)/1000)}s${used?.output_tokens!=null?`, ${k(used.prompt_tokens??used.input_tokens??0)} tokens in and ${k(used.output_tokens)} out`:''}`)
-   tally(panel,used)
+   const k=n=>n>=1000?`${Math.round(n/1000)}k`:String(n), used=panel.spent, t=usedToday(panel)
+   t.tasks++;t.ms+=whole(Date.now()-panel.started)
+   record(panel.id,code?'fail':'done',`${code?`Failed with code ${code}`:'Finished'} in ${Math.round((Date.now()-panel.started)/1000)}s${used?`, ${k(used.in)} tokens in and ${k(used.out)} out`:''}`)
    resolve(code)
   }
   proc.on('close',finish)

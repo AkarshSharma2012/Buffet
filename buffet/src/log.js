@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import {color,tint,size,fit} from './render.js'
+import {count} from './stats.js'
 const KEEP=2000
 export const events=[]
 let folder
@@ -12,11 +13,14 @@ export function openLog(home){
  fs.mkdirSync(folder,{recursive:true,mode:0o700})
  return folder
 }
+// How the graphs count each kind of event.
+const counts={user:'msgs',task:'msgs',report:'msgs',chat:'msgs',reply:'msgs',tool:'tools',fail:'fails'}
 const clock=t=>new Date(t).toTimeString().slice(0,8)
 const day=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 export function record(id,kind,text,t=Date.now()){
  const event={t,id:id??'Buffet',kind,text:String(text).replace(/[\x00-\x1f\x7f-\x9f\s]+/g,' ').trim().slice(0,400)}
  events.push(event)
+ if(counts[kind])count(event.id,{[counts[kind]]:1},t)
  if(events.length>KEEP)events.shift()
  if(!folder)return
  // A full disk or locked file must not stop the agents.
