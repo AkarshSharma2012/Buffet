@@ -116,7 +116,8 @@ if(leftover||untold)board.paused=true
 const here=folderRepo(process.cwd())
 const watchPRs=async()=>pollPRs(queue.live??={},[await here,config.repo])
 hint(leftover?`${leftover} task${leftover===1?' is':'s are'} waiting from last time. /go starts ${leftover===1?'it':'them'}`:untold?'The results from last time are ready. /go lets the Chief report on them':'Tell the Chief what you want. Press + to add a sub agent, / for commands')
-if(trouble)hint(trouble)
+// The hint is soon replaced by another one, so it also stays in the Chief's chat.
+if(trouble){hint(trouble);panels.get('Chief').lines.push(`✗ ${trouble}`)}
 const open=()=>[...panels.values()].filter(p=>p.provider&&!p.closed)
 const nameOf=p=>p.room?'Team chat':p.provider?p.id:'Live'
 function talkToTeam(text){
