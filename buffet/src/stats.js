@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 export const STEP=10000, DAY=86400000
-const KEYS=['in','cached','out','msgs','tools','fails','ms','wait','waits','busy','left']
+const KEYS=['in','cached','out','timed','msgs','tools','fails','ms','wait','waits','busy','left']
 export const rows=[]
 let file, saved=0
 function row(id,now){
@@ -27,7 +27,7 @@ export function openStats(home,now=Date.now()){
  try{old=fs.readFileSync(file,'utf8').split('\n').filter(Boolean)}catch{return}
  const kept=old.flatMap(text=>{
   let r;try{r=JSON.parse(text)}catch{return []}
-  return typeof r?.id==='string'&&r.t>now-DAY&&r.t<=now?[{t:r.t,id:r.id.slice(0,40),...Object.fromEntries(KEYS.filter(k=>Number.isFinite(r[k])).map(k=>[k,r[k]]))}]:[]
+  return typeof r?.id==='string'&&r.t>now-DAY&&r.t<now+DAY?[{t:r.t,id:r.id.slice(0,40),...Object.fromEntries(KEYS.filter(k=>Number.isFinite(r[k])).map(k=>[k,r[k]]))}]:[]
  })
  const newer=rows.splice(0)
  for(const r of kept.concat(newer))rows.push(r)
@@ -38,14 +38,19 @@ export function openStats(home,now=Date.now()){
 // Adds finished rows to the file. Pass true when quitting to add the unfinished one too.
 export function saveStats(all,now=Date.now()){
  if(!file)return
- const from=saved
- while(saved<rows.length&&(all||rows[saved].t+STEP<=now))saved++
- // A full disk or locked file must not stop the agents.
- if(saved>from)try{fs.appendFileSync(file,rows.slice(from,saved).map(line).join(''),{mode:0o600})}catch{}
+ let to=saved
+ while(to<rows.length&&(all||rows[to].t+STEP<=now))to++
+ // A full disk or locked file must not stop the agents. The rows wait for the next time.
+ if(to>saved)try{fs.appendFileSync(file,rows.slice(saved,to).map(line).join(''),{mode:0o600});saved=to}catch{}
 }
 // Totals per bar for the last `span` ms, in at most `most` bars. Bars start at round times, so they stay
 // put while time passes. `id` picks one agent.
+let last={}
 export function bars(span,most,{id,now=Date.now()}={}){
+ // ponytail: a full day of ten busy agents takes a while to add up, so that is redone at most a twentieth
+ // of the time. Keep running totals per bar if it ever has to be exact to the second.
+ const key=[span,most,id].join(), begun=performance.now()
+ if(last.key===key&&begun-last.at<last.cost*20)return last.value
  const step=[1,2,3,6,12,30,60,90,180,360].map(n=>n*STEP).find(s=>span%s===0&&span/s<=most)??span
  const n=span/step, start=(Math.floor(now/step)+1)*step-span
  const list=Array.from({length:n},()=>({})), agents=new Map(), busy=new Map()
@@ -58,5 +63,7 @@ export function bars(span,most,{id,now=Date.now()}={}){
   const mine=agents.get(r.id)??agents.set(r.id,{id:r.id}).get(r.id)
   for(const key of KEYS)if(r[key]){bar[key]=(bar[key]??0)+r[key];mine[key]=(mine[key]??0)+r[key]}
  }
- return {step,list,agents:[...agents.values()],most:Math.max(0,...busy.values())}
+ const value={step,list,agents:[...agents.values()],most:Math.max(0,...busy.values())}, cost=performance.now()-begun
+ last=cost>5?{key,at:begun+cost,cost,value}:{}
+ return value
 }
