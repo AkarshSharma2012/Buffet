@@ -1,8 +1,35 @@
 // Single source for slash commands so the prompt can suggest them and /help can list them.
 import {busy,findPanel,usageName} from './team.js'
-import {EFFORTS,SPEEDS,modelsFor,runsOn} from './models.js'
+import {EFFORTS,SPEEDS,modelsFor,providers,runsOn} from './models.js'
 import {ownFolder} from './folders.js'
+import {KEY_PROVIDERS} from './keys.js'
 export const COMMANDS=[
+ {name:'/chief',args:'[MESSAGE]',desc:'Talk to the Chief, who runs the whole team'},
+ {name:'/task',args:'[p1] [large] [@B1] WORK',desc:'Put work on the board. Buffet picks the agent'},
+ {name:'/tasks',args:'',desc:'Show or leave the full task board'},
+ {name:'/move',args:'TASK AGENT',desc:'Give a task to another agent, such as /move E3 A1'},
+ {name:'/swap',args:'TASK TASK',desc:'Trade the agents and priorities of two tasks'},
+ {name:'/priority',args:'TASK 1-5',desc:'1 goes first, 5 last'},
+ {name:'/pause',args:'[TASK]',desc:'Hold one task, or the whole board'},
+ {name:'/go',args:'[TASK]',desc:'Continue one task, or the whole board'},
+ {name:'/retry',args:'TASK',desc:'Run a failed task again'},
+ {name:'/drop',args:'TASK',desc:'Take a task off the board'},
+ {name:'/clean',args:'',desc:'Clear finished tasks from the board'},
+ {name:'/slots',args:'1-16',desc:'How many tasks run at the same time'},
+ {name:'/swarm',args:'[N] GOAL',desc:'Split a goal over up to 8 extra agents at once'},
+ {name:'/merge',args:'QUESTION',desc:'Ask several models and combine their answers'},
+ {name:'/race',args:'TASK',desc:'Two models build it, a judge keeps the better one'},
+ {name:'/ask',args:'AGENT MESSAGE',desc:'Message an agent without leaving this panel'},
+ {name:'/all',args:'MESSAGE',desc:'Message every orchestrator'},
+ {name:'/usage',args:'',desc:'Show or leave usage, limits and how long they last'},
+ {name:'/eta',args:'',desc:'How much is done and how long is left'},
+ {name:'/pool',args:'on|off',desc:'Share Claude and Codex usage, so work moves when one runs low'},
+ {name:'/limit',args:'AGENT TOKENS',desc:'Most tokens an agent may use a day, such as 200k or off'},
+ {name:'/addkey',args:'PROVIDER',desc:'Add an API key, such as /addkey openrouter'},
+ {name:'/keys',args:'',desc:'Check which API keys are ready'},
+ {name:'/saveteam',args:'NAME',desc:'Save your sub agents as a team'},
+ {name:'/loadteam',args:'NAME',desc:'Add a saved team'},
+ {name:'/notify',args:'on|off',desc:'Beep when the team finishes or needs you'},
  {name:'/switch',args:'ID',desc:'Talk to another agent, such as A1 or B1'},
  {name:'/add',args:'MODEL [ID]',desc:'Add a sub agent, such as /add sonnet or /add sol'},
  {name:'/model',args:'[ID] MODEL',desc:'Change the model an agent runs on'},
@@ -51,15 +78,32 @@ const words=s=>s.toLowerCase().replace(/[\s_-]+/g,' ').trim()
 function choices(command,typed,panels,focus){
  const all=[...panels.values()], agents=all.filter(p=>p.provider&&!p.closed)
  const pick=(name,desc)=>({name:`${command} ${name}`,args:'',run:true,desc})
- const about=p=>p.provider?`${p.job?p.job+', ':''}${runsOn(p)}, ${p.parent?`sub agent of ${p.parent}`:'orchestrator'}${busy(p)?', busy':''}`:p.room?'Team chat':'Live map, PRs and log'
+ const about=p=>p.provider?`${p.job?p.job+', ':''}${runsOn(p)}, ${p.chief?'runs the team':p.parent?`sub agent of ${p.parent}`:'orchestrator'}${busy(p)?', busy':''}`:p.room?'Team chat':'Live map, PRs and log'
  const usage=m=>{const left=agents.find(p=>p.provider===m.provider&&p.quota!=null)?.quota;return `${usageName(m.provider)} usage${left==null?'':`, ${left}% left`}`}
  const ids=list=>list.map(p=>pick(p.id==='Queue'?'Live':p.id??'Live',about(p))).filter(c=>words(c.name).startsWith(words(`${command} ${typed}`)))
  if(command==='/switch')return ids(all.filter(p=>(p.provider||p.room)&&!p.closed))
+ const starts=(list,of)=>list.filter(c=>words(c.name).startsWith(words(`${command} ${of}`)))
+ const tasks=panels.get('Queue')?.app?.board.tasks??[], open=tasks.filter(t=>t.status!=='done')
+ const named=list=>starts(list.map(t=>pick(t.id,`${t.title} (${t.status}${t.agent?`, ${t.agent}`:''})`)),typed)
+ const more=list=>named(list).map(c=>({...c,run:false,args:'...'}))
+ const [first,second]=typed.split(/ (.*)/s)
+ if(command==='/move'&&second!==undefined)return starts([...agents.filter(p=>!p.chief).map(p=>pick(`${first} ${p.id}`,about(p))),pick(`${first} auto`,'Let Buffet pick')],typed)
+ if(command==='/priority'&&second!==undefined)return starts([1,2,3,4,5].map(n=>pick(`${first} ${n}`,n===1?'First':n===5?'Last':'')),typed)
+ if(command==='/swap')return second===undefined?more(open):starts(open.filter(t=>t.id!==first).map(t=>pick(`${first} ${t.id}`,t.title)),typed)
+ if(command==='/move'||command==='/priority')return more(open)
+ if(command==='/retry')return named(tasks.filter(t=>['failed','paused','done'].includes(t.status)))
+ if(command==='/drop')return named(tasks.filter(t=>t.status!=='running'))
+ if(command==='/pause')return named(tasks.filter(t=>['running','waiting'].includes(t.status)))
+ if(command==='/go')return named(tasks.filter(t=>t.status==='paused'))
+ if(command==='/pool'||command==='/notify')return starts([pick('on',''),pick('off','')],typed)
+ if(command==='/addkey')return Object.entries(KEY_PROVIDERS).map(([id,k])=>pick(id,k.label)).filter(c=>words(c.name+' '+c.desc).includes(words(typed)))
+ if(command==='/ask'||command==='/limit')return second!==undefined?[]:ids(agents).map(c=>({...c,run:false,args:'...'}))
+ if(command==='/loadteam')return starts(Object.entries(panels.get('Queue')?.app?.config.teams??{}).map(([id,subs])=>pick(id,`${subs.length} sub agents`)),typed)
  if(command==='/remove')return ids(all.filter(p=>p.parent))
  if(command==='/close')return ids(all.filter(p=>!p.closed))
  if(command==='/open')return [...ids(all.filter(p=>p.closed)),...all.some(p=>p.closed)&&'all'.startsWith(typed.toLowerCase())?[pick('all','Bring back every closed panel')]:[]]
- const models=['claude','openai'].flatMap(modelsFor), fits=m=>words(`${m.name} ${m.id} ${usageName(m.provider)}`).includes(words(typed))
- if(command==='/add')return models.filter(m=>(m.newest||typed)&&fits(m)).map(m=>pick(m.name,`Add on ${usage(m)}`))
+ const models=providers().flatMap(modelsFor), fits=m=>words(`${m.name} ${m.id} ${usageName(m.provider)}`).includes(words(typed))
+ if(command==='/add')return models.filter(m=>(m.newest||typed||Object.hasOwn(KEY_PROVIDERS,m.provider))&&fits(m)).slice(0,60).map(m=>pick(m.name,`Add on ${usage(m)}`))
  const at=aim(typed,panels,focus), agent=panels.get(at.id)
  if(!agent?.provider)return []
  typed=at.rest
@@ -70,7 +114,7 @@ function choices(command,typed,panels,focus){
  return models.filter(fits).map(m=>pick(`${at.id} ${m.name}`,`${usage(m)}${m.id===agent.model?', in use':''}`))
 }
 export function suggest(line,panels,focus){
- const command=/^(\/(?:switch|add|remove|close|open|model|effort|speed|folder)) (.*)$/.exec(line)
+ const command=/^(\/(?:move|swap|priority|pause|go|retry|drop|pool|notify|addkey|ask|limit|loadteam|switch|add|remove|close|open|model|effort|speed|folder)) (.*)$/.exec(line)
  if(command&&panels)return choices(command[1],command[2],panels,focus)
  if(!line.startsWith('/')||line.includes(' '))return []
  const typed=line.toLowerCase()

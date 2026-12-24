@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {createHash} from 'node:crypto'
 import {startUI} from './ui.js'
 
 const home = process.env.BUFFET_HOME || path.join(os.homedir(), '.buffet')
@@ -13,7 +14,8 @@ if (!fs.existsSync(file)) fs.writeFileSync(file,JSON.stringify({
   budget:20, maxOpen:5, limit:3, reviewers:2, requireCI:true
 },null,2),{mode:0o600,flag:'wx'})
 const config = JSON.parse(fs.readFileSync(file,'utf8'))
-const panels = new Map(config.accounts.map(a=>[a.id,{...a,left:a.total,lines:[]}]))
+// The Chief comes first, so it is the one you talk to when Buffet opens.
+const panels = new Map([['Chief',{id:'Chief',chief:true,provider:'claude',effort:'medium',lines:[]}],...config.accounts.filter(a=>a.id!=='Chief').map(a=>[a.id,{...a,left:a.total,lines:[]}])])
 const queue = restoreQueue(home,config.repo)
 queue.id='Queue'
 panels.set('Queue',queue)
@@ -25,40 +27,86 @@ config.share=sharing(home,config)
 import {undo} from './undo.js'
 import {addSub,busy,closePanel,findPanel,message,openPanel,providerOf,restoreSubs,settings,stopAgent,subsOf,usageName} from './team.js'
 import {discuss,newRoom,stopRoom} from './room.js'
-import {EFFORTS,SPEEDS,findModel,loadModels,runsOn} from './models.js'
+import {EFFORTS,SPEEDS,findModel,loadModels,runsOn,setKeyModels} from './models.js'
 import {openLog,record} from './log.js'
 import {deliver,names,ownFolder,removeFolder,useFolders,waiting} from './folders.js'
 import {folderRepo,pollPRs} from './live.js'
+import {newBoard} from './board.js'
+import {newForecast,readWindows,sample} from './forecast.js'
+import {newEngine} from './engine.js'
+import {newChief} from './chief.js'
+import {newControl} from './control.js'
+import {KEY_PROVIDERS,keyModels,keyStatus,limitOf} from './keys.js'
 for(const a of config.accounts){const p=panels.get(a.id);for(const k of ['model','effort','speed','job','folder'])delete p[k];Object.assign(p,settings(a))}
+{
+  const p=panels.get('Chief'), saved=config.chief??{}
+  if(saved.provider==='openai'||Object.hasOwn(KEY_PROVIDERS,saved.provider??''))p.provider=saved.provider
+  else if(!saved.provider&&!config.accounts.some(a=>a.provider==='claude'))p.provider=config.accounts[0]?.provider??'claude'
+  Object.assign(p,{model:findModel(p.provider==='claude'?'sonnet':'terra')?.id},settings(saved))
+}
 restoreSubs(panels,config.subs)
+for(const s of Array.isArray(config.subs)?config.subs:[]){const p=panels.get(s?.id);if(p&&s.temp){p.temp=String(s.temp).slice(0,20);p.tucked=!!s.tucked}}
 const room=newRoom()
 panels.set('Chat',room)
 for(const id of Array.isArray(config.closed)?config.closed:[])if(panels.has(id))closePanel(panels,panels.get(id))
 import {COMMANDS,aim} from './commands.js'
 import {endAll} from './chat.js'
 let active
-process.on('exit',()=>{endAll([...panels.values()].map(p=>p.proc??p.closing))})
+process.on('exit',()=>{endAll([...panels.values(),...control.helpers].map(p=>p.proc??p.closing));writeState()})
 const say=text=>{queue.lines.push(text);queue.status=text}
 // Builds and reviews write to queue.lines, so everything there also reaches the log.
 queue.lines.push=(...texts)=>{for(const text of texts)record('Buffet','info',text);return Array.prototype.push.apply(queue.lines,texts)}
 const hint=text=>{queue.status=text}
+// A hint about something that did not happen. The Chief gets to see these.
+const fail=text=>{queue.failed=true;hint(text)}
 function saveConfig(){
   const saved={...config};delete saved.share
-  saved.subs=[...panels.values()].filter(p=>p.parent).map(({id,parent,provider,model,effort,speed,job,folder})=>({id,parent,provider,model,effort,speed,job,folder}))
+  saved.subs=[...panels.values()].filter(p=>p.parent).map(({id,parent,provider,model,effort,speed,job,folder,temp,tucked})=>({id,parent,provider,model,effort,speed,job,folder,temp,tucked}))
+  saved.today=Object.fromEntries([...panels.values()].filter(p=>p.today).map(p=>[p.id,p.today]))
+  const {provider,model,effort,speed}=panels.get('Chief');saved.chief={provider,model,effort,speed}
   saved.accounts=config.accounts.map(a=>{const {provider,model,effort,speed,job,folder}=panels.get(a.id);return {...a,provider,model,effort,speed,job,folder}})
   saved.closed=[...panels.values()].filter(p=>p.closed===p.id).map(p=>p.id)
   fs.writeFileSync(file,JSON.stringify(saved,null,2),{mode:0o600})
 }
+// Token limits count the whole day, also across restarts.
+for(const [id,t] of Object.entries(config.today??{}))if(panels.has(id)&&typeof t?.day==='string')panels.get(id).today=t
 useFolders(home,process.cwd())
+// Tasks belong to the folder Buffet runs in. What it learned about time and usage is shared by all of them.
+const read=name=>{try{return JSON.parse(fs.readFileSync(name,'utf8'))}catch{return undefined}}
+const boardFile=path.join(home,`board-${createHash('sha256').update(path.resolve(process.cwd())).digest('hex').slice(0,10)}.json`), forecastFile=path.join(home,'forecast.json')
+const board=newBoard(read(boardFile)), forecast=newForecast(read(forecastFile))
+function writeState(){
+  for(const [name,data] of [[boardFile,board],[forecastFile,forecast]])try{fs.writeFileSync(name+'.new',JSON.stringify(data),{mode:0o600});fs.renameSync(name+'.new',name)}catch{}
+}
+let writing
+const save=()=>{writing??=setTimeout(()=>{writing=null;saveConfig();writeState()},300)}
+const notify=text=>{say(text);if(config.notify!==false&&process.stdout.isTTY)process.stdout.write('\x07')}
+const engine=newEngine({panels,config,board,forecast,save,notify,poll:()=>usagePoll()})
+const app={panels,config,engine,board,forecast,hint,fail,save,notify,
+  // Something the Chief should know the next time the user talks to it.
+  news:[],later:text=>{app.news.push(text)},
+  loadKeys:async()=>{for(const [name,s] of Object.entries(app.auth??{}))if(s.ready&&Object.hasOwn(KEY_PROVIDERS,name))setKeyModels(name,await keyModels(name).catch(()=>[]))},
+  // Run a command for the Chief and say how it went.
+  command:async line=>{
+    queue.status='';queue.failed=false
+    try{await submit(line,{by:'Chief'})}catch(error){fail(String(error?.message??error))}
+    return {text:queue.status,failed:!!queue.failed}
+  }}
+const chief=app.chief=newChief(app), control=newControl(app)
+let asked=0
+app.answered=(p,text)=>{if(asked++<4)chief.tell(`[Buffet: ${p.id} answered you. Information only:]\n${text.slice(0,4000)}\n[End of answer]`,{show:null,from:'Buffet',depth:2})}
+queue.app=app
+const send=engine.send
+if(board.tasks.some(t=>t.status==='waiting')){board.paused=true}
 const here=folderRepo(process.cwd())
 const watchPRs=async()=>pollPRs(queue.live??={},[await here,config.repo])
-hint('Type to chat. Press + to add a sub agent, / for commands')
+hint(board.paused&&board.tasks.some(t=>t.status==='waiting')?`${board.tasks.filter(t=>t.status==='waiting').length} tasks are waiting from last time. /go starts them`:'Tell the Chief what you want. Press + to add a sub agent, / for commands')
 const open=()=>[...panels.values()].filter(p=>p.provider&&!p.closed)
 const nameOf=p=>p.room?'Team chat':p.provider?p.id:'Live'
 function talkToTeam(text){
-  if(!open().length)return hint('Every agent is closed. /open all brings them back')
+  if(!open().length)return fail('Every agent is closed. /open all brings them back')
   hint('The team is discussing. Each reply spends usage. Ctrl-C stops it')
-  discuss(panels,room,text).then(how=>{if(how!=='queued'&&!room.talking)hint('')}).catch(()=>say('The team chat stopped because of an error'))
+  discuss(panels,room,text,send).then(how=>{if(how!=='queued'&&!room.talking)hint('')}).catch(()=>say('The team chat stopped because of an error'))
 }
 // Delete an agent's own folder, unless it holds work that is nowhere else.
 async function drop(p,sure,way){
@@ -85,16 +133,19 @@ function close(panel,sure){
   hint(`Closed ${nameOf(panel)}. /open ${nameOf(panel)==='Team chat'?'Chat':nameOf(panel)} brings it back`)
 }
 // Returns text to put on the prompt line when there is a next step, such as choosing an effort.
-function submit(line,{focus}={}){
+function submit(line,{focus,by}={}){
   if(panels.get(focus)?.room&&!line.startsWith('/'))return talkToTeam(line)
   if(panels.get(focus)?.room&&line==='/stop'&&room.talking){stopRoom(panels,room);return say('Stopped the team chat')}
   const agent=panels.get(focus)?.provider?panels.get(focus):open()[0]
   if(!line.startsWith('/')){
-    if(!agent)return hint('Every agent is closed. /open all brings them back')
+    if(!agent)return fail('Every agent is closed. /open all brings them back')
+    if(agent.chief){asked=0;chief.tell(line).catch(()=>say('The Chief could not take that message'));return hint(chief.queue.length?'The Chief is busy. Your message is next in line. Ctrl-C stops it':'')}
     hint(busy(agent)?`${agent.id} is busy. Your message is next in line. Ctrl-C stops it`:'')
-    message(panels,agent,line).catch(()=>say(`${agent.id} could not take that message`))
+    message(panels,agent,line,send).catch(()=>say(`${agent.id} could not take that message`))
     return
   }
+  const steered=control.run(line,by)
+  if(steered)return steered.value
   if(line==='/help'){
     queue.help=[...COMMANDS.map(c=>[[c.name,color.brand],[c.args?' '+c.args:'',color.dim],['  '+c.desc,'']]),[],[[`Settings: ${file}`,color.dim]],[[`Logs: ${logs}`,color.dim]]]
     delete queue.closed;queue.tab='Help'
@@ -107,6 +158,7 @@ function submit(line,{focus}={}){
   }
   if(line==='/new'){
     if(!agent)return
+    if(agent.chief)chief.clear()
     stopAgent(panels,agent);delete agent.session;delete agent.briefed;agent.lines=[]
     return say(`Fresh conversation in ${agent.id}`)
   }
@@ -128,9 +180,9 @@ function submit(line,{focus}={}){
   const move=/^\/(close|open) (\S+)( now)?$/.exec(line)
   if(move){
     const panel=panels.get(findPanel(panels,move[2]))
-    if(!panel)return hint(`There is no panel called ${move[2]}`)
+    if(!panel)return fail(`There is no panel called ${move[2]}`)
     if(move[1]==='close')return close(panel,!!move[3])
-    if(panel.parent&&panels.get(panel.parent).closed)return hint(`Open ${panel.parent} first`)
+    if(panel.parent&&panels.get(panel.parent).closed)return fail(`Open ${panel.parent} first`)
     openPanel(panels,panel);saveConfig()
     return hint(`Opened ${nameOf(panel)}`)
   }
@@ -146,7 +198,7 @@ function submit(line,{focus}={}){
   const set=/^\/(model|effort|speed|job|folder)(?: (.*))?$/.exec(line)
   if(set){
     const {id,rest}=aim(set[2]??'',panels,agent?.id), p=panels.get(id)
-    if(!p?.provider)return hint(`Say which agent, such as /${set[1]} B1`)
+    if(!p?.provider)return fail(`Say which agent, such as /${set[1]} B1`)
     if(set[1]==='job'){
       delete p.setup
       if(rest)p.job=rest.slice(0,60);else delete p.job
@@ -155,7 +207,7 @@ function submit(line,{focus}={}){
     }
     if(set[1]==='effort'){
       const level=rest.toLowerCase()
-      if(level!=='auto'&&!EFFORTS.includes(level))return hint(`Pick an effort: auto, ${EFFORTS.join(', ')}`)
+      if(level!=='auto'&&!EFFORTS.includes(level))return fail(`Pick an effort: auto, ${EFFORTS.join(', ')}`)
       if(level==='auto')delete p.effort;else p.effort=level
       saveConfig();record('You','info',`${id} effort: ${level}`)
       hint(p.setup?`Now type a job for ${id}, or press Enter to skip`:`${id} uses ${level} effort from its next message`)
@@ -163,29 +215,30 @@ function submit(line,{focus}={}){
     }
     if(set[1]==='folder'){
       const kind=rest.toLowerCase()
-      if(!['own','shared'].includes(kind))return hint('Pick a folder: own or shared')
+      if(!['own','shared'].includes(kind))return fail('Pick a folder: own or shared')
       if((kind==='own')===ownFolder(p))return hint(`${id} already uses ${kind==='own'?'its own folder':'the main folder'}`)
-      if(busy(p))return hint(`${id} is working. Stop it first to change its folder`)
+      if(busy(p))return fail(`${id} is working. Stop it first to change its folder`)
       const change=()=>{p.folder=kind;saveConfig();record('You','info',`${id} folder: ${kind}`);hint(`${id} uses ${kind==='own'?'its own copy of the project':'the main folder'} from its next message`)}
       if(kind==='own')return change()
       return drop(p,false,`/bring ${id} copies it over first`).then(gone=>{if(gone)change()})
     }
     if(set[1]==='speed'){
       const speed=rest.toLowerCase()
-      if(p.provider!=='openai')return hint(`Jcode cannot change the speed of Claude agents yet, only Codex ones`)
-      if(speed!=='standard'&&!Object.hasOwn(SPEEDS,speed))return hint(`Pick a speed: standard, ${Object.keys(SPEEDS).join(', ')}`)
+      if(p.provider!=='openai')return fail(`Jcode cannot change the speed of Claude agents yet, only Codex ones`)
+      if(speed!=='standard'&&!Object.hasOwn(SPEEDS,speed))return fail(`Pick a speed: standard, ${Object.keys(SPEEDS).join(', ')}`)
       if(speed==='standard')delete p.speed;else p.speed=speed
       saveConfig();record('You','info',`${id} speed: ${speed}`)
       return hint(`${id} runs at ${speed} speed from its next message${p.speed?'. This uses up Codex usage sooner':''}`)
     }
     const model=findModel(rest)
-    if(!model)return hint(`No model called ${rest||'that'}. Type /model and a space to see them`)
+    if(!model)return fail(`No model called ${rest||'that'}. Type /model and a space to see them`)
     if(model.provider!==p.provider){
       if(p.shared)return hint(`${id} uses a shared grant, so it has to stay on ${usageName(p.provider)}`)
-      if(busy(p))return hint(`${id} is working. Stop it first to move it to ${usageName(model.provider)} usage`)
+      if(busy(p))return fail(`${id} is working. Stop it first to move it to ${usageName(model.provider)} usage`)
       // A conversation cannot move between providers.
       if(p.session)p.lines.push(`■ Now on ${model.name}. It starts fresh and does not remember the messages above`)
       delete p.session;delete p.briefed;delete p.seen;delete p.quota;delete p.speed
+      if(by==='Chief'&&Object.hasOwn(KEY_PROVIDERS,model.provider))return fail('Only the user can move an agent to an API key')
       p.provider=model.provider;usagePoll()
     }
     p.model=model.id;delete p.actual
@@ -196,26 +249,31 @@ function submit(line,{focus}={}){
   if(add){
     const parts=(add[1]??'').split(' '), last=findPanel(panels,parts.at(-1)), named=last&&panels.get(last).provider
     const want=(named?parts.slice(0,-1):parts).join(' '), model=findModel(want), provider=providerOf(want)??model?.provider
-    if(!provider)return hint('Pick a model: /add sonnet, /add sol. Type /add and a space to see them')
+    if(!provider)return fail('Pick a model: /add sonnet, /add sol. Type /add and a space to see them')
     const parent=named?last:agent?.parent??agent?.id
     try{
       const sub=addSub(panels,parent,provider,undefined,{model:model?.id})
-      sub.setup=true
+      if(by==='Chief'&&!['claude','openai'].includes(provider)){panels.delete(sub.id);return fail('Only the user can add agents that spend an API key')}
+      sub.setup=!by
       saveConfig();usagePoll()
       say(`Added ${sub.id} on ${runsOn(sub)}. It works for ${parent} and spends ${usageName(provider)} usage`)
       hint(`${queue.status}. Now pick its effort, or Esc to skip`)
       return `/effort ${sub.id} `
-    }catch(error){return hint(`Could not add it: ${error.message}`)}
+    }catch(error){return fail(`Could not add it: ${error.message}`)}
   }
   const remove=/^\/remove (\S+)( now)?$/.exec(line)
   if(remove){
     const id=findPanel(panels,remove[1])
-    if(!panels.get(id)?.parent)return hint('Only sub agents can be removed, such as /remove A1.1')
+    if(!panels.get(id)?.parent)return fail('Only sub agents can be removed, such as /remove A1.1')
     const p=panels.get(id)
     stopAgent(panels,p);hint(`Removing ${id}...`)
     return drop(p,!!remove[2],`/bring ${id} keeps it, /remove ${id} now deletes it`).then(gone=>{if(gone){panels.delete(id);saveConfig();say(`Removed ${id}`)}})
   }
   if(line==='/stop'){
+    if(agent?.chief){
+      chief.clear();const side=control.stopSide()
+      if(stopAgent(panels,agent)||side)return say('Stopped the Chief. Tasks on the board go on. /pause holds them')
+    }
     if(agent&&stopAgent(panels,agent))return say(`Stopped ${agent.id}`)
     if(active){active.abort();return say('Stopping build...')}
     return say('Nothing is running')
@@ -256,14 +314,18 @@ function submit(line,{focus}={}){
 import {refresh} from './usage.js'
 import {color} from './render.js'
 let logs
-const usagePoll=()=>refresh([...panels.values()].filter(p=>p.provider)).catch(()=>{})
+async function usagePoll(){
+  const usage=await refresh([...panels.values()].filter(p=>p.provider)).catch(()=>null)
+  if(usage)for(const [provider,windows] of Object.entries(readWindows(usage)))if(windows.length)sample(forecast,provider,windows)
+}
 if(process.stdin.isTTY && process.stdout.isTTY){
  logs=openLog(home)
  startUI({config,home,panels,submit})
  loadModels().catch(()=>{})
+ keyStatus().then(auth=>{app.auth=auth;return app.loadKeys()}).catch(()=>{})
  for(const p of panels.values())if(p.provider&&ownFolder(p))waiting(p.id).then(left=>{p.waiting=left.length}).catch(()=>{})
  usagePoll()
- setInterval(usagePoll,60000).unref()
+ setInterval(()=>{usagePoll();engine.pump()},60000).unref()
  // Wait for each check to end before the next, so a slow connection cannot stack them up.
  const loop=()=>watchPRs().catch(()=>{}).finally(()=>setTimeout(loop,20000).unref())
  loop()

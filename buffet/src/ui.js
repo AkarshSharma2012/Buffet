@@ -10,10 +10,11 @@ import {tiles,arrange,move,pop,autoTree} from './layout.js'
 import {formatItems,panelItems} from './format.js'
 import {suggest} from './commands.js'
 import {findPanel,usageName} from './team.js'
-import {liveRows,TABS} from './live.js'
+import {leftText,liveRows,TABS,taskNow,totals} from './live.js'
 import {roomRows} from './room.js'
 import {runsOn} from './models.js'
 import {ownFolder} from './folders.js'
+import {limitOf} from './keys.js'
 import {color,tint,label,clean,cell,size,fit,wrap,chatRows} from './render.js'
 export {tiles,wrap}
 export function queueRows(panel,now=Date.now()){
@@ -24,7 +25,7 @@ export function queueRows(panel,now=Date.now()){
 export function startUI({config,home,panels,submit},terminal=process){
  const {stdin:i,stdout:o}=terminal
  let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0,hits=[],escape=0,drop=null
- const scroll=new Map(), shown=()=>[...panels.keys()].filter(id=>!panels.get(id).closed)
+ const scroll=new Map(), shown=()=>[...panels.keys()].filter(id=>!panels.get(id).closed&&!panels.get(id).tucked)
  // Clickable spots drawn this frame. The last one drawn is on top.
  const hit=(x,y,W,run,kind)=>hits.push({x,y,W,H:1,run,[kind]:true})
  const usable=item=>!!item&&(!!item.run||item.page!==undefined)
@@ -39,6 +40,12 @@ export function startUI({config,home,panels,submit},terminal=process){
  else{if(layout.focus!=='Queue')layout.back=layout.focus;delete q.closed;q.tab=tab;layout.focus='Queue';layout.zoom=true}
  scroll.delete('Queue')
  }
+ function goTo(id){
+ const p=panels.get(id);if(!p)return
+ if(p.closed)send(`/open ${id}`)
+ delete p.tucked;layout.focus=id;layout.zoom=false
+ }
+ if(panels.get('Queue')?.app)panels.get('Queue').app.focus=goTo
  let drag
  const keys={'\t':'next','\x13':'stack','\x16':'split','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right','\x1b[A':'up','\x1b[B':'down',...config.keys}
  const at=(x,y)=>`\x1b[${y+1};${x+1}H`
@@ -74,6 +81,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  const n=Math.max(0,Math.min(width,Math.round(pct/100*width)))
  return [['█'.repeat(n),pct>50?color.good:pct>20?color.warn:color.bad],['░'.repeat(width-n),color.edge]]
  }
+ const progressBar=(pct,width,accent)=>{const n=Math.max(0,Math.min(width,Math.round(pct/100*width)));return [['█'.repeat(n),accent],['░'.repeat(width-n),color.edge]]}
  const chatTarget=()=>{
  const p=panels.get(layout.focus)
  if((p?.provider||p?.room)&&!p.closed)return layout.focus
@@ -87,14 +95,17 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.fill(0,0,w,color.strip)
  const left=[[' ◆ Buffet ',on('1;'+color.brand)],[config.repo?` ${config.repo}  `:' no repo set  ',on(color.dim)],
  [busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',on(busy?color.good:waiting?color.warn:color.dim)],['  ',color.strip]]
- const buttons=[[' + Sub agent ',fill('/add ')],[' Map ',()=>full('Team')],[' Log ',()=>full('Log')],[' Format ▾ ',()=>toggle({})]]
+ const all=totals(q.app)
+ if(all&&all.done<all.total&&w>=110)left.splice(3,0,[` · ${Math.round(all.pct)}% done ${leftText(all)} `,on(color.brand)])
+ const buttons=[[' + Agent ',fill('/add ')],[' Chief ',()=>goTo('Chief')],...['Tasks','Map','Usage','Log'].map(name=>[` ${name} `,()=>full(name==='Map'?'Team':name),name==='Map'?'Team':name]),[' Format ▾ ',()=>toggle({}),'menu']]
+ // Narrow windows keep the menu and the main views, and drop the repo name first.
  const need=buttons.reduce((n,[t])=>n+t.length+1,0)
  if(length(left)+need>w)left.splice(1,1)
- buttons.forEach(([text,run],k)=>{
+ buttons.forEach(([text,run,kind],k)=>{
  if(length(left)+text.length>w)return
- hit(length(left),0,text.length,run,k===3?'opens':undefined)
- if(k===3&&drop&&!drop.id)drop.x=length(left)
- const on=k===3?drop&&!drop.id:k&&layout.zoom&&layout.focus==='Queue'&&q.tab===(k===1?'Team':'Log')
+ hit(length(left),0,text.length,run,kind==='menu'?'opens':undefined)
+ if(kind==='menu'&&drop&&!drop.id)drop.x=length(left)
+ const on=kind==='menu'?drop&&!drop.id:kind?layout.zoom&&layout.focus==='Queue'&&q.tab===kind:k&&layout.focus==='Chief'
  left.push([text,k&&!on?`${color.bright};${color.pick}`:color.button],[' ',color.strip])
  })
  const right=keysHint(['Tab','focus'],['/','commands'],['^C','stop']).map(([text,sgr])=>[text,on(sgr)])
@@ -112,7 +123,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.put(x+W-7,y,' ... ',focus||drop?.id===b.id?`${color.bright};${color.pick}`:color.bright)
  hit(x+W-7,y,5,()=>{toggle({id:b.id,page:''});if(p.provider)layout.focus=b.id},'opens')
  if(drop?.id===b.id){drop.right=x+W;drop.y=y+1}
- const account=p.parent?` for ${p.parent} `:p.account&&p.account!=='default'?` ${p.account} `:p.total?' orchestrator ':''
+ const account=p.chief?' runs the team ':p.parent?` for ${p.parent} `:p.account&&p.account!=='default'?` ${p.account} `:p.total?' orchestrator ':''
  if(account&&size(title)+size(account)+12<=W)s.put(x+W-8-size(account),y,account,color.dim)
  // A short panel keeps one line of settings so the conversation stays visible.
  const small=H<11, usage=config.fields?.usage!==false&&(p.total||p.quota!=null)
@@ -129,6 +140,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  rows.push([[model,`${accent};${color.strip}`],[' ',''],[effort,`${color.base.slice(0,8)};${color.strip}`]])
  if(small&&usage){const t=` ${p.quota??Math.round(100*p.left/p.total)}% left`;if(size(model)+size(effort)+1+size(t)<=inner)rows.at(-1).push([t,color.dim])}
  }else rows.push([[fit(model,inner),accent]])
+ const app=panels.get('Queue')?.app, now=taskNow(app,p.task)??(p.chief?totals(app):null)
+ if(now&&(now.task||now.done<now.total)&&inner>=24){
+ const head=now.task?`${now.task.id} `:'All tasks ', tail=` ${Math.round(now.pct)}% ${leftText(now)}`
+ rows.push([[head,color.bright],...progressBar(now.pct,Math.max(4,Math.min(24,inner-size(head)-size(tail))),accent),[tail,color.dim]])
+ }
  if(!small)rows.push([])
  }
  // Fill the panel with rows. Chats and logs stay at the newest line, other lists start at the top.
@@ -162,7 +178,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  place(list,true)
  }else if(live){}
  else if(config.fields?.logs!==false&&!p.lines.length&&!p.proc&&!p.syncing&&p.provider&&space>=5){
- const text=p.parent?[['Ready for work',color.bright],[`${p.parent} can hand it tasks`,color.dim],[`Spends ${usageName(p.provider)} usage`,color.dim],[ownFolder(p)?'Works in its own folder':'Works in the main folder',color.dim]]
+ const text=p.chief?[['Talk to the Chief about anything',color.bright],['It plans tasks, picks agents and steers them',color.dim],['Try: build X, or put E3 before E4 on A1',color.dim]]:p.parent?[['Ready for work',color.bright],[`${p.parent} can hand it tasks`,color.dim],[`Spends ${usageName(p.provider)} usage`,color.dim],[ownFolder(p)?'Works in its own folder':'Works in the main folder',color.dim]]
  :[[`Talk to ${name}`,color.bright],['Chat, or ask it to run your sub agents',color.dim],['Press + to add a sub agent',color.dim]]
  while(rows.length<(H-2-text.length>>1))rows.push([])
  for(const [line,sgr] of text){const t=fit(line,inner);rows.push([[' '.repeat(inner-size(t)>>1),''],[t,sgr]])}
@@ -175,7 +191,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  rows.slice(0,H-2).forEach((row,r)=>row&&s.parts(x+2,y+1+r,row))
  }
  const formats=()=>{
- const ui={layout,panels,home,send,fill,float:id=>pop(layout,id),note:text=>{note=text}}
+ const ui={layout,panels,home,send,fill,float:id=>pop(layout,id),note:text=>{note=text},limit:p=>{const n=limitOf(p,config);return n?n.toLocaleString('en-US'):'none'}}
  return drop.id?panelItems(ui,drop.id,drop.page):formatItems(ui)
  }
  // The dropdown under the Format button or a panel's settings button. Headings have nothing to choose.
@@ -337,7 +353,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(s==='\t'||s==='\x1b[C'){complete();return}
  if(s==='\r'||s==='\n'){
  if(chosen.run)line=chosen.name
- else if(line!==chosen.name||chosen.args){complete();return}
+ else if(line!==chosen.name||chosen.args&&!/^(?:\[[^\]]*\] ?)+$/.test(chosen.args)){complete();return}
  }
  }
  const mouse=/^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(s)
@@ -384,7 +400,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(op==='/save'||op==='/layout')layout=preset(home,name||'',op==='/save'?layout:null),layout.custom=true
  else if(op==='/switch'){
  const id=findPanel(panels,name??'')
- if(id&&!panels.get(id).closed&&(panels.get(id).provider||panels.get(id).room)){layout.focus=id;layout.zoom=false}
+ if(id&&!panels.get(id).closed&&(panels.get(id).provider||panels.get(id).room))goTo(id)
  else note=`No agent called ${name??''}. Type /switch and a space to see them`
  }
  else if(op==='/chat'){if(panels.get('Chat')?.closed)send('/open Chat');layout.focus='Chat';layout.zoom=false}
@@ -392,6 +408,8 @@ export function startUI({config,home,panels,submit},terminal=process){
  else if(op==='/map')full('Team')
  else if(op==='/log')full('Log')
  else if(op==='/prs')full('PRs')
+ else if(op==='/tasks')full('Tasks')
+ else if(op==='/usage')full('Usage')
  else if(op==='/pop'&&panels.has(name||layout.focus))pop(layout,name||layout.focus)
  else if(op==='/split'||op==='/stack'){
  if(!name)action(op.slice(1))

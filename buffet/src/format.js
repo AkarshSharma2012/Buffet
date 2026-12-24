@@ -9,7 +9,7 @@ export function sorted(panels){
  const active=p=>busy(p)||!!p.delegated?.size
  const family=p=>p.parent?[p]:[p,...subsOf(panels,p.id)]
  const score=p=>[family(p).some(active)?1:0,Math.max(...family(p).map(q=>q.started??0))]
- return [...panels.values()].filter(p=>p.provider).map(p=>[p.id,...score(p)])
+ return [...panels.values()].filter(p=>p.provider&&!p.chief).map(p=>[p.id,...score(p)])
   .sort((a,b)=>b[1]-a[1]||b[2]-a[2]).map(([id])=>id)
 }
 const saved=home=>{
@@ -76,7 +76,8 @@ export function panelItems(ui,id,page){
   {name:'Effort',desc:`${p.effort??'auto'} ›`,page:'effort'},
   p.provider==='openai'?{name:'Speed',desc:`${p.speed??'standard'} ›`,page:'speed'}:{name:'  Speed: Codex agents only'},
   {name:'Job label',desc:`${p.job??'none'} ›`,run:fill(`/job ${id} `)},
-  {name:'Folder',desc:`${p.waiting?`${p.waiting} to bring over`:ownFolder(p)?'its own':'shared'} ›`,page:'folder'},
+  ...p.chief?[]:[{name:'Folder',desc:`${p.waiting?`${p.waiting} to bring over`:ownFolder(p)?'its own':'shared'} ›`,page:'folder'}],
+  {name:'Token limit',desc:`${ui.limit?.(p)??'none'} ›`,run:fill(`/limit ${id} `)},
   format,update,
   {name:'New conversation',desc:'Clear this chat and start over',run:()=>send('/new',id)},
   close,
