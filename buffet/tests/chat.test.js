@@ -73,7 +73,7 @@ function slow(...runs){
 const start={type:'start',session_id:'s9'}, fastOne={id:'F1',provider:'claude',lines:[]}
 let run=slow([start,...step(1),...step(2),...step(3,true)],[start,...step(4),...step(5,true)],[start,...step(6,true)])
 let turn=chat(fastOne,'job',{spawnFn:run.spawnFn,cwd:'.'})
-await until(()=>/^waiting \d+s, over 1 tokens a second$/.test(fastOne.syncing));await later(300)
+await until(()=>/^waiting \d+m, over 1 tokens a second$/.test(fastOne.syncing));await later(300)
 assert.equal(run.calls.length,1,'waits while it is too fast');assert.equal(fastOne.proc,null)
 // A changed limit counts at once. This one lets the second run start and stops it again.
 set('speedAgent','15');await until(()=>run.calls.length===2&&fastOne.syncing);set('speedAgent','off')
@@ -82,10 +82,10 @@ assert.deepEqual(run.calls.map(a=>a.slice(-3)),[run.calls[0].slice(-3),['s9','--
 assert.deepEqual(fastOne.lines,['\u276f job','Part 1. ','\u2699 bash','Part 4. ','\u2699 bash','Part 6. '])
 assert.deepEqual([fastOne.today.tasks,fastOne.today.tokensOut,fastOne.syncing],[1,1500,null])
 // Stopping while it waits is final, and a turn on its last request just finishes.
-set('speedAgent','1');rows.length=0;run=slow([start,...step(1)],[]);turn=chat(fastOne,'job',{spawnFn:run.spawnFn,cwd:'.'})
+set('speedAgent','1');rows.length=0;run=slow([start,...step(1),...step(2)],[]);turn=chat(fastOne,'job',{spawnFn:run.spawnFn,cwd:'.'})
 await until(()=>fastOne.syncing);stopChat(fastOne);assert.equal(await turn,-1);await later(250);assert.equal(run.calls.length,1);assert.equal(fastOne.syncing,null)
 rows.length=0;run=slow([start,...step(1,true)]);assert.equal(await chat(fastOne,'job',{spawnFn:run.spawnFn,cwd:'.'}),0);assert.equal(run.calls.length,1)
 // A limit for the day ends the turn for good, also when the tokens come before the end of the request.
 set('speedAgent','off');run=slow([start,...[0,1,2,4,3].map(k=>step(1)[k]),...Array(200).fill({type:'status_detail'}),...step(2)])
-assert.equal(await chat(fastOne,'job',{spawnFn:run.spawnFn,cwd:'.',full:()=>'F1 is done for today'}),1)
+assert.equal(await chat(fastOne,'job',{spawnFn:run.spawnFn,cwd:'.',full:()=>'F1 is done for today'}),2)
 assert.equal(fastOne.lines.at(-1),'\u2717 F1 is done for today');assert.equal(run.calls.length,1)
