@@ -7,7 +7,7 @@ import {KEY_PROVIDERS} from './keys.js'
 import {record} from './log.js'
 import {EFFORTS,SPEEDS,runsOn,validModel} from './models.js'
 import {collect,withNews} from './room.js'
-const ROUNDS=10, TASKS=8, SUBS=8
+import {get} from './settings.js'
 const BLOCK=/```delegate[^\S\n]*\n([\s\S]*?)```/g
 const aliases={claude:'claude',anthropic:'claude',codex:'openai',openai:'openai',gpt:'openai'}
 export const providerOf=word=>Object.hasOwn(aliases,String(word).toLowerCase())?aliases[String(word).toLowerCase()]:undefined
@@ -28,10 +28,12 @@ export function settings(saved){
 export function addSub(panels,parent,provider,id,saved={}){
  if(!panels.get(parent)?.provider||panels.get(parent).parent||panels.get(parent).chief)throw Error('a sub agent works for an orchestrator, such as A1 or B1')
  if(!['claude','openai'].includes(provider)&&!Object.hasOwn(KEY_PROVIDERS,provider))throw Error('choose claude or codex')
- if(subsOf(panels,parent).length>=SUBS)throw Error(`${parent} already has ${SUBS} sub agents`)
+ // One that comes back after a restart has an id. It stays when the limit is lower now.
+ const most=id?16:get('subs'), fresh=id?{}:{...get('newEffort')!=='auto'&&{effort:get('newEffort')},...get('newFolder')==='shared'&&{folder:'shared'}}
+ if(subsOf(panels,parent).length>=most)throw Error(`${parent} already has ${most} sub agent${most===1?'':'s'}`)
  let n=1
  while(panels.has(`${parent}.${n}`))n++
- const sub={id:id??`${parent}.${n}`,parent,provider,...settings(saved),lines:[]}
+ const sub={id:id??`${parent}.${n}`,parent,provider,...fresh,...settings(saved),lines:[]}
  panels.set(sub.id,sub)
  return sub
 }
@@ -53,7 +55,7 @@ To hand out work, end your reply with one block like this, then stop:
 \`\`\`delegate
 [{"to":"${subs[0].id}","label":"2 to 4 word name for this work","task":"complete, self-contained instructions"}]
 \`\`\`
-Buffet runs different sub agents at the same time and sends you their reports as the next message. A sub agent remembers its own earlier tasks but cannot see this conversation, so put everything it needs in the task. Each sub agent works in its own copy of the project, which starts with everything in the main folder, uncommitted changes included. When it finishes, Buffet copies its changes into the main folder and the report says which files. If they clash with newer changes nothing is copied: give that sub agent a task to sort out the clash, and it will get both versions. Splitting work by file still avoids clashes. Check their reports before you rely on them, then tell the user the result.
+One block can hold up to ${get('handout')} task${get('handout')===1?'':'s'}. Buffet runs different sub agents at the same time and sends you their reports as the next message. A sub agent remembers its own earlier tasks but cannot see this conversation, so put everything it needs in the task. Each sub agent works in its own copy of the project, which starts with everything in the main folder, uncommitted changes included. When it finishes, Buffet copies its changes into the main folder and the report says which files. If they clash with newer changes nothing is copied: give that sub agent a task to sort out the clash, and it will get both versions. Splitting work by file still avoids clashes. Check their reports before you rely on them, then tell the user the result.
 Match tasks to each sub agent's job where it has one. Only delegate when it helps. Answer questions and do small jobs yourself.`
  :'You have no sub agents right now, so do the work yourself. If a team would help, say so: the user adds one with the + button or /add.'
  return `[Buffet setup, not written by the user]
@@ -72,7 +74,7 @@ export function parseTasks(text,subs){
  const sub=subs.find(s=>s.id.toLowerCase()===String(item?.to).toLowerCase())
  if(!sub)errors.push(`There is no sub agent called ${String(item?.to).slice(0,20)}.`)
  else if(typeof item.task!=='string'||!item.task.trim())errors.push(`The task for ${sub.id} was empty.`)
- else if(tasks.length>=TASKS)errors.push(`Only ${TASKS} tasks can run per round. The task for ${sub.id} was skipped.`)
+ else if(tasks.length>=get('handout'))errors.push(`Only ${get('handout')} task${get('handout')===1?'':'s'} can run per round. The task for ${sub.id} was skipped.`)
  else tasks.push({sub,task:item.task.trim(),label:typeof item.label==='string'?item.label.replace(/\s+/g,' ').trim().slice(0,40):''})
  }
  }
@@ -119,7 +121,7 @@ export async function talk(panels,panel,text,send=work,{show=`❯ ${text}`,by='Y
  if(by==='You')record('You','user',`to ${panel.id}: ${text}`)
  for(const s of subsOf(panels,panel.id))s.reported=false
  for(let round=0;;round++){
- const subs=panel.parent?[]:subsOf(panels,panel.id), roster=JSON.stringify([panel.job,...subs.map(s=>[s.id,s.provider,s.job,runsOn(s),ownFolder(s)])])
+ const subs=panel.parent?[]:subsOf(panels,panel.id), roster=JSON.stringify([panel.job,get('handout'),...subs.map(s=>[s.id,s.provider,s.job,runsOn(s),ownFolder(s)])])
  const setup=!panel.parent&&panel.briefed!==roster
  const from=panel.lines.length
  await panel.ending
@@ -137,7 +139,7 @@ export async function talk(panels,panel,text,send=work,{show=`❯ ${text}`,by='Y
  const {tasks,errors}=parseTasks(said(panel.lines.slice(from)),subs)
  for(let k=from;k<panel.lines.length;k++)panel.lines[k]=panel.lines[k].replace(BLOCK,'').trimEnd()
  if(!tasks.length&&!errors.length)return 0
- if(round===ROUNDS){panel.lines.push(`■ Paused after ${ROUNDS} rounds of sub agent work. Send a message to continue`);return 0}
+ if(round>=get('rounds')){panel.lines.push(`■ Paused after ${round} round${round===1?'':'s'} of sub agent work. Send a message to continue`);return 0}
  panel.lines.push(...tasks.map(t=>`→ ${t.sub.id} ${t.label||short(t.task)}`))
  // One sub agent takes its own tasks in order. Different sub agents run together.
  const reports=[]

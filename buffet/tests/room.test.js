@@ -10,6 +10,7 @@ import {events,logRows,openLog,record} from '../src/log.js'
 import {aim,suggest} from '../src/commands.js'
 import {size} from '../src/render.js'
 import {startUI} from '../src/ui.js'
+import {useSettings} from '../src/settings.js'
 const setup=()=>{
  const panels=new Map([['A1',{id:'A1',provider:'openai',lines:[]}],['B1',{id:'B1',provider:'claude',quota:76,lines:[]}],['Queue',{id:'Queue',lines:[]}],['Chat',newRoom()]])
  addSub(panels,'B1','claude');return panels
@@ -126,3 +127,11 @@ assert.match(lines().join('\n'),/A1 OpenAI/)
 click(find(' Log ',1))
 assert.match(lines().join('\n'),/bash npm test/)
 close()
+
+// How long discussions go on is a setting. A big team gets one round less, but never none.
+const spoken=async(rounds,extra)=>{
+ useSettings({settings:{chatRounds:rounds}});const all=setup(), said=[]
+ for(let k=0;k<extra;k++)addSub(all,'A1','openai')
+ await discuss(all,all.get('Chat'),'Go',actor(Object.fromEntries([...all.keys()].map(id=>[id,Array(50).fill('More.')])),said));return said.length
+}
+assert.deepEqual([await spoken(2,0),await spoken(1,0),await spoken(2,2),await spoken(1,2)],[6,3,5,5])
