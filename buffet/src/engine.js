@@ -17,7 +17,7 @@ export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()
  useSettings(config)
  const engine={board,forecast,record:{}}
  // A swarm runs all of its agents at once, whatever the setting.
- const slots=()=>Math.min(16,Math.max(1,Number(config.slots)||4,[...panels.values()].filter(p=>p.temp&&p.tucked&&p.temp!=='race').length))
+ const slots=()=>Math.min(16,Math.max(get('slots'),[...panels.values()].filter(p=>p.temp&&p.tucked&&p.temp!=='race').length))
  // The forecast follows the window that fills fastest. The hard stop is the fullest one, so count that too.
  const plan=(p,now)=>{
   const r=runway(forecast,p,now), quota=[...panels.values()].find(o=>o.provider===p&&!o.shared&&o.quota!=null)?.quota
@@ -66,7 +66,7 @@ export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()
   return code
  }
  engine.send.before=p=>{
-  const move=config.pool&&!p.shared&&poolMove(p,context())
+  const move=get('pool')&&!p.shared&&poolMove(p,context())
   if(move)shift(p,move,move.why)
  }
  // The unfinished files of a task that someone else does now, or that nobody does any more, leave its agent's folder.
@@ -145,7 +145,7 @@ ${t.text}`.trim()
   settle()
   const free=()=>slots()-board.tasks.filter(t=>t.status==='running').length, next=ready(board)
   // An agent with nothing left on its plan would never be picked, so move it first.
-  if(config.pool&&next.length)for(const p of panels.values())if(p.provider&&!p.chief&&!p.closed&&p.quota===0&&!busy(p))engine.send.before(p)
+  if(get('pool')&&next.length)for(const p of panels.values())if(p.provider&&!p.chief&&!p.closed&&p.quota===0&&!busy(p))engine.send.before(p)
   for(const t of next){
    if(free()<1)return
    if(t.pinned&&(!panels.has(t.agent)||panels.get(t.agent).closed)){record('Buffet','info',`${t.agent} is not there, so Buffet picks who does ${t.id}`);moveTask(board,t.id,null)}
@@ -204,13 +204,13 @@ ${t.text}`.trim()
   const tops=[...panels.values()].filter(p=>p.provider&&!p.parent&&!p.chief&&!p.closed), temp=[]
   if(!tops.length)return temp
   const ctx=context(), left=p=>ctx.forecast[p]?.left??[...panels.values()].find(o=>o.provider===p&&o.quota!=null)?.quota??50
-  const plans=PLANS.filter(p=>left(p)>5&&[...panels.values()].some(o=>o.provider===p))
+  const plans=PLANS.filter(p=>left(p)>get('lowPlan')&&[...panels.values()].some(o=>o.provider===p))
   const taken=Object.fromEntries(plans.map(p=>[p,0]))
   const wanted=tasks.toSorted((a,b)=>a.priority-b.priority)
   for(let k=0;k<count&&plans.length;k++){
    const plan=plans.toSorted((a,b)=>left(b)-12*taken[b]-(left(a)-12*taken[a]))[0], size=wanted[k%wanted.length]?.size??'medium'
    const family={claude:{small:'haiku',medium:'sonnet',large:'opus'},openai:{small:'luna',medium:'terra',large:'sol'}}[plan][size]
-   const parent=tops.toSorted((a,b)=>(b.provider===plan)-(a.provider===plan)||subsOf(panels,a.id).length-subsOf(panels,b.id).length).find(o=>subsOf(panels,o.id).length<8)
+   const parent=tops.toSorted((a,b)=>(b.provider===plan)-(a.provider===plan)||subsOf(panels,a.id).length-subsOf(panels,b.id).length).find(o=>subsOf(panels,o.id).length<get('subs'))
    if(!parent)break
    const sub=addSub(panels,parent.id,plan,undefined,{model:findModel(family)?.id,job:`Swarm ${goal}`})
    sub.tucked=true;sub.temp=goal;taken[plan]++;temp.push(sub.id)
