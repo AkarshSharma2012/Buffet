@@ -127,9 +127,6 @@ async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcod
   // The commands of the last request are over and saved, and its tokens are counted.
   if(event?.phase==='sending request'){if(more)look();more=false}
   else if(event?.type==='tool_start')more=true
-  // Some models report their tokens before the end of a request and some after it, so wait a moment for them.
-  else if(event?.type==='message_end'){ended=true;if(more)setTimeout(look,200)}
-  else if(event?.type==='tokens'&&more&&ended)look()
  }
  proc.stdout.setEncoding?.('utf8')
  proc.stdout.on('data',chunk=>{
@@ -143,18 +140,19 @@ async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcod
  })
  proc.stderr?.on('data',()=>{})
  return new Promise(resolve=>{
+  let missing
   const finish=code=>{
    if(panel.proc!==proc)return resolve({code:-1,cut})
    if(buffer.trim())parseEvent(panel,buffer.trim())
    panel.proc=null;panel.reply=null;panel.thinking=false
-   if(code)panel.lines.push(`\u2717 jcode exited with code ${code}. Check that you are logged in for ${panel.provider}`)
+   if(code&&!missing)panel.lines.push(`\u2717 jcode exited with code ${code}. Check that you are logged in for ${panel.provider}`)
    const k=n=>n>=1000?`${Math.round(n/1000)}k`:String(n), used=panel.spent, t=usedToday(panel)
    t.tasks++;t.ms+=whole(Date.now()-panel.started)
    record(panel.id,code?'fail':'done',`${code?`Failed with code ${code}`:'Finished'} in ${Math.round((Date.now()-panel.started)/1000)}s${used?`, ${k(used.in)} tokens in and ${k(used.out)} out`:''}`)
    resolve({code})
   }
   proc.on('close',finish)
-  proc.on('error',()=>{panel.lines.push('\u2717 Could not start jcode. Is it installed and on PATH?');finish(1)})
+  proc.on('error',()=>{panel.lines.push('\u2717 Could not start jcode. Is it installed and on PATH?');missing=true;finish(1)})
  })
 }
 // Stop jcode and any command it is running. The shared jcode server can also be a child of this
