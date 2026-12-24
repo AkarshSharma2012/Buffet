@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {EventEmitter} from 'node:events'
 import {autoTree,tiles} from '../src/layout.js'
-import {sorted} from '../src/format.js'
+import {panelItems,sorted} from '../src/format.js'
 import {startUI} from '../src/ui.js'
 const agent=(id,provider,parent)=>[id,{id,provider,parent,lines:[]}]
 const panels=new Map([agent('A1','openai'),agent('B1','claude'),['Queue',{id:'Queue',lines:[]}],['Chat',{id:'Chat',room:true,lines:[],posts:[]}],agent('B1.1','claude','B1'),agent('B1.2','openai','B1')])
@@ -49,6 +49,12 @@ input.emit('data','/format\r\x1b[B\x1b[B\x1b[B\r')
 assert.match(text(),/Arranged in a grid/)
 click('Format ▾');click('Save this layout');assert.match(lines().at(-1),/❯ \/save/)
 click('Format ▾');click('Show team chat');assert.deepEqual(sent.splice(0),['/close Chat'])
+// One agent's settings are all in its menu, and a click is enough to change each of them.
+const pages=page=>panelItems({layout:{},panels,home,send:c=>sent.push(c),fill:t=>()=>sent.push(t),float(){},limit:()=>'300,000'},'A1',page), pick=(page,name)=>{pages(page).find(i=>i.name===name).run();return sent.splice(0)}
+sent.length=0
+for(const name of ['Model','Effort','Speed','Job label','Folder','Tokens a day'])assert.ok(pages().some(i=>i.name===name&&(i.run||i.page)),name)
+assert.deepEqual([pick('limit','1M'),pick('limit','No limit'),pick('job','Tester'),pick('job','No job'),pick('effort','high'),pick('speed','fast'),pick('folder','shared')].flat(),['/limit A1 1M','/limit A1 off','/job A1 Tester','/job A1','/effort A1 high','/speed A1 fast','/folder A1 shared'])
+assert.ok(pages('limit').find(i=>i.name==='300k').on)
 for(const p of panels.values())p.closed=p.id
 input.emit('data','/format\r\x1b')
 await new Promise(r=>setTimeout(r,700))
