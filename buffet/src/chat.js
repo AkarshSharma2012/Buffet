@@ -20,31 +20,35 @@ function usedToday(panel){
 }
 const none={in:0,cached:0,out:0}, whole=n=>Number.isFinite(n)&&n>0?n:0
 export const amounts=u=>({in:whole(u?.prompt_tokens??u?.input_tokens??u?.input),cached:whole(u?.cache_read_input_tokens??u?.cache_read_input),out:whole(u?.completion_tokens??u?.output_tokens??u?.output)})
-// Add tokens to the turn, today's total and the graphs. `counted` is the part that is already in there.
-export function spend(panel,used,counted=none){
- const more=Object.fromEntries(Object.entries(used).map(([k,n])=>[k,n-counted[k]])), t=usedToday(panel)
- t.tokensIn=Math.max(0,t.tokensIn+more.in);t.tokensOut=Math.max(0,t.tokensOut+more.out)
- panel.spent=Object.fromEntries(Object.entries(panel.spent??none).map(([k,n])=>[k,n+more[k]]))
+// Add tokens to today's total and the graphs.
+export function spend(panel,more){
+ const t=usedToday(panel)
+ t.tokensIn+=more.in;t.tokensOut+=more.out
  count(panel.id,more)
+}
+// A report about a request or turn that is partly counted already only adds what is new. It never lowers
+// anything, because a number that is missing in it is not a zero. Returns the new count.
+function settle(panel,report,was=none){
+ const now=Object.fromEntries(Object.entries(was).map(([k,n])=>[k,Math.max(n,report[k])]))
+ const more=Object.fromEntries(Object.entries(now).map(([k,n])=>[k,n-was[k]])), spent=panel.spent??none
+ panel.spent=Object.fromEntries(Object.entries(spent).map(([k,n])=>[k,n+more[k]]))
+ spend(panel,panel.timed?{...more,timed:more.out}:more)
+ return now
 }
 // One turn is many model requests. Counting each as it ends also covers a turn that is stopped halfway.
 function measure(panel,event){
  const now=Date.now()
- if(event.type==='connection_phase'&&event.phase==='sending request'){panel.call=null;panel.asked=now;panel.writing=null}
+ if(event.type==='connection_phase'&&event.phase==='sending request'){panel.call=null;panel.asked=now;panel.writing=null;panel.timed=false}
  else if(event.phase==='streaming'||['text_delta','tool_start','tool_input'].includes(event.type)){
   if(panel.writing)return
-  panel.writing=now
+  panel.writing=now;panel.timed=true
   if(panel.asked)count(panel.id,{wait:now-panel.asked,waits:1})
   panel.asked=null
  }
  else if(event.type==='message_end'&&panel.writing){count(panel.id,{ms:now-panel.writing});panel.writing=null}
- else if(event.type==='tokens'){
-  // A second report about the same request replaces the first, and an old one cannot lower it.
-  const was=panel.call??none, call=Object.fromEntries(Object.entries(amounts(event)).map(([k,n])=>[k,Math.max(n,was[k])]))
-  spend(panel,call,was);panel.call=call
- }
+ else if(event.type==='tokens')panel.call=settle(panel,amounts(event),panel.call??none)
  // `run_usage` covers the whole turn and `usage` only its last request.
- else if(event.type==='done'&&(event.run_usage||event.usage&&!panel.spent?.in))spend(panel,amounts(event.run_usage??event.usage),panel.spent??none)
+ else if(event.type==='done'){panel.timed=false;settle(panel,amounts(event.run_usage??event.usage),panel.spent??none)}
 }
 export function parseEvent(panel,raw){
  let event
