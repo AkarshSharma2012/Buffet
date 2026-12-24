@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {pausedFor,speed,tooFast} from '../src/pace.js'
-import {count,rows,STEP} from '../src/stats.js'
+import {DAY,count,rows,STEP} from '../src/stats.js'
 import {useSettings} from '../src/settings.js'
 const T=Math.ceil(Date.now()/STEP)*STEP, S=1000, near=(a,b,why)=>assert.ok(Math.abs(a-b)<1e-6,`${why??''} ${a} is not ${b}`)
 const limit=settings=>useSettings({settings})
@@ -33,3 +33,14 @@ limit({speedTeam:1,speedWindow:600});assert.match(pausedFor({id:'B1'},at),/^wait
 // A clock that was set back must not hold agents for hours.
 limit({speedTeam:1});assert.equal(tooFast('B1',T-3600*S),null)
 assert.equal(rows.length,3)
+// A turn far over the limit is paid for in full, so the average stays what the user set, also with a short window.
+for(const speedWindow of [10,60,600]){
+ rows.length=0;limit({speedAgent:1000,speedCounts:'in',speedWindow})
+ let now=T+DAY, used=0;const from=now
+ while(now<from+6*3600*S){const fast=tooFast('C1',now);if(fast){now+=fast.ms;continue}for(let k=0;k<5;k++){count('C1',{in:100000},now);used+=100000;now+=3*S}}
+ const real=used/((now-from)/S);assert.ok(real>850&&real<1100,`${real} a second with a window of ${speedWindow}s`)
+}
+// Raising the limit frees an agent sooner. A new lower one does not count what was used before it.
+rows.length=0;limit({speedAgent:10});count('D1',{out:36000},T+2*DAY);assert.ok(tooFast('D1',T+2*DAY).ms>3500*S)
+limit({speedAgent:1000});assert.equal(tooFast('D1',T+2*DAY+70*S),null)
+limit({});count('D2',{out:900000},T+2*DAY);limit({speedAgent:1});assert.equal(tooFast('D2',T+2*DAY+80*S),null)

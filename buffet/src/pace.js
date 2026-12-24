@@ -1,5 +1,5 @@
 // How fast tokens go by, and how long to hold back when that is over the user's limit.
-import {rows,STEP} from './stats.js'
+import {heard,rows,STEP} from './stats.js'
 import {get} from './settings.js'
 // The newest rows, up to `from`. A clock that was set back leaves rows in the future, which say nothing.
 function*recent(id,from,now){
@@ -14,11 +14,29 @@ export function speed(id,now=Date.now()){
  }
  return {in:sum.in/secs,out:sum.out/secs}
 }
+// The window forgets, so a turn that is far over the limit would be paid for only in part. That is why every
+// token also costs time: `until` is when the limit has caught up with all of them. Time, not tokens, so a new
+// lower limit does not count for what was used before it.
+const owed=new Map()
+function owes(key,limit,now){
+ const o=owed.get(key)??{until:now,at:now,limit}
+ // The clock was set back, so what is left stays the same.
+ if(now<o.at)o.until-=o.at-now
+ if(limit>o.limit)o.until=now+Math.max(0,o.until-now)*o.limit/limit
+ o.at=now;o.limit=limit
+ owed.set(key,o)
+ return o
+}
+heard.push((id,more,now)=>{
+ const n=tokens(more)
+ if(n>0)for(const [key,limit] of [['',get('speedTeam')],[id,get('speedAgent')]])if(limit){const o=owes(key,limit,now);o.until=Math.max(o.until,now)+n/limit*1000}
+})
+const tokens=r=>{const counts=get('speedCounts');return (counts==='out'?0:r.in??0)+(counts==='in'?0:r.out??0)}
 // When enough tokens have left the window. Rows leave it oldest first, each bit by bit over `STEP`.
 function wait(id,limit,now){
- const span=get('speedWindow')*1000, most=limit*span/1000, counts=get('speedCounts'), used=new Map()
+ const span=get('speedWindow')*1000, most=limit*span/1000, used=new Map()
  for(const r of recent(id,now-span,now)){
-  const n=(counts==='out'?0:r.in??0)+(counts==='in'?0:r.out??0)
+  const n=tokens(r)
   if(n>0)used.set(r.t,(used.get(r.t)??0)+n)
  }
  let newer=0
@@ -30,7 +48,7 @@ function wait(id,limit,now){
 }
 export function tooFast(id,now=Date.now()){
  const over=[['team','speedTeam'],...id?[['agent','speedAgent',id]]:[]].flatMap(([who,key,one])=>{
-  const limit=get(key), ms=limit?wait(one,limit,now):0
+  const limit=get(key), ms=limit?Math.max(wait(one,limit,now),owes(one??'',limit,now).until-now-get('speedWindow')*1000):0
   if(ms<=0)return []
   const s=speed(one,now), counts=get('speedCounts')
   return [{who,speed:counts==='both'?s.in+s.out:s[counts],limit,ms:Math.ceil(ms)}]
