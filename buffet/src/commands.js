@@ -3,6 +3,7 @@ import {busy,findPanel,usageName} from './team.js'
 import {EFFORTS,SPEEDS,modelsFor,providers,runsOn} from './models.js'
 import {ownFolder} from './folders.js'
 import {KEY_PROVIDERS} from './keys.js'
+import {settingChoices} from './settings-view.js'
 export const COMMANDS=[
  {name:'/chief',args:'[MESSAGE]',desc:'Talk to the Chief, who runs the whole team'},
  {name:'/task',args:'[p1] [large] [@B1] WORK',desc:'Put work on the board. Buffet picks the agent'},
@@ -29,6 +30,8 @@ export const COMMANDS=[
  {name:'/keys',args:'',desc:'Check which API keys are ready'},
  {name:'/saveteam',args:'NAME',desc:'Save your sub agents as a team'},
  {name:'/loadteam',args:'NAME',desc:'Add a saved team'},
+ {name:'/set',args:'[NAME] [VALUE]',desc:'Change a setting, such as /set speedTeam 500'},
+ {name:'/settings',args:'[reset]',desc:'Show or leave every setting. With reset, all go back to normal'},
  {name:'/notify',args:'on|off',desc:'Beep when the team finishes or needs you'},
  {name:'/switch',args:'ID',desc:'Talk to another agent, such as A1 or B1'},
  {name:'/add',args:'MODEL [ID]',desc:'Add a sub agent, such as /add sonnet or /add sol'},
@@ -97,6 +100,7 @@ function choices(command,typed,panels,focus){
  const board=typed?[]:[{name:command,args:'',run:true,desc:'The whole board'}]
  if(command==='/pause')return board.concat(named(tasks.filter(t=>['running','waiting'].includes(t.status))))
  if(command==='/go')return board.concat(named(tasks.filter(t=>t.status==='paused')))
+ if(command==='/set')return settingChoices(typed)
  if(command==='/pool'||command==='/notify')return starts([pick('on',''),pick('off','')],typed)
  if(command==='/addkey')return Object.entries(KEY_PROVIDERS).map(([id,k])=>pick(id,k.label)).filter(c=>words(c.name+' '+c.desc).includes(words(typed)))
  if(command==='/ask'||command==='/limit')return second!==undefined?[]:ids(agents).map(c=>({...c,run:false,args:'...'}))
@@ -117,7 +121,7 @@ function choices(command,typed,panels,focus){
 }
 export function suggest(line,panels,focus){
  line=line.replace(/^\/\S+/,c=>c.toLowerCase())
- const command=/^(\/(?:move|swap|priority|pause|go|retry|drop|pool|notify|addkey|ask|limit|loadteam|stop|switch|add|remove|close|open|model|effort|speed|folder)) (.*)$/.exec(line)
+ const command=/^(\/(?:move|swap|priority|pause|go|retry|drop|pool|notify|addkey|ask|limit|loadteam|stop|switch|add|remove|close|open|model|effort|speed|folder|set)) (.*)$/.exec(line)
  if(command&&panels)return choices(command[1],command[2],panels,focus)
  if(!line.startsWith('/')||line.includes(' '))return []
  const typed=line.toLowerCase()

@@ -4,6 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {startUI} from './ui.js'
+import {SETTINGS,changed,get,resetSettings,useSettings} from './settings.js'
+import {change} from './settings-view.js'
+import {planWarning} from './usage-view.js'
 
 const home = process.env.BUFFET_HOME || path.join(os.homedir(), '.buffet')
 fs.mkdirSync(home,{recursive:true,mode:0o700})
@@ -14,6 +17,7 @@ if (!fs.existsSync(file)) fs.writeFileSync(file,JSON.stringify({
   budget:20, maxOpen:5, limit:3, reviewers:2, requireCI:true
 },null,2),{mode:0o600,flag:'wx'})
 const config = JSON.parse(fs.readFileSync(file,'utf8'))
+useSettings(config)
 // The Chief comes first, so it is the one you talk to when Buffet opens.
 const panels = new Map([['Chief',{id:'Chief',chief:true,provider:'claude',effort:'medium',lines:[]}],...config.accounts.filter(a=>a.id!=='Chief').map(a=>[a.id,{...a,left:a.total,lines:[]}])])
 const queue = restoreQueue(home,config.repo)
@@ -54,7 +58,7 @@ for(const id of Array.isArray(config.closed)?config.closed:[])if(panels.has(id))
 import {COMMANDS,aim} from './commands.js'
 import {endAll} from './chat.js'
 let active
-process.on('exit',()=>{endAll([...panels.values(),...control.helpers].map(p=>p.proc??p.closing));writeState()})
+process.on('exit',()=>{endAll([...panels.values(),...control.helpers].map(p=>p.proc??p.closing));writeState();if(writing)saveConfig()})
 const say=text=>{queue.lines.push(text);queue.status=text}
 // Builds and reviews write to queue.lines, so everything there also reaches the log.
 queue.lines.push=(...texts)=>{for(const text of texts)record('Buffet','info',text);return Array.prototype.push.apply(queue.lines,texts)}
@@ -82,9 +86,11 @@ function writeState(){
 }
 let writing
 const save=()=>{writing??=setTimeout(()=>{writing=null;saveConfig();writeState()},300)}
-const notify=text=>{say(text);if(config.notify!==false&&process.stdout.isTTY)process.stdout.write('\x07')}
+const notify=text=>{say(text);if(get('notify')&&process.stdout.isTTY)process.stdout.write('\x07')}
 const engine=newEngine({panels,config,board,forecast,save,notify,poll:()=>usagePoll()})
 const app={panels,config,engine,board,forecast,hint,fail,save,notify,
+  // A new limit or number of tasks at once may let waiting work start.
+  changed:()=>{save();warnPlans();engine.pump()},
   // Something the Chief should know the next time the user talks to it.
   news:[],later:text=>{app.news.push(text)},
   loadKeys:async()=>{for(const [name,s] of Object.entries(app.auth??{}))if(s.ready&&Object.hasOwn(KEY_PROVIDERS,name))setKeyModels(name,await keyModels(name).catch(()=>[]))},
@@ -127,7 +133,7 @@ async function drop(p,sure,way){
   return false
 }
 const money=provider=>paid({provider})?'. That key costs money, so it only gets tasks when it is picked by name or no plan has usage left':''
-let closing
+let closing, resetting=0
 function close(panel,sure){
   if(panel.closed)return hint(`${nameOf(panel)} is already closed`)
   const working=[panel,...subsOf(panels,panel.id)].filter(p=>p.provider&&busy(p))
@@ -178,6 +184,19 @@ function submit(line,{focus,by}={}){
     saveConfig()
     watchPRs().catch(()=>{})
     return say(`Repo set to ${config.repo}. Use /build GOAL to start a team run`)
+  }
+  if(line.startsWith('/set ')){
+    const {wrong,text,key}=change(line.slice(5))
+    if(wrong)return fail(wrong)
+    if(key){app.changed();record('You','info',text)}
+    return hint(text)
+  }
+  if(line==='/settings reset'){
+    const count=SETTINGS.filter(s=>changed(s.key)).length
+    if(!count)return hint('Every setting is as it was at the start')
+    if(!(Date.now()-resetting<30000)){resetting=Date.now();hint(`Put ${count} setting${count===1?'':'s'} back to normal? Enter does it, Esc leaves`);return line}
+    resetting=0;resetSettings();app.changed();record('You','info','reset every setting')
+    return hint('Every setting is back to normal')
   }
   if(line.startsWith('/discuss '))return talkToTeam(line.slice(9).trim())
   if(line==='/open all'){
@@ -337,10 +356,15 @@ function submit(line,{focus,by}={}){
 import {refresh} from './usage.js'
 import {color} from './render.js'
 let logs
+const low=new Set()
+function warnPlans(){
+  for(const p of panels.values())if(['claude','openai'].includes(p.provider)&&p.quota!=null){const text=planWarning(low,p.provider,p.quota);if(text)notify(text)}
+}
 async function usagePoll(){
   const usage=await refresh([...panels.values()].filter(p=>p.provider)).catch(()=>null)
   if(usage)for(const [provider,windows] of Object.entries(readWindows(usage)))if(windows.length)sample(forecast,provider,windows)
   for(const p of panels.values())if(['claude','openai'].includes(p.provider)&&p.quota!=null)mark(p.provider,'left',p.quota)
+  warnPlans()
 }
 if(process.stdin.isTTY && process.stdout.isTTY){
  logs=openLog(home)
@@ -351,11 +375,14 @@ if(process.stdin.isTTY && process.stdout.isTTY){
  loadModels().catch(()=>{})
  keyStatus().then(auth=>{app.auth=auth;return app.loadKeys()}).catch(()=>{})
  for(const p of panels.values())if(p.provider&&ownFolder(p))waiting(p.id).then(left=>{p.waiting=left.length}).catch(()=>{})
- usagePoll()
  engine.pump()
- setInterval(()=>{usagePoll();engine.pump()},60000).unref()
- // Wait for each check to end before the next, so a slow connection cannot stack them up.
- const loop=()=>watchPRs().catch(()=>{}).finally(()=>setTimeout(loop,20000).unref())
- loop()
+ setInterval(engine.pump,60000).unref()
+ // Wait for each check to end before the next, so a slow connection cannot stack them up. A new setting counts within a second.
+ const every=(key,run)=>{
+  let at=-Infinity, on=false
+  const go=()=>{if(on||performance.now()-at<get(key)*1000)return;on=true;run().catch(()=>{}).finally(()=>{on=false;at=performance.now()})}
+  go();setInterval(go,1000).unref()
+ }
+ every('usageEvery',usagePoll);every('prEvery',watchPRs)
 }
 else console.log('BUFFET |',...panels.keys())

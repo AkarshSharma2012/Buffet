@@ -1,10 +1,28 @@
 // Turns panel text into styled rows. Rows are lists of [text, sgr] parts that fit a cell width.
+import {COLORS,get} from './settings.js'
 export const color={
  base:'38;5;252;48;5;233', strip:'48;5;236', dim:'38;5;245', edge:'38;5;240', bright:'1;38;5;255',
- brand:'38;5;215', good:'38;5;114', warn:'38;5;221', bad:'38;5;210', code:'38;5;180', pick:'48;5;238', button:'1;38;5;233;48;5;215'}
-const tints={claude:'38;5;209',openai:'38;5;79'}
+ brand:'38;5;215', good:'38;5;114', warn:'38;5;221', bad:'38;5;210', code:'38;5;180', pick:'48;5;238', button:'1;38;5;233;48;5;215',
+ // The graphs: tokens in, tokens out, and the rest. Checked for colour blindness on the dark background.
+ into:'38;5;68', out:'38;5;172', other:'38;5;132'}
+// Each theme says only what differs from the first one. Green, yellow and red mean good, careful and bad in all of them.
+const first={...color}
+export const THEMES={buffet:{},
+ ocean:{base:'38;5;254;48;5;17',strip:'48;5;18',dim:'38;5;152',edge:'38;5;67',bright:'1;38;5;231',brand:'38;5;117',code:'38;5;159',pick:'48;5;24',button:'1;38;5;17;48;5;117',into:'38;5;75',out:'38;5;215',other:'38;5;177'},
+ forest:{base:'38;5;194;48;5;233',strip:'48;5;236',dim:'38;5;108',edge:'38;5;65',bright:'1;38;5;230',brand:'38;5;149',code:'38;5;186',pick:'48;5;22',button:'1;38;5;233;48;5;149',into:'38;5;72',out:'38;5;179',other:'38;5;139'},
+ mono:{dim:'38;5;248',edge:'38;5;242',brand:'38;5;255',code:'38;5;250',button:'1;38;5;233;48;5;252',into:'38;5;252',out:'38;5;246',other:'38;5;249'},
+ contrast:{base:'38;5;231;48;5;16',strip:'48;5;235',dim:'38;5;254',edge:'38;5;250',bright:'1;38;5;231',brand:'38;5;226',warn:'38;5;226',code:'38;5;229',pick:'48;5;19',button:'1;38;5;16;48;5;226',into:'38;5;117',out:'38;5;215',other:'38;5;219'}}
+const tints={}
+// Changes the shared colours in place, so every screen follows on its next drawing.
+export function paint(){
+ Object.assign(color,first,THEMES[get('theme')])
+ const mono=get('theme')==='mono'
+ for(const [provider,key] of [['claude','claudeColor'],['openai','openaiColor']])tints[provider]=mono?color.bright.slice(2):`38;5;${COLORS[get(key)]}`
+ tints.rest=mono?color.dim:'38;5;111'
+}
+paint()
 const names={claude:'Claude',openai:'OpenAI'}
-export const tint=panel=>tints[panel?.provider]??'38;5;111'
+export const tint=panel=>tints[panel?.provider]??tints.rest
 export const label=panel=>names[panel?.provider]??panel?.provider??''
 export const clean=s=>String(s).replace(/[\x00-\x1f\x7f-\x9f]/g,' ')
 const wide=/\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u
@@ -91,4 +109,32 @@ export function chatRows(lines,width,accent){
  }
  flush()
  return rows
+}
+const at=(x,y)=>`\x1b[${y+1};${x+1}H`
+// Cell buffer: each cell is [char, sgr]. Whole frame is diffed so nothing flickers.
+export function frame(w,h){
+ const grid=Array.from({length:h},()=>Array.from({length:w},()=>[' ','']))
+ const put=(x,y,text,sgr='')=>{
+  if(y<0||y>=h)return
+  for(const ch of clean(text)){
+   const n=cell(ch)
+   if(!n){if(grid[y][x-1]?.[0])grid[y][x-1][0]+=ch;continue}
+   if(x>=0&&x+n<=w){grid[y][x]=[ch,sgr];if(n===2)grid[y][x+1]=['',sgr]}
+   x+=n
+  }
+ }
+ const parts=(x,y,row,most=Infinity)=>{for(const [text,sgr] of row){const t=size(text)>most?fit(text,most):text;put(x,y,t,sgr);x+=size(t);most-=size(t)}}
+ const fill=(x,y,len,sgr)=>put(x,y,' '.repeat(Math.max(0,len)),sgr)
+ const box=(x,y,W,H,edge)=>{
+  for(let r=0;r<H;r++)fill(x,y+r,W,'')
+  put(x,y,'╭'+'─'.repeat(W-2)+'╮',edge)
+  for(let r=1;r<H-1;r++){put(x,y+r,'│',edge);put(x+W-1,y+r,'│',edge)}
+  put(x,y+H-1,'╰'+'─'.repeat(W-2)+'╯',edge)
+ }
+ const render=()=>grid.map((row,y)=>{
+  let out=at(0,y),cur=null
+  for(const [ch,sgr] of row){if(sgr!==cur){out+=`\x1b[0;${color.base}${sgr?';'+sgr:''}m`;cur=sgr}out+=ch}
+  return out+'\x1b[0m'
+ }).join('')
+ return {put,parts,fill,box,render}
 }
