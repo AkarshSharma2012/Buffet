@@ -3,7 +3,8 @@ import {color,fit,wrap} from './render.js'
 import {trim} from './usage-view.js'
 import {COLORS,SETTINGS,changed,findSetting,get,set,show,step} from './settings.js'
 const allowed=s=>s.type==='switch'?'on or off':s.type==='choice'?s.options.join(', '):`${s.min.toLocaleString('en-US')} to ${s.max.toLocaleString('en-US')}${s.unit}${s.off?', or off':''}`
-const about=s=>s.desc||(s.type==='switch'?'Show this in the Graphs tab':'For names, borders and buttons')
+const about=s=>idle(s)||s.desc||(s.type==='switch'?'Show this in the Graphs tab':'For names, borders and buttons')
+const idle=s=>get('theme')==='mono'&&['claudeColor','openaiColor'].includes(s.key)?'The mono theme does not use this colour':''
 // Split "team speed limit 50" into the setting and the value. The longest name that fits wins.
 function parse(text){
  const words=text.trim().split(/\s+/)
@@ -16,7 +17,7 @@ export function change(text){
  if(!s)return {wrong:`No single setting is called "${text.trim()}". /settings shows them all`}
  if(!rest)return {text:`${s.name} is ${show(s.key)}. It can be ${allowed(s)}`}
  const wrong=set(s.key,rest)
- return wrong?{wrong}:{key:s.key,text:`${s.name} is now ${show(s.key)}`}
+ return wrong?{wrong}:{key:s.key,text:`${s.name} is now ${show(s.key)}${idle(s)?`. ${idle(s)}`:''}`}
 }
 // Suggestions after "/set ". First the settings, and after a name its values.
 export function settingChoices(typed){
@@ -42,7 +43,7 @@ export function settingsView(view,width,height,from=0,focus=true){
  from=Math.max(0,Math.min(from,LIST.length-space))
  const hits=[], rows=LIST.slice(from,from+space).map((x,r)=>{
   if(x.title)return [[x.title,color.brand]]
-  const bg=x===s?`;${focus?color.pick:color.strip}`:'', on=sgr=>sgr+bg, tone=COLORS[value(x)]&&x.type==='choice'?`38;5;${COLORS[value(x)]}`:changed(x.key)?color.bright:color.dim
+  const bg=x===s?`;${focus?color.pick:color.strip}`:'', on=sgr=>sgr+bg, tone=x===s?color.bright:COLORS[value(x)]&&x.type==='choice'?`38;5;${COLORS[value(x)]}`:changed(x.key)?color.bright:color.dim
   hits.push({x:0,r,w:W,key:x.key},{x:W-room-4,r,w:2,key:x.key,by:-1},{x:W-2,r,w:2,key:x.key,by:1})
   return [[changed(x.key)?'● ':'  ',on(color.warn)],[fit(x.name,W-room-7).padEnd(W-room-6),on(x===s?color.bright:color.base.split(';48')[0])],['< ',on(color.brand)],[fit(value(x),room).padStart(room),on(tone)],[' >',on(color.brand)],
    ...wide?[['   '+about(x),color.dim]]:[]]

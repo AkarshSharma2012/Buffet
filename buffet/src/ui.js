@@ -44,7 +44,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  // Show one tab of the Live panel on the whole screen, or go back.
  function full(tab){
  const q=panels.get('Queue'), same=layout.zoom&&layout.focus==='Queue'&&q.tab===tab
- if(same){q.tab='All';layout.zoom=false;layout.focus=layout.back??layout.focus}
+ if(same){q.tab='All';layout.zoom=false;layout.focus=layout.back??layout.focus;if(tab==='Help')q.status=''}
  else{if(layout.focus!=='Queue')layout.back=layout.focus;delete q.closed;q.tab=tab;layout.focus='Queue';layout.zoom=true}
  scroll.delete('Queue')
  if(tab==='Settings')q.pick={...q.pick,see:true}
@@ -233,7 +233,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(sel)s.fill(x+1,y,W-2,color.pick)
  s.put(x+2,y,m.on?'●':' ',on(color.good))
  s.put(x+4,y,fit(m.name,W-6),on(color.bright))
- if(m.desc)s.put(x+4+col,y,fit(m.desc,W-col-6),on(color.dim))
+ if(m.desc)s.put(x+4+col,y,fit(m.desc,W-col-6),on(sel?color.bright:color.dim))
  hit(x,y,W,()=>choose(m),'menu')
  })
  const help=' ↑↓ choose   Enter apply   Esc close '
@@ -261,7 +261,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  const row=y+1+k, sel=top+k===pick, on=sgr=>sel?`${sgr};${color.pick}`:sgr
  if(sel){s.fill(1,row,W-2,color.pick);s.put(1,row,'▌',on(color.brand))}
  s.put(3,row,c.name,on(`1;${color.brand}`))
- s.put(4+c.name.length,row,fit(c.args,col-5-c.name.length),on(color.dim))
+ s.put(4+c.name.length,row,fit(c.args,col-5-c.name.length),on(sel?color.bright:color.dim))
  s.put(col,row,fit(c.desc,W-col-2),on(sel?color.bright:''))
  })
  }
@@ -350,7 +350,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  pending='';break
  }
  // A lone Esc clears the line. Wait a moment, because longer keys start with the same byte.
- if(pending==='\x1b'){clearTimeout(escape);escape=setTimeout(()=>{if(pending!=='\x1b')return;pending='';if(drop)drop=null;else{line='';note='';const q=panels.get('Queue');if(q)q.status=''}draw()},200);break}
+ if(pending==='\x1b'){clearTimeout(escape);escape=setTimeout(()=>{if(pending!=='\x1b')return;pending='';if(drop)drop=null;else{line='';note='';const q=panels.get('Queue');if(q){q.status='';q.resetting=0}}draw()},200);break}
  const s=/^\x1b(?:\[[0-?]*[ -/]*[@-~]|O[A-Z])/.exec(pending)?.[0]??pending[0]
  pending=pending.slice(s.length)
  if(s==='\x1b[200~')paste=true
