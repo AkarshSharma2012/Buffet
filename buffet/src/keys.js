@@ -3,6 +3,8 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {validModel} from './models.js'
 import {color,fit,size} from './render.js'
+import {get} from './settings.js'
+import {total} from './stats.js'
 // `jcode` is what jcode takes after --provider. `status` is its name in `jcode auth status`, where that differs.
 export const KEY_PROVIDERS={
  'anthropic-api':{jcode:'anthropic-api',label:'Claude API',aliases:['claude-api','anthropic-key','claude-key']},
@@ -58,7 +60,6 @@ export async function keyModels(name,run=promisify(execFile)){
   return [...new Set(String(stdout??'').split(/\r?\n/).map(l=>l.trim()).filter(validModel))]
  }catch{return []}
 }
-const DAILY=300000
 // Tokens as people write them: 200k, 1.5m, 50,000. `off` gives null, and anything else that is not an amount gives undefined.
 export function parseTokens(text){
  const word=String(text??'').trim().toLowerCase()
@@ -74,16 +75,25 @@ export function limitOf(panel,config){
  if(set===null||set===Infinity)return null
  if(Number.isFinite(set)&&set>0)return set
  // A key costs real money. A plan or a model on this computer does not.
- const free=['claude','openai'].includes(panel.provider)||Object.hasOwn(KEY_PROVIDERS,panel.provider)&&KEY_PROVIDERS[panel.provider].local
- return free?null:DAILY
+ const plan=['claude','openai'].includes(panel.provider), free=plan||Object.hasOwn(KEY_PROVIDERS,panel.provider)&&KEY_PROVIDERS[panel.provider].local
+ return (free?plan&&get('agentDaily'):get('keyDaily'))||null
 }
 const dayOf=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-export function overLimit(panel,config,now=Date.now()){
- const limit=limitOf(panel,config), today=panel?.today
- if(limit===null||today?.day!==dayOf(now))return false
- const count=n=>Number.isFinite(n)&&n>0?n:0
- return count(today.tokensIn)+count(today.tokensOut)>=limit
+// All agents together, also ones that are gone by now.
+export function teamFull(now=Date.now()){
+ const most=get('teamDaily'), used=most?total(new Date(now).setHours(0,0,0,0),now):0
+ return !!most&&used>=most
 }
+// Says which limit for the day is reached, or null.
+export function limitHit(panel,config,now=Date.now()){
+ const says=(who,n,how)=>`${who} reached its limit of ${n.toLocaleString('en-US')} tokens for today. ${how} changes it`
+ if(panel?.provider&&teamFull(now))return says('The team',get('teamDaily'),'/set teamDaily')
+ const limit=limitOf(panel,config), today=panel?.today
+ if(limit===null||today?.day!==dayOf(now))return null
+ const count=n=>Number.isFinite(n)&&n>0?n:0
+ return count(today.tokensIn)+count(today.tokensOut)>=limit?says(panel.id,limit,`/limit ${panel.id}`):null
+}
+export const overLimit=(panel,config,now)=>!!limitHit(panel,config,now)
 function row(parts,width){
  let room=Math.max(0,width)
  return parts.map(([text,sgr])=>{const cut=fit(text,room);room-=size(cut);return [cut,sgr]}).filter(([text])=>text)

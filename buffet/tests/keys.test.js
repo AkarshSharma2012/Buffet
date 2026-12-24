@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
-import {KEY_PROVIDERS,findKeyProvider,keyModels,keyRows,keyStatus,limitOf,loginCommand,overLimit,parseTokens,readAuth} from '../src/keys.js'
+import {KEY_PROVIDERS,findKeyProvider,keyModels,keyRows,keyStatus,limitHit,limitOf,loginCommand,overLimit,parseTokens,readAuth} from '../src/keys.js'
 import {size} from '../src/render.js'
+import {count} from '../src/stats.js'
+import {set,useSettings} from '../src/settings.js'
 assert.deepEqual(Object.keys(KEY_PROVIDERS),['anthropic-api','openai-api','openrouter','gemini-api','groq','mistral','deepseek','xai','togetherai','fireworks','cerebras','perplexity','kimi','zai','nvidia-nim','huggingface','ollama','lmstudio'])
 assert.deepEqual(['Claude API','OPENAI_API','grok','Together AI','together-ai','hf','LM Studio',' groq ','gemini'].map(findKeyProvider),['anthropic-api','openai-api','xai','togetherai','togetherai','huggingface','lmstudio','groq','gemini-api'])
 // The plan logins are not key providers.
@@ -71,3 +73,13 @@ assert.match(rows[3],/^○ Claude API +anthropic-api +not set up$/)
 assert.match(rows.at(-1),/needs no key/)
 for(const width of [0,1,5,20,33,80])assert.ok(text(keyRows(auth,width)).every(l=>size(l)<=width),`fits ${width}`)
 for(const nothing of [{},null,undefined,'x'])assert.match(text(keyRows(nothing,60)).join(),/has not said/)
+
+// The settings give everyone a limit for the day, and /limit for one agent wins.
+useSettings({});set('agentDaily','1000');set('keyDaily','off')
+assert.deepEqual([limitOf(plan,{}),limitOf(key,{}),limitOf({id:'x',provider:'ollama'},{}),limitOf(plan,limits(5000)),limitOf(plan,limits(null))],[1000,null,null,5000,null])
+assert.match(limitHit({...plan,today:{day:'2026-12-23',tokensIn:1000}},{},now),/^B1 reached its limit of 1,000 tokens for today\. \/limit B1/)
+// The team's limit counts every agent since midnight, also ones that are gone.
+set('teamDaily','2000');const day=new Date(2026,11,23).getTime()
+count('B1',{in:5000},day-1);count('gone',{in:900,out:100},day);count('B1',{in:999},now)
+assert.equal(limitHit({...plan},{},now),null);count('B1',{out:1},now)
+assert.match(limitHit({...key},limits(null),now),/^The team reached its limit of 2,000 tokens/);assert.equal(limitHit({...plan},{},now+120000),null)
