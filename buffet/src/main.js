@@ -6,21 +6,20 @@ import {createHash} from 'node:crypto'
 import {startUI} from './ui.js'
 import {SETTINGS,changed,get,resetSettings,useSettings} from './settings.js'
 import {change} from './settings-view.js'
+import {loadConfig,saveMerged} from './config.js'
 import {planWarning} from './usage-view.js'
 
 const home = process.env.BUFFET_HOME || path.join(os.homedir(), '.buffet')
 fs.mkdirSync(home,{recursive:true,mode:0o700})
 const file = path.join(home,'config.json')
-if (!fs.existsSync(file)) fs.writeFileSync(file,JSON.stringify({
-  repo:'', accounts:[{id:'A1',provider:'openai',account:'default',total:30},
-    {id:'B1',provider:'claude',account:'default',total:30}],
-  budget:20, maxOpen:5, limit:3, reviewers:2, requireCI:true
-},null,2),{mode:0o600,flag:'wx'})
-const config = JSON.parse(fs.readFileSync(file,'utf8'))
+let config, trouble
+try{({config,trouble}=loadConfig(file))}
+catch(error){console.error(`Buffet cannot open ${file} (${error.code??error.message}). Close the program that uses it and try again.`);process.exit(1)}
 useSettings(config)
 // The Chief comes first, so it is the one you talk to when Buffet opens.
 const panels = new Map([['Chief',{id:'Chief',chief:true,provider:'claude',effort:'medium',lines:[]}],...config.accounts.filter(a=>a.id!=='Chief').map(a=>[a.id,{...a,left:a.total,lines:[]}])])
-const queue = restoreQueue(home,config.repo)
+let queue
+try{queue=restoreQueue(home,config.repo)}catch(e){queue={waiting:new Map(),save(){throw e},lines:[],blocked:true};trouble??='The list of waiting pull requests could not be read, so builds are off'}
 queue.id='Queue'
 panels.set('Queue',queue)
 import {dispatch,resumeReviews,postGoal,claimRemote} from './dispatch.js'
@@ -58,24 +57,31 @@ for(const id of Array.isArray(config.closed)?config.closed:[])if(panels.has(id))
 import {COMMANDS,aim} from './commands.js'
 import {endAll} from './chat.js'
 let active
-process.on('exit',()=>{endAll([...panels.values(),...control.helpers].map(p=>p.proc??p.closing));writeState();if(writing)saveConfig()})
+process.on('exit',()=>{endAll([...panels.values(),...control.helpers].map(p=>p.proc??p.closing));writeState();if(writing||unsaved)saveConfig()})
 const say=text=>{queue.lines.push(text);queue.status=text}
 // Builds and reviews write to queue.lines, so everything there also reaches the log.
 queue.lines.push=(...texts)=>{for(const text of texts)record('Buffet','info',text);return Array.prototype.push.apply(queue.lines,texts)}
 const hint=text=>{queue.status=text}
 // A hint about something that did not happen. The Chief gets to see these.
 const fail=text=>{queue.failed=true;hint(text)}
-function saveConfig(){
+function snapshot(){
   const saved={...config};delete saved.share
   saved.subs=[...panels.values()].filter(p=>p.parent).map(({id,parent,provider,model,effort,speed,job,folder,temp,tucked})=>({id,parent,provider,model,effort,speed,job,folder,temp,tucked}))
   saved.today=Object.fromEntries([...panels.values()].filter(p=>p.today).map(p=>[p.id,p.today]))
-  const {provider,model,effort,speed}=panels.get('Chief');saved.chief={provider,model,effort,speed}
+  const {provider,model,effort,speed,job}=panels.get('Chief');saved.chief={provider,model,effort,speed,job}
   saved.accounts=config.accounts.map(a=>{const {provider,model,effort,speed,job,folder}=panels.get(a.id);return {...a,provider,model,effort,speed,job,folder}})
   saved.closed=[...panels.values()].filter(p=>p.closed===p.id).map(p=>p.id)
-  fs.writeFileSync(file,JSON.stringify(saved,null,2),{mode:0o600})
+  return JSON.parse(JSON.stringify(saved))
 }
+function saveConfig(){
+  const mine=snapshot()
+  try{saveMerged(file,known,mine);known=mine;unsaved=false}
+  catch{if(!unsaved)hint('Could not save your settings. Trying again');unsaved=true;again??=setTimeout(()=>{again=null;saveConfig()},5000).unref()}
+}
+let unsaved, again
 // Token limits count the whole day, also across restarts.
 for(const [id,t] of Object.entries(config.today??{}))if(panels.has(id)&&typeof t?.day==='string')panels.get(id).today=t
+let known=snapshot()
 useFolders(home,process.cwd())
 // Tasks belong to the folder Buffet runs in. What it learned about time and usage is shared by all of them.
 const read=name=>{try{return JSON.parse(fs.readFileSync(name,'utf8'))}catch{return undefined}}
@@ -110,6 +116,7 @@ if(leftover||untold)board.paused=true
 const here=folderRepo(process.cwd())
 const watchPRs=async()=>pollPRs(queue.live??={},[await here,config.repo])
 hint(leftover?`${leftover} task${leftover===1?' is':'s are'} waiting from last time. /go starts ${leftover===1?'it':'them'}`:untold?'The results from last time are ready. /go lets the Chief report on them':'Tell the Chief what you want. Press + to add a sub agent, / for commands')
+if(trouble)hint(trouble)
 const open=()=>[...panels.values()].filter(p=>p.provider&&!p.closed)
 const nameOf=p=>p.room?'Team chat':p.provider?p.id:'Live'
 function talkToTeam(text){
@@ -339,6 +346,8 @@ function submit(line,{focus,by}={}){
   if(resume&&!queue.reviews?.size)return say('No reviews to resume in this session')
   // Builds need every account, so bring closed ones back.
   for(const a of config.accounts)if(panels.get(a.id).closed)openPanel(panels,panels.get(a.id))
+  // The list says how many builds may still start, so without it none can.
+  if(queue.blocked&&!revert)return fail('Builds are off, because the list of waiting pull requests could not be read')
   active=new AbortController()
   say(post?'Planning and posting tasks...':remote?`Claiming #${remote[1]}...`:resume?'Resuming reviews...':revert?`Reverting #${revert[1]}...`:`Planning: ${build[1]}`)
   queue.building=post?`Posting: ${post[1]}`:remote?`Task #${remote[1]}`:resume?'Reviews':revert?`Undo #${revert[1]}`:`Build: ${build[1]}`
