@@ -11,6 +11,7 @@ import {formatItems,panelItems} from './format.js'
 import {suggest} from './commands.js'
 import {findPanel,usageName} from './team.js'
 import {leftText,liveRows,TABS,taskNow,totals} from './live.js'
+import {RANGES} from './graphs.js'
 import {roomRows} from './room.js'
 import {runsOn} from './models.js'
 import {ownFolder} from './folders.js'
@@ -100,7 +101,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  [busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',on(busy?color.good:waiting?color.warn:color.dim)],['  ',color.strip]]
  const all=totals(q.app)
  if(all&&all.done<all.total&&w>=110)left.splice(3,0,[` · ${Math.round(all.pct)}% done ${leftText(all,q.app.board.paused)} `,on(color.brand)])
- const buttons=[[' + Agent ',fill('/add ')],[' Chief ',()=>goTo('Chief')],...['Tasks','Map','Usage','Log'].map(name=>[` ${name} `,()=>full(name==='Map'?'Team':name),name==='Map'?'Team':name]),[' Format ▾ ',()=>toggle({}),'menu']]
+ const buttons=[[' + Agent ',fill('/add ')],[' Chief ',()=>goTo('Chief')],...['Tasks','Map','Usage','Graphs','Log'].map(name=>[` ${name} `,()=>full(name==='Map'?'Team':name),name==='Map'?'Team':name]),[' Format ▾ ',()=>toggle({}),'menu']]
  // Narrow windows keep the menu and the main views, and drop the repo name first.
  const need=buttons.reduce((n,[t])=>n+t.length+1,0)
  if(length(left)+need>w)left.splice(1,1)
@@ -163,16 +164,28 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  if(live){
  let tx=x+2
- const tab=p.tab??'All'
+ const tab=p.tab??'All', roomy=TABS.join('').length+3*TABS.length-1<=inner
  for(const name of TABS){
- if(tx+name.length+2>x+W-2)break
- const click=name
- hit(tx,y+1,name.length+2,()=>{p.tab=click;scroll.delete('Queue')})
- s.put(tx,y+1,` ${name} `,tab===name?`1;${accent};7`:color.dim);tx+=name.length+3
+ const text=roomy?` ${name} `:name
+ if(tx+text.length>x+W-2)break
+ hit(tx,y+1,text.length,()=>{p.tab=name;scroll.delete('Queue')})
+ s.put(tx,y+1,text,tab===name?`1;${accent};7`:color.dim);tx+=text.length+1
  }
  rows.push(null,[])
+ // The row under the tabs picks how far back the graphs go, and leaves a single agent's view.
+ if(tab==='Graphs'){
+ const g=p.graph??={}
+ tx=x+2
+ for(const name of [...Object.keys(RANGES),...g.agent?[`Only ${g.agent}, show all`]:[]]){
+ if(tx+size(name)+2>x+W-2)break
+ const on=(g.range??'1 hour')===name
+ hit(tx,y+2,size(name)+2,()=>{if(RANGES[name])g.range=name;else delete g.agent})
+ s.put(tx,y+2,` ${name} `,on?`1;${accent};7`:color.dim);tx+=size(name)+3
+ }
+ rows.pop();rows.push(null,[])
+ }
  const waiting=p.waiting?.size?queueRows(p).map((r,k)=>[[(k?'  ':'● Buffet queue: ')+r,color.warn]]):[]
- const view=liveRows(panels,p,inner,H-4-waiting.length)
+ const view=liveRows(panels,p,inner,H-2-rows.length-waiting.length)
  place([...waiting,...view.rows],view.tail)
  }
  const space=Math.max(0,H-2-rows.length)
@@ -422,12 +435,24 @@ export function startUI({config,home,panels,submit},terminal=process){
  else if(op==='/prs')full('PRs')
  else if(op==='/tasks')full('Tasks')
  else if(op==='/usage')full('Usage')
+ else if(op==='/graphs'){
+ const q=panels.get('Queue'), rest=cmd.slice(8).trim(), g={...q.graph}, was=q.tab==='Graphs'&&layout.zoom
+ for(const word of rest.replace(/(^| )(\d+) +(?=[mhd])/gi,'$1$2').split(/ +/).filter(Boolean)){
+ const range=Object.keys(RANGES).find(r=>r.replace(' ','').startsWith(word.toLowerCase().replace(/^10m.*/,'10min'))), id=findPanel(panels,word)
+ if(range)g.range=range
+ else if(word.toLowerCase()==='all')delete g.agent
+ else if(id&&panels.get(id).provider)g.agent=id
+ else throw note=`Use it like this: /graphs [10min|1hour|1day] [AGENT|all]`
+ }
+ q.graph=g
+ if(!rest||!was)full('Graphs')
+ }
  else if(op==='/pop'&&panels.has(name||layout.focus))pop(layout,name||layout.focus)
  else if(op==='/split'||op==='/stack'){
  if(!name)action(op.slice(1))
  else if(panels.has(name)){layout.custom=true;move(layout,name,layout.focus,op==='/split'?'x':'y')}
  }else if(cmd){scroll.delete(chatTarget());send(cmd)}
- }catch{note='That command failed. Try /help'}
+ }catch{note||='That command failed. Try /help'}
  }else if(['\x7f','\b'].includes(s))line=line.slice(0,-1)
  else if(!s.includes('\x1b'))line+=s.replace(/[\x00-\x1f]/g,'')
  }
