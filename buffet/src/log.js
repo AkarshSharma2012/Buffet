@@ -20,7 +20,8 @@ const day=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth
 export function record(id,kind,text,t=Date.now()){
  const event={t,id:id??'Buffet',kind,text:String(text).replace(/[\x00-\x1f\x7f-\x9f\s]+/g,' ').trim().slice(0,400)}
  events.push(event)
- if(counts[kind])count(event.id,{[counts[kind]]:1},t)
+ // Your message belongs to the agent it went to, so the graphs of one agent add up to the whole.
+ if(counts[kind])count(kind==='user'&&/^to (\S+):/.exec(event.text)?.[1]||event.id,{[counts[kind]]:1},t)
  if(events.length>KEEP)events.shift()
  if(!folder)return
  // A full disk or locked file must not stop the agents.
