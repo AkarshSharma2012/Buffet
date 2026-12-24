@@ -4,6 +4,7 @@ import {Script} from 'node:vm'
 import os from 'node:os'
 import {modelArgs,effortArgs,speedEnv} from './models.js'
 import {note} from './log.js'
+import {amounts,spend} from './chat.js'
 
 export function clean(text){
  if(typeof text!=='string'||!text.trim()||text.length>10000)throw Error('unsafe content')
@@ -24,7 +25,7 @@ function finalText(stdout,expected){
  // jcode reports display names such as "Claude", so compare in lower case.
  const name=String(last.provider).toLowerCase(), actual=name==='anthropic'?'claude':name
  if(actual!==expected)throw Error('provider mismatch')
- return last.text
+ return last
 }
 export function meter(config,agents,signal,run=promisify(execFile),budget={left:config.budget}){
  return async (agent,task)=>{
@@ -36,7 +37,8 @@ export function meter(config,agents,signal,run=promisify(execFile),budget={left:
    '--provider',agent.provider,...modelArgs(agent),'--tool-profile','none','--quiet','run','--ndjson',...effortArgs(agent),'--',prompt
  ],{...speedEnv(agent),signal,timeout:180000,cwd:os.tmpdir()})
  signal.throwIfAborted()
- const text=agent.shared?stdout:finalText(stdout,agent.provider)
+ const last=agent.shared?{text:stdout}:finalText(stdout,agent.provider), {text}=last
+ if(!agent.shared)spend(agent,amounts(last.run_usage??last.usage))
  return JSON.parse(clean(text.trim().replace(/^```(?:json)?\s*|\s*```$/g,'')))
  }
 }

@@ -30,6 +30,7 @@ import {addSub,busy,closePanel,findPanel,message,openPanel,providerOf,restoreSub
 import {discuss,newRoom,stopRoom} from './room.js'
 import {EFFORTS,SPEEDS,findModel,loadModels,runsOn,setKeyModels} from './models.js'
 import {openLog,record} from './log.js'
+import {mark,openStats,saveStats} from './stats.js'
 import {deliver,names,ownFolder,removeFolder,useFolders,waiting} from './folders.js'
 import {folderRepo,pollPRs} from './live.js'
 import {newBoard} from './board.js'
@@ -339,9 +340,13 @@ let logs
 async function usagePoll(){
   const usage=await refresh([...panels.values()].filter(p=>p.provider)).catch(()=>null)
   if(usage)for(const [provider,windows] of Object.entries(readWindows(usage)))if(windows.length)sample(forecast,provider,windows)
+  for(const p of panels.values())if(['claude','openai'].includes(p.provider)&&p.quota!=null)mark(p.provider,'left',p.quota)
 }
 if(process.stdin.isTTY && process.stdout.isTTY){
  logs=openLog(home)
+ openStats(home)
+ process.once('exit',()=>saveStats(true))
+ setInterval(()=>{for(const p of panels.values())if(p.proc)mark(p.id,'busy',1);saveStats()},5000).unref()
  startUI({config,home,panels,submit})
  loadModels().catch(()=>{})
  keyStatus().then(auth=>{app.auth=auth;return app.loadKeys()}).catch(()=>{})

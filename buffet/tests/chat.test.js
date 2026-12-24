@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
 import {chat,stopChat} from '../src/chat.js'
 import {suggest} from '../src/commands.js'
+import {bars} from '../src/stats.js'
 // Fake jcode process that streams NDJSON in awkward chunk boundaries.
 function fake(events,code=0){
  const calls=[]
@@ -39,3 +40,17 @@ assert.deepEqual(suggest('/st').map(c=>c.name),['/stop','/stack'])
 assert.equal(suggest('/').length>10,true)
 assert.deepEqual(suggest('/build x'),[])
 assert.deepEqual(suggest('hello'),[])
+// Every model request counts. jcode's final `usage` covers only the last one, and `run_usage` all of them.
+const ask=(input,output,cached)=>[{type:'connection_phase',phase:'sending request'},{type:'text_delta',text:'x'},{type:'message_end'},
+ {type:'tokens',prompt_tokens:input>>1,output:1,cache_read_input:cached},{type:'tokens',prompt_tokens:input,output,cache_read_input:cached}]
+const usage={prompt_tokens:300,output_tokens:30}, whole={prompt_tokens:600,output_tokens:63,cache_read_input_tokens:500}
+const busy={id:'T1',provider:'claude',lines:[]}
+await chat(busy,'x',{spawnFn:fake([...ask(300,30,250),...ask(300,30,250),{type:'done',usage,run_usage:whole}]).spawnFn,cwd:'.'})
+assert.deepEqual([busy.today.tasks,busy.today.tokensIn,busy.today.tokensOut],[1,600,63])
+await chat(busy,'x',{spawnFn:fake([{type:'done',usage}]).spawnFn,cwd:'.'})
+assert.deepEqual([busy.today.tasks,busy.today.tokensIn,busy.today.tokensOut],[2,900,93])
+// A turn that is stopped halfway keeps what it has used.
+await chat(busy,'x',{spawnFn:fake(ask(100,10,0),1).spawnFn,cwd:'.'})
+assert.deepEqual([busy.today.tokensIn,busy.today.tokensOut],[1000,103])
+const {agents}=bars(600000,60,{id:'T1'})
+assert.deepEqual([agents[0].in,agents[0].cached,agents[0].out,agents[0].waits,agents[0].fails],[1000,500,103,3,1])
