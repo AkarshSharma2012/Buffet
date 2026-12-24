@@ -20,6 +20,12 @@ export function count(id,more,now=Date.now()){
 }
 // For a level, such as whether an agent is working, where the newest reading replaces the one before.
 export function mark(id,key,value,now=Date.now()){row(id,now)[key]=value}
+// Tokens in and out of all agents since `from`.
+export function total(from,now=Date.now()){
+ let sum=0
+ for(let k=rows.length-1;k>=0&&rows[k].t>=from;k--)if(rows[k].t<=now)sum+=(rows[k].in??0)+(rows[k].out??0)
+ return sum
+}
 const line=r=>JSON.stringify(r)+'\n'
 export function openStats(home,now=Date.now()){
  file=path.join(home,'graphs.jsonl')
