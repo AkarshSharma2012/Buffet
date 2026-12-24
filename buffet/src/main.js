@@ -27,8 +27,9 @@ import {addSub,busy,closePanel,findPanel,message,openPanel,providerOf,restoreSub
 import {discuss,newRoom,stopRoom} from './room.js'
 import {EFFORTS,SPEEDS,findModel,loadModels,runsOn} from './models.js'
 import {openLog,record} from './log.js'
+import {deliver,names,ownFolder,removeFolder,useFolders,waiting} from './folders.js'
 import {folderRepo,pollPRs} from './live.js'
-for(const a of config.accounts){const p=panels.get(a.id);for(const k of ['model','effort','speed','job'])delete p[k];Object.assign(p,settings(a))}
+for(const a of config.accounts){const p=panels.get(a.id);for(const k of ['model','effort','speed','job','folder'])delete p[k];Object.assign(p,settings(a))}
 restoreSubs(panels,config.subs)
 const room=newRoom()
 panels.set('Chat',room)
@@ -43,11 +44,12 @@ queue.lines.push=(...texts)=>{for(const text of texts)record('Buffet','info',tex
 const hint=text=>{queue.status=text}
 function saveConfig(){
   const saved={...config};delete saved.share
-  saved.subs=[...panels.values()].filter(p=>p.parent).map(({id,parent,provider,model,effort,speed,job})=>({id,parent,provider,model,effort,speed,job}))
-  saved.accounts=config.accounts.map(a=>{const {provider,model,effort,speed,job}=panels.get(a.id);return {...a,provider,model,effort,speed,job}})
+  saved.subs=[...panels.values()].filter(p=>p.parent).map(({id,parent,provider,model,effort,speed,job,folder})=>({id,parent,provider,model,effort,speed,job,folder}))
+  saved.accounts=config.accounts.map(a=>{const {provider,model,effort,speed,job,folder}=panels.get(a.id);return {...a,provider,model,effort,speed,job,folder}})
   saved.closed=[...panels.values()].filter(p=>p.closed===p.id).map(p=>p.id)
   fs.writeFileSync(file,JSON.stringify(saved,null,2),{mode:0o600})
 }
+useFolders(home,process.cwd())
 const here=folderRepo(process.cwd())
 const watchPRs=async()=>pollPRs(queue.live??={},[await here,config.repo])
 hint('Type to chat. Press + to add a sub agent, / for commands')
@@ -57,6 +59,16 @@ function talkToTeam(text){
   if(!open().length)return hint('Every agent is closed. /open all brings them back')
   hint('The team is discussing. Each reply spends usage. Ctrl-C stops it')
   discuss(panels,room,text).then(how=>{if(how!=='queued'&&!room.talking)hint('')}).catch(()=>say('The team chat stopped because of an error'))
+}
+// Delete an agent's own folder, unless it holds work that is nowhere else.
+async function drop(p,sure,way){
+  try{
+    await p.ending
+    const left=sure?[]:await waiting(p.id)
+    if(left.length){p.waiting=left.length;hint(`${p.id} has work that is not in the main folder: ${names(left)}. ${way}`);return false}
+    await removeFolder(p.id);p.waiting=0
+    return true
+  }catch{hint(`Could not remove ${p.id}'s folder. Close programs that use it and try again`);return false}
 }
 let closing
 function close(panel,sure){
@@ -122,7 +134,16 @@ function submit(line,{focus}={}){
     openPanel(panels,panel);saveConfig()
     return hint(`Opened ${nameOf(panel)}`)
   }
-  const set=/^\/(model|effort|speed|job)(?: (.*))?$/.exec(line)
+  const bringing=/^\/bring(?: (\S+))?$/.exec(line)
+  if(bringing){
+    const p=bringing[1]?panels.get(findPanel(panels,bringing[1])):agent
+    if(!p?.provider||!ownFolder(p))return hint(`${p?.id??bringing[1]??'That'} works in the main folder already`)
+    if(p.proc||p.syncing)return hint(`${p.id} is still working. Its files are copied when it finishes`)
+    hint(`Copying ${p.id}'s work over...`)
+    deliver(p).then(({ok,note})=>hint(note??`${p.id} has nothing new to copy`)).catch(()=>{})
+    return
+  }
+  const set=/^\/(model|effort|speed|job|folder)(?: (.*))?$/.exec(line)
   if(set){
     const {id,rest}=aim(set[2]??'',panels,agent?.id), p=panels.get(id)
     if(!p?.provider)return hint(`Say which agent, such as /${set[1]} B1`)
@@ -139,6 +160,15 @@ function submit(line,{focus}={}){
       saveConfig();record('You','info',`${id} effort: ${level}`)
       hint(p.setup?`Now type a job for ${id}, or press Enter to skip`:`${id} uses ${level} effort from its next message`)
       return p.setup?`/job ${id} `:undefined
+    }
+    if(set[1]==='folder'){
+      const kind=rest.toLowerCase()
+      if(!['own','shared'].includes(kind))return hint('Pick a folder: own or shared')
+      if((kind==='own')===ownFolder(p))return hint(`${id} already uses ${kind==='own'?'its own folder':'the main folder'}`)
+      if(busy(p))return hint(`${id} is working. Stop it first to change its folder`)
+      const change=()=>{p.folder=kind;saveConfig();record('You','info',`${id} folder: ${kind}`);hint(`${id} uses ${kind==='own'?'its own copy of the project':'the main folder'} from its next message`)}
+      if(kind==='own')return change()
+      return drop(p,false,`/bring ${id} copies it over first`).then(gone=>{if(gone)change()})
     }
     if(set[1]==='speed'){
       const speed=rest.toLowerCase()
@@ -177,12 +207,13 @@ function submit(line,{focus}={}){
       return `/effort ${sub.id} `
     }catch(error){return hint(`Could not add it: ${error.message}`)}
   }
-  const remove=/^\/remove (\S+)$/.exec(line)
+  const remove=/^\/remove (\S+)( now)?$/.exec(line)
   if(remove){
     const id=findPanel(panels,remove[1])
     if(!panels.get(id)?.parent)return hint('Only sub agents can be removed, such as /remove A1.1')
-    stopAgent(panels,panels.get(id));panels.delete(id);saveConfig()
-    return say(`Removed ${id}`)
+    const p=panels.get(id)
+    stopAgent(panels,p);hint(`Removing ${id}...`)
+    return drop(p,!!remove[2],`/bring ${id} keeps it, /remove ${id} now deletes it`).then(gone=>{if(gone){panels.delete(id);saveConfig();say(`Removed ${id}`)}})
   }
   if(line==='/stop'){
     if(agent&&stopAgent(panels,agent))return say(`Stopped ${agent.id}`)
@@ -230,6 +261,7 @@ if(process.stdin.isTTY && process.stdout.isTTY){
  logs=openLog(home)
  startUI({config,home,panels,submit})
  loadModels().catch(()=>{})
+ for(const p of panels.values())if(p.provider&&ownFolder(p))waiting(p.id).then(left=>{p.waiting=left.length}).catch(()=>{})
  usagePoll()
  setInterval(usagePoll,60000).unref()
  // Wait for each check to end before the next, so a slow connection cannot stack them up.

@@ -2,7 +2,8 @@
 import fs from 'node:fs'
 import {busy,subsOf} from './team.js'
 import {EFFORTS,SPEEDS,runsOn} from './models.js'
-import {EFFORT_NOTES,SPEED_NOTES} from './commands.js'
+import {EFFORT_NOTES,FOLDER_NOTES,SPEED_NOTES} from './commands.js'
+import {ownFolder} from './folders.js'
 // Working agents first, then the ones used most recently. An orchestrator counts as busy when its team is.
 export function sorted(panels){
  const active=p=>busy(p)||!!p.delegated?.size
@@ -57,13 +58,15 @@ export function panelItems(ui,id,page){
  const back={name:'‹ Back',page:''}, choice=(command,now,notes)=>v=>({name:v,desc:notes[v],on:v===now,run:()=>send(`/${command} ${id} ${v}`)})
  if(page==='effort')return [back,{name:`Effort for ${id}`},...['auto',...EFFORTS].map(choice('effort',p.effort??'auto',EFFORT_NOTES))]
  if(page==='speed')return [back,{name:`Speed for ${id}`},...['standard',...Object.keys(SPEEDS)].map(choice('speed',p.speed??'standard',SPEED_NOTES))]
+ if(page==='folder')return [back,{name:`Folder for ${id}`},...['own','shared'].map(choice('folder',ownFolder(p)?'own':'shared',FOLDER_NOTES)),
+  ...ownFolder(p)?[{name:'Copy work over now',desc:'Into the main folder',run:()=>send(`/bring ${id}`)}]:[]]
  if(page==='format')return [back,{name:`Format ${name}`},
   {name:'Full screen',on:layout.zoom&&layout.focus===id,run:()=>{const on=layout.zoom&&layout.focus===id;layout.focus=id;layout.zoom=!on}},
   {name:layout.floats?.[id]?'Dock':'Float',desc:'Drag a floating panel by its title',run:()=>float(id)},
   ...p.provider?[{name:'Make it big',desc:'The rest go beside it',run:tidy({mode:'main',main:id},`${id} is large`)},
    {name:'Move to the front',desc:'First in its row or team',run:tidy({order:[id,...sorted(panels).filter(o=>o!==id)]},`${id} is first`)}]:[]]
  if(page==='close')return [back,{name:`${id} or its team is still working`},{name:'Stop and close',run:()=>send(`/close ${id} now`)}]
- if(page==='delete')return [back,{name:`Delete ${id}? Its chat here is lost`},{name:'Yes, delete it',run:()=>send(`/remove ${id}`)}]
+ if(page==='delete')return [back,{name:`Delete ${id}? Its chat and folder are lost`},{name:'Yes, delete it',run:()=>send(`/remove ${id}`)}]
  const working=p.provider&&[p,...subsOf(panels,id)].some(busy)
  const close={name:'Close',desc:`Bring it back with /open ${name}`,...working?{page:'close'}:{run:()=>send(`/close ${name}`)}}
  const format={name:'Format',desc:'›',page:'format'}, update={name:'Update',desc:'Refresh usage, models and PRs',run:()=>send('/update')}
@@ -73,6 +76,7 @@ export function panelItems(ui,id,page){
   {name:'Effort',desc:`${p.effort??'auto'} ›`,page:'effort'},
   p.provider==='openai'?{name:'Speed',desc:`${p.speed??'standard'} ›`,page:'speed'}:{name:'  Speed: Codex agents only'},
   {name:'Job label',desc:`${p.job??'none'} ›`,run:fill(`/job ${id} `)},
+  {name:'Folder',desc:`${p.waiting?`${p.waiting} to bring over`:ownFolder(p)?'its own':'shared'} ›`,page:'folder'},
   format,update,
   {name:'New conversation',desc:'Clear this chat and start over',run:()=>send('/new',id)},
   close,
