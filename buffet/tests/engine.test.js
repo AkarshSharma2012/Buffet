@@ -134,7 +134,7 @@ hold=true;s=setup(p=>p.chief?plan([{title:'a',task:'x',size:'small',agent:'B1'},
 await s.chief.tell('go');await wait(()=>s.panels.get('B1.1').proc&&findTask(s.board,'E1').status==='done','b runs')
 s.cmd('/pause E2');await wait(()=>findTask(s.board,'E2').status==='paused','b pauses');s.cmd('/clean');await new Promise(r=>setTimeout(r,20))
 assert.equal(over(),0);assert.ok(findTask(s.board,'E1'))
-hold=false;s.cmd('/go E2');await wait(()=>over()===1,'told after all');assert.match(s.log.at(-1).text,/E1 a[\s\S]+E2 b/)
+hold=false;s.cmd('/go E2');await wait(()=>over()===1,'told after all');assert.match(s.log.findLast(l=>/are over/.test(l.text)).text,/E1 a[\s\S]+E2 b/)
 hold=true;s.board.tasks=[];await wait(()=>!s.chief.panel.talking,'idle');await s.chief.tell('again');await wait(()=>s.board.tasks[0].status==='done'&&s.panels.get('B1.1').proc,'runs')
 s.cmd(`/pause ${s.board.tasks[1].id}`);await wait(()=>s.board.tasks[1].status==='paused','pauses');s.cmd(`/drop ${s.board.tasks[1].id}`);await wait(()=>over()===2,'dropping ends the goal')
 
@@ -176,7 +176,7 @@ kept.waiting=0;s.engine.pump();await wait(()=>s.board.tasks[0].status==='done','
 const nap=ms=>new Promise(r=>setTimeout(r,ms))
 s=setup(p=>p.chief?'Hi.':'ok',{settings:{speedTeam:5}});count('A1',{out:3000})
 const slowOne=s.panels.get('B1'), slowSub=s.panels.get('B1.1');slowOne.waited=message(s.panels,slowOne,'hello',s.engine.send);s.cmd('/task small @B1.1 job');s.chief.tell('hey');s.cmd('/merge which?')
-await wait(()=>/^waiting \d+s, team over 5 tokens a second$/.test(slowOne.syncing)&&slowSub.syncing&&s.chief.panel.syncing,'they wait')
+await wait(()=>/^waiting \d+m, team over 5 tokens a second$/.test(slowOne.syncing)&&slowSub.syncing&&s.chief.panel.syncing,'they wait')
 assert.deepEqual(slowOne.lines,['❯ hello']);await nap(300);assert.equal(s.log.length,0)
 s.control.stopSide();stopAgent(s.panels,slowOne);s.cmd('/pause E1');await slowOne.waited
 await wait(()=>findTask(s.board,'E1').status==='paused','a waiting task pauses');assert.equal(slowOne.syncing,null);assert.equal(slowOne.lines.at(-1),'■ stopped')
@@ -204,7 +204,7 @@ s.cmd('/task x');s.engine.pump();assert.equal(s.board.tasks[1].note,'no agent ca
 
 // The Chief may change settings, but never loosen what holds the agents back.
 s=setup(()=>'ok',{settings:{speedTeam:100,teamDaily:5e6,speedAction:'stop'}})
-for(const yes of ['/set slots 6','/set chatRounds 2','/set speedTeam 50','/set speedteam 100','/set speedAgent 9k','/set teamDaily 1m','/set keyDaily 200k','/set limitStops on','/set speedWindow 30','/set chiefAuto 3','/set pool off'])assert.ok(allowed(yes),yes)
+for(const yes of ['/set slots 6','/set chatRounds 2','/set speedTeam 50','/set speedteam 100','/set speedAgent 9k','/set teamDaily 1m','/set keyDaily 200k','/set limitStops on','/set chiefAuto 3','/set pool off'])assert.ok(allowed(yes),yes)
 for(const no of ['/set speedTeam 101','/set speedTeam off','/set speedTeam 0','/set speedTeam reset','/set teamDaily 6m','/set teamDaily 1e9','/set keyDaily off','/set keyDaily 1m','/set limitStops off','/set limitStops reset','/set speedAction wait','/set speedCounts out','/set speedWindow 600','/set chiefAuto 50','/set pool on','/set team speed limit off','/set speedTeam','/set','/set reset','/settings reset','/set nothing 3'])assert.ok(!allowed(no),no)
 assert.deepEqual(s.app.config.settings,{speedTeam:100,teamDaily:5e6,speedAction:'stop'},'looking changes nothing')
 assert.match(snapshot(s.app),/Settings the user changed: speedTeam 100\/s, speedAction stop, teamDaily 5,000,000/)
@@ -214,6 +214,16 @@ await wait(()=>s.chief.panel.lines.some(l=>/news for the Chief/.test(l)),'waits 
 // /limit off wins over the setting for everyone, and reset goes back to it.
 s=setup(()=>'ok',{settings:{agentDaily:500}});const b1=s.panels.get('B1'), use=()=>message(s.panels,b1,'x',s.engine.send);await use();await use();assert.equal(s.log.length,1)
 s.cmd('/limit B1 off');await use();assert.equal(s.log.length,2);s.cmd('/limit B1 reset');assert.match(s.hints.at(-1),/after 500 tokens a day/);await use();assert.equal(s.log.length,2)
+// A space in the amount is part of it, and other words are refused.
+s.cmd('/limit B1 200 k');assert.equal(s.app.config.limits.B1,200000);s.cmd('/limit B1 200k a day');assert.match(s.hints.at(-1),/^! /);assert.equal(s.app.config.limits.B1,200000)
+for(const no of ['/set speedWindow 10','/set lowPlan 0','/set lowPlan 90','/set warnAt off'])assert.ok(!allowed(no),no)
+// A daily limit only delays a task that is meant for one agent.
+let full=true;s=setup(()=>{if(!full)return 'ok';full=false;s.app.config.limits={B1:5};return 2});s.cmd('/task small @B1 pinned');await wait(()=>s.log.length&&s.board.tasks[0].status!=='running','comes back')
+s.engine.pump();assert.deepEqual([s.board.tasks[0].status,s.board.tasks[0].note,s.board.tasks[0].tries,s.engine.record.B1.failed],['waiting','B1 is at its limit',0,0]);s.cmd('/limit B1 off');s.engine.pump();await wait(()=>s.board.tasks[0].status==='done','goes on')
+// What the Chief should hear is kept when its turn cannot start.
+s=setup(()=>'ok',{limits:{Chief:5}});s.panels.get('Chief').today={day:today(),tokensIn:9,tokensOut:0};s.app.news.push('the merge result')
+await s.chief.tell('E1 is over: all fine',{show:null,from:'Buffet'});assert.equal(s.log.length,0);assert.deepEqual(s.app.news,['the merge result','E1 is over: all fine'])
+s.cmd('/limit Chief off');await s.chief.tell('and?');assert.match(s.log[0].text,/the merge result[\s\S]+E1 is over: all fine/);assert.equal(s.app.news.length,0)
 // Two tasks trade places also while one of them runs.
 {
  let go=0;s=setup(async(p,text)=>{if(!go++)await new Promise(r=>setTimeout(r,3000));return 'ok'},{slots:1})
