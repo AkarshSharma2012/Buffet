@@ -7,7 +7,7 @@ export const RANGES={'10 min':600000,'1 hour':3600000,'1 day':DAY}
 const IN='38;5;68', OUT='38;5;172', OTHER='38;5;132'
 const wide=row=>row.reduce((n,[t])=>n+size(t),0)
 const pad=(row,width)=>[...row,[' '.repeat(Math.max(0,width-wide(row))),'']]
-const short=n=>n>=1000?n<10000?`${+(n/1000).toFixed(1)}k`:tokens(n):n>=10||Number.isInteger(n)?String(Math.round(n)):n.toFixed(n<.1?2:1)
+const short=n=>n>=1000?n<10000?`${+(n/1000).toFixed(1)}k`:tokens(n):n>=10?String(Math.round(n)):String(+n.toPrecision(2))
 // The top of a scale: the next round number above the highest bar.
 const above=n=>{const base=10**Math.floor(Math.log10(n));return [1,1.5,2,3,4,5,6,8,10].map(k=>k*base).find(k=>k>=n*.999)}
 // One row of a column. Anything above zero shows, however small.
@@ -39,7 +39,7 @@ export function graphRows(panels,{range='1 hour',agent}={},width,height,now=Date
   {name:'Tokens out per minute',note:`${tokens(total('out'))} in all`,values:rate('out'),tone:OUT},
   {name:'Messages per minute',note:`${total('msgs')} in all`,values:rate('msgs'),tone:OTHER},
   {name:'Commands per minute',note:`${total('tools')} in all`,values:rate('tools'),tone:OTHER},
-  {name:'Writing speed',note:`${short(total('out')/(total('ms')/1000))} tokens a second on average`,values:list.map(b=>b.out>0&&b.ms>200?b.out/(b.ms/1000):null),tone:OUT},
+  {name:'Writing speed',note:`${short(total('timed')/(total('ms')/1000))} tokens a second on average`,values:list.map(b=>b.timed>0&&b.ms>200?b.timed/(b.ms/1000):null),tone:OUT},
   {name:'Wait for an answer',note:`${short(total('wait')/total('waits')/1000)}s on average`,values:list.map(b=>b.waits?b.wait/b.waits/1000:null),unit:'s',tone:IN},
   {name:'Agents working',note:`up to ${most} at once`,values:list.map(b=>(b.busy??0)/(step/10000)),whole:true,tone:OTHER},
   {name:'Errors',note:`${total('fails')} in all`,values:list.map(b=>b.fails??0),whole:true,tone:color.bad},
