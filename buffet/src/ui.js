@@ -112,7 +112,9 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.box(x,y,W,H,focus?accent:color.edge)
  // A floating panel hides what is under it, including the spots to click.
  hits=hits.filter(h=>h.y<y||h.y>=y+H||h.x+h.W<=x||h.x>=x+W)
- const name=label(p), title=fit(` ${b.floating?'⧉ ':''}${live?'Live':p.room?'Team chat':b.id}${name?' '+name:''}${p.job?' · '+p.job:''} `,W-11)
+ const name=label(p), id=live?'Live':p.room?'Team chat':b.id, room=W-10
+ // The name of the panel matters most, then what it does.
+ const title=size(id)+2>room?fit(id,room):fit(` ${b.floating?'⧉ ':''}${id}${p.job?' '+p.job:''}${name?`${p.job?' ·':''} ${name}`:''} `,room)
  s.put(x+2,y,title,focus?`1;${accent};7`:`1;${accent}`)
  s.put(x+W-7,y,' ... ',focus||drop?.id===b.id?`${color.bright};${color.pick}`:color.bright)
  hit(x+W-7,y,5,()=>{toggle({id:b.id,page:''});if(p.provider)layout.focus=b.id},'opens')
@@ -288,9 +290,12 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(ids.length&&!ids.includes(layout.focus)){layout.focus=ids.includes(layout.back)?layout.back:ids.find(id=>panels.get(id).provider)??ids[0];layout.zoom=false}
  place(ids,w)
  boxes=ids.length?tiles(ids,w,h-3,layout):[]
- // Too small for all of them: show the one in use. Tab goes to the others.
- const folded=boxes.some(b=>b.h<5||b.w<12)
- if(folded)boxes=tiles(ids,w,h-3,{...layout,zoom:true})
+ // Too small for all of them: show the one in use, with Live next to it when that fits. Tab goes to the others.
+ const folded=boxes.some(b=>b.h<5||b.w<15)
+ if(folded){
+ const {focus}=layout, live=focus==='Queue', mate=live?ids.find(id=>id===layout.back)??ids.find(id=>panels.get(id).provider):ids.includes('Queue')&&'Queue', a=live?mate:focus, b=live?focus:mate
+ boxes=mate&&mate!==focus&&(w>=90||h>=30)?tiles([a,b],w,h-3,{focus,tree:{a,b,axis:w>=90?'x':'y',ratio:.6}}):tiles(ids,w,h-3,{...layout,zoom:true})
+ }
  drawHeader(s,w,q)
  for(const b of boxes)drawPanel(s,b)
  if(!ids.length){
@@ -301,8 +306,9 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  const masked=/\/share\s+add\s/i.test(line)?'/share add ********':line
  const target=chatTarget()
- const status=q.invite?`One-time code: ${q.invite}`:note||q.status||(folded?'This window is small. Tab shows the next panel':'')
- s.put(1,h-2,fit(status,w-2),q.invite?`1;${color.warn}`:color.dim)
+ const status=q.invite?`One-time code: ${q.invite}`:note||q.status||'', more=folded?`Tab: next panel, ${ids.indexOf(layout.focus)+1} of ${ids.length}`:'', gap=more&&size(more)+2<w/2?size(more)+2:0
+ if(gap)s.put(w-gap+1,h-2,more,color.bright)
+ s.put(1,h-2,fit(status,w-2-gap),q.invite?`1;${color.warn}`:color.dim)
  drawMenu(s,w,h)
  s.fill(0,h-1,w,color.strip)
  s.put(1,h-1,'❯',`1;${tint(panels.get(target))};${color.strip}`)
@@ -345,7 +351,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  // A lone Esc clears the line. Wait a moment, because longer keys start with the same byte.
  if(pending==='\x1b'){clearTimeout(escape);escape=setTimeout(()=>{if(pending!=='\x1b')return;pending='';if(drop)drop=null;else{line='';note='';const q=panels.get('Queue');if(q)q.status=''}draw()},200);break}
- const s=/^\x1b\[[0-?]*[ -/]*[@-~]/.exec(pending)?.[0]??pending[0]
+ const s=/^\x1b(?:\[[0-?]*[ -/]*[@-~]|O[A-Z])/.exec(pending)?.[0]??pending[0]
  pending=pending.slice(s.length)
  if(s==='\x1b[200~')paste=true
  else if(s==='\x1b[201~')paste=false
@@ -422,6 +428,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(button==='1')action('zoom')
  }
  }else if(s==='\x1b[5~'||s==='\x1b[6~')turnPage(layout.focus,s==='\x1b[5~'?10:-10)
+ else if(['\x1bOQ','\x1b[12~'].includes(s)){if(layout.focus)toggle({id:layout.focus,page:''})}
  else if(Object.hasOwn(keys,s))action(keys[s])
  else if(s==='\r'||s==='\n'){
  const cmd=line.trim().replace(/^\/\S+/,c=>c.toLowerCase()).replace(/^\/switch to /i,'/switch ');line='';note=''
@@ -429,6 +436,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(op==='/quit'||op==='/exit'){submit('/stop');process.exit()}
  try{
  if(op==='/save'||op==='/layout')layout=preset(home,name||'',op==='/save'?layout:null),layout.custom=true
+ else if(op==='/settings'&&name&&name!=='reset'){
+ const id=findPanel(panels,name)
+ if(id&&!panels.get(id).closed){goTo(id);toggle({id,page:''})}
+ else note=`There is no open panel called "${name}"`
+ }
  else if(op==='/switch'){
  const id=findPanel(panels,name??'')
  if(id&&!panels.get(id).closed&&(panels.get(id).provider||panels.get(id).room)){goTo(id);note=`Now talking to ${id==='Chat'?'the team':id}`}
