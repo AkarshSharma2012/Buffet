@@ -140,7 +140,7 @@ async function drop(p,sure,way){
   return false
 }
 const money=provider=>paid({provider})?'. That key costs money, so it only gets tasks when it is picked by name or no plan has usage left':''
-let closing, resetting=0
+let closing
 function close(panel,sure){
   if(panel.closed)return hint(`${nameOf(panel)} is already closed`)
   const working=[panel,...subsOf(panels,panel.id)].filter(p=>p.provider&&busy(p))
@@ -166,16 +166,20 @@ function submit(line,{focus,by}={}){
     message(panels,agent,line,send).catch(()=>say(`${agent.id} could not take that message`))
     return
   }
+  if(line!=='/settings reset')queue.resetting=0
   const steered=control.run(line,by)
   if(steered)return steered.value
   if(line==='/help'){
     queue.help=[...COMMANDS.map(c=>[[c.name,color.brand],[c.args?' '+c.args:'',color.dim],['  '+c.desc,'']]),[],[[`Settings: ${file}`,color.dim]],[[`Logs: ${logs}`,color.dim]]]
-    delete queue.closed;queue.tab='Help'
+    delete queue.closed
     return hint('Commands are in the Live panel. Click a tab there to go back')
   }
   if(line==='/update'){
     hint('Updating usage, models and pull requests...')
-    Promise.allSettled([usagePoll(),loadModels(),watchPRs()]).then(()=>{if(queue.status.startsWith('Updating'))hint('Usage, models and pull requests are up to date')})
+    Promise.allSettled([usagePoll(),loadModels(),watchPRs()]).then(([usage,models])=>{
+      const bad=[!usage.value&&'usage',!models.value&&'models',queue.live?.repos?.some(r=>r.error)&&'pull requests'].filter(Boolean)
+      if(queue.status.startsWith('Updating'))hint(bad.length?`Could not update ${bad.join(' and ')}. The rest is up to date`:'Usage, models and pull requests are up to date')
+    })
     return
   }
   if(line==='/new'){
@@ -201,8 +205,8 @@ function submit(line,{focus,by}={}){
   if(line==='/settings reset'){
     const count=SETTINGS.filter(s=>changed(s.key)).length
     if(!count)return hint('Every setting is as it was at the start')
-    if(!(Date.now()-resetting<30000)){resetting=Date.now();hint(`Put ${count} setting${count===1?'':'s'} back to normal? Enter does it, Esc leaves`);return line}
-    resetting=0;resetSettings();app.changed();record('You','info','reset every setting')
+    if(!(Date.now()-queue.resetting<30000)){queue.resetting=Date.now();hint(`Put ${count} setting${count===1?'':'s'} back to normal? Enter does it, Esc leaves`);return line}
+    queue.resetting=0;resetSettings();app.changed();record('You','info','reset every setting')
     return hint('Every setting is back to normal')
   }
   if(line.startsWith('/discuss '))return talkToTeam(line.slice(9).trim())
@@ -342,12 +346,12 @@ function submit(line,{focus,by}={}){
   const known=COMMANDS.find(c=>c.name===line.split(' ')[0])
   if(!resume&&!revert&&!post&&!remote&&!build)return fail(known?`Use it like this: ${known.name} ${known.args}`:`Unknown command ${line.split(' ')[0]}. Type / to see commands`)
   if(active)return say('A build is running. /stop cancels it')
+  // The list says how many builds may still start, so without it none can.
+  if(queue.blocked&&!revert)return fail('Builds are off, because the list of waiting pull requests could not be read')
   if(!config.repo)return say('Set a repo first: /repo OWNER/NAME')
   if(resume&&!queue.reviews?.size)return say('No reviews to resume in this session')
   // Builds need every account, so bring closed ones back.
   for(const a of config.accounts)if(panels.get(a.id).closed)openPanel(panels,panels.get(a.id))
-  // The list says how many builds may still start, so without it none can.
-  if(queue.blocked&&!revert)return fail('Builds are off, because the list of waiting pull requests could not be read')
   active=new AbortController()
   say(post?'Planning and posting tasks...':remote?`Claiming #${remote[1]}...`:resume?'Resuming reviews...':revert?`Reverting #${revert[1]}...`:`Planning: ${build[1]}`)
   queue.building=post?`Posting: ${post[1]}`:remote?`Task #${remote[1]}`:resume?'Reviews':revert?`Undo #${revert[1]}`:`Build: ${build[1]}`
@@ -374,6 +378,7 @@ async function usagePoll(){
   if(usage)for(const [provider,windows] of Object.entries(readWindows(usage)))if(windows.length)sample(forecast,provider,windows)
   for(const p of panels.values())if(['claude','openai'].includes(p.provider)&&p.quota!=null)mark(p.provider,'left',p.quota)
   warnPlans()
+  return !!usage
 }
 if(process.stdin.isTTY && process.stdout.isTTY){
  logs=openLog(home)
@@ -381,7 +386,7 @@ if(process.stdin.isTTY && process.stdout.isTTY){
  process.once('exit',()=>saveStats(true))
  setInterval(()=>{for(const p of panels.values())if(p.proc)mark(p.id,'busy',1);saveStats()},5000).unref()
  startUI({config,home,panels,submit})
- loadModels().catch(()=>{})
+ loadModels(undefined,error=>{if(error.code==='ENOENT')say('jcode is not installed or not on PATH, and agents need it. Install it, run "jcode login", then start Buffet again')}).catch(()=>{})
  keyStatus().then(auth=>{app.auth=auth;return app.loadKeys()}).catch(()=>{})
  for(const p of panels.values())if(p.provider&&ownFolder(p))waiting(p.id).then(left=>{p.waiting=left.length}).catch(()=>{})
  engine.pump()
