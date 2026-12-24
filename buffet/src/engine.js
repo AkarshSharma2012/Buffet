@@ -48,13 +48,13 @@ export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()
    if(why){show();p.lines.push(`✗ ${why}`);record(p.id,'fail',why)}
    return why
   }
-  if(over())return 1
+  if(over())return 2
   engine.send.before(p)
   if(pausedFor(p)){
    show();p.halt=false;p.started=Date.now()
    if(!await ease(p))return -1
    // The others may have used up the day meanwhile.
-   if(over())return 1
+   if(over())return 2
   }
   if(p.carry&&!p.session)text=p.carry+text
   delete p.carry
@@ -116,11 +116,13 @@ ${t.text}`.trim()
   delete p.tasked;delete p.task;delete p.onTool;delete p.onWait
   t.ended=Date.now();t.result=report.slice(-8000)
   const key=runsOn(p)
-  for(const k of [p.id,key]){const r=engine.record[k]??={ok:0,failed:0};if(code!==-1)r[code===0?'ok':'failed']++}
+  for(const k of [p.id,key]){const r=engine.record[k]??={ok:0,failed:0};if(code!==-1&&code!==2)r[code===0?'ok':'failed']++}
   if(!board.tasks.includes(t)){}
   else if(code===0){delete t.moving;delete t.held;t.status='done';p.reported=true;if(t.steps)t.steps.done=t.steps.total}
   else if(t.moving!==undefined){const to=t.moving;delete t.moving;t.status=t.halt?'paused':'waiting';t.tries=0;moveTask(board,t.id,to)}
   else if(code===-1)t.status='paused'
+  // At the limit for the day. It goes on when there is room again, and this was no try.
+  else if(code===2){t.status='waiting';t.tries--}
   else{
    t.note??=p.lines.findLast(l=>l.startsWith('✗'))?.slice(2)??'it ended with an error'
    t.status=t.tries<TRIES&&!t.pinned?'waiting':'failed'

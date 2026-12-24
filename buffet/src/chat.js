@@ -93,7 +93,7 @@ export async function chat(panel,text,opts={}){
   const {code,cut}=await run(panel,say,more)
   if(!cut)return code
   await panel.ending
-  if(cut==='full')return panel.halt?-1:1
+  if(cut==='full')return panel.halt?-1:2
   if(!await ease(panel))return -1
  }
 }
@@ -109,7 +109,7 @@ async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcod
  args.push('--',text)
  const proc=spawnFn(bin,args,{...speedEnv(panel),cwd,windowsHide:true,detached:process.platform!=='win32'})
  panel.proc=proc
- let buffer='',more=false,ended=false,cut
+ let buffer='',more=false,cut
  // Between two model requests is the one good moment to end a turn. After its last request it is over anyway.
  const look=()=>{
   if(panel.proc!==proc)return
@@ -120,10 +120,12 @@ async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcod
   if(over)panel.lines.push(`\u2717 ${over}`);else panel.syncing=fast.replace(/^waiting \S+/,'stopping')
   usedToday(panel).ms+=whole(Date.now()-panel.started)
   record(panel.id,over?'fail':'info',over?`Stopped: ${over}`:`Stopped for now: ${fast}`)
-  end(panel)
+  // No command is running, so jcode can go at once, before the new request costs anything.
+  proc.kill();end(panel)
  }
  const follow=event=>{
-  if(event?.phase==='sending request')more=ended=false
+  // The commands of the last request are over and saved, and its tokens are counted.
+  if(event?.phase==='sending request'){if(more)look();more=false}
   else if(event?.type==='tool_start')more=true
   // Some models report their tokens before the end of a request and some after it, so wait a moment for them.
   else if(event?.type==='message_end'){ended=true;if(more)setTimeout(look,200)}

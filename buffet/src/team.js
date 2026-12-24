@@ -102,11 +102,11 @@ ${TALK}
 
 ${task}`),{show:`❯ ${parent.id}: ${task.replace(/\s+/g,' ')}`})
  if(code===0)collect(panels,sub,from,send)
- const report=said(sub.lines.slice(from+1))
+ const report=said(sub.lines.slice(from+1)), why=sub.lines.slice(from).findLast(l=>l.startsWith('\u2717'))?.slice(2)
  sub.reported=code===0
  record(sub.id,'report',report||'Finished without a report')
  const files=sub.outcome?`\n[Buffet: ${sub.outcome}]`:''
- return (code===0?report||'Finished without a report.':`Did not finish (${code===-1?'stopped by the user':'error'}). ${report}`)+files
+ return (code===0?report||'Finished without a report.':`Did not finish (${code===-1?'stopped by the user':why??'error'}). ${report}`)+files
  }finally{
  delete sub.tasked
  if(sub.queued?.length)message(panels,sub,'',send)
