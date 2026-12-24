@@ -3,7 +3,7 @@ import {color,tint,size,fit} from './render.js'
 import {accuracy,overall,runway,span} from './forecast.js'
 const PLANS={claude:'Claude',openai:'Codex'}
 // Cut a row to the width, so nothing wraps in a narrow panel.
-function trim(parts,width){
+export function trim(parts,width){
  const row=[];let room=Math.max(0,width)
  for(const [k,[text,sgr]] of parts.entries()){
   const more=parts.slice(k+1).some(p=>p[0]), whole=size(text)<=room-(more?1:0), cut=fit(whole?text:text+' ',room)

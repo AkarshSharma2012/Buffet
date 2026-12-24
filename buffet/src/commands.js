@@ -41,6 +41,7 @@ export const COMMANDS=[
  {name:'/chat',args:'',desc:'Open the team chat'},
  {name:'/discuss',args:'TOPIC',desc:'Have the agents discuss something in the team chat'},
  {name:'/map',args:'',desc:'Show or leave the full orchestration map'},
+ {name:'/graphs',args:'[10min|1hour|1day] [ID]',desc:'Show or leave graphs of tokens, messages and speed'},
  {name:'/log',args:'',desc:'Show or leave the full activity log'},
  {name:'/prs',args:'',desc:'Show or leave the full pull request list'},
  {name:'/close',args:'ID',desc:'Stop an agent and close its panel'},

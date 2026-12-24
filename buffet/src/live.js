@@ -8,6 +8,7 @@ import {events,logRows} from './log.js'
 import {boardRows} from './board.js'
 import {overall,progress,span,usageRows} from './forecast.js'
 import {keyRows,limitOf} from './keys.js'
+import {graphRows,sparkRows} from './graphs.js'
 const exec=promisify(execFile)
 const DAY=86400000
 export const repoFrom=url=>/github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(String(url).trim())?.[1]
@@ -141,7 +142,7 @@ export function prRows(live,width,most=Infinity){
  }
  return rows
 }
-export const TABS=['All','Tasks','Team','Usage','PRs','Log']
+export const TABS=['All','Tasks','Team','Usage','Graphs','PRs','Log']
 // How the board looks right now: the whole of it, and one running task.
 export const totals=(app,now=Date.now())=>app?.board.tasks.length?overall(app.board,app.forecast,app.engine.lanes(),now):null
 export const taskNow=(app,id,now=Date.now())=>{const t=id&&app?.board.tasks.find(t=>t.id===id);return t?.status==='running'?{...progress(t,now),task:t}:null}
@@ -156,10 +157,12 @@ export function liveRows(panels,queue,width,height,now=Date.now()){
  const app=queue.app, look=t=>progress(t,now)
  if(tab==='Tasks')return {rows:app?boardRows(app.board,panels,width,now,look):[]}
  if(tab==='Usage')return {rows:app?[...usageRows({state:app.forecast,panels,board:app.board,slots:app.engine.lanes(),pool:!!app.config.pool,limits:Object.fromEntries([...panels.values()].filter(p=>p.provider).map(p=>[p.id,limitOf(p,app.config)]).filter(([,n])=>n))},width,now),[],title('API keys'),...keyRows(app.auth,width)]:[]}
+ if(tab==='Graphs')return {rows:graphRows(panels,queue.graph,width,height,now)}
  if(tab==='PRs')return {rows:prRows(queue.live,width)}
  if(tab==='Log')return {rows:events.length?logRows(panels,width):[[['Nothing yet',color.dim]]],tail:true}
  const extra=[...talking,...build], full=tab==='Team'&&mapRows(panels,width,height-extra.length-4,now)
- const top=[...(full||treeRows(panels,width,now)),...extra]
+ const top=[...(full||treeRows(panels,width,now)),...extra], spark=tab==='All'&&height>=24?sparkRows(width,now):[]
+ if(spark.length)top.push([],...spark)
  if(tab==='All'&&app?.board.tasks.length)top.push([],title('Tasks'),...boardRows(app.board,panels,width,now,look).slice(0,Math.max(4,height>>2)))
  if(tab==='All')top.push([],title('Pull requests'),...prRows(queue.live,width,height>=30?6:3))
  const space=height-top.length-2
