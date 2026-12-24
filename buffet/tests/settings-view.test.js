@@ -5,7 +5,7 @@ import path from 'node:path'
 import {EventEmitter} from 'node:events'
 import {COLORS,SETTINGS,changed,get,set,useSettings} from '../src/settings.js'
 import {change,settingChoices,settingClick,settingKey,settingsView} from '../src/settings-view.js'
-import {THEMES,color,paint,size,tint} from '../src/render.js'
+import {THEMES,chatRows,color,paint,size,tint} from '../src/render.js'
 import {limitText,planWarning,speedRows} from '../src/usage-view.js'
 import {events,logRows,record} from '../src/log.js'
 import {count} from '../src/stats.js'
@@ -59,6 +59,8 @@ for(const theme of Object.keys(THEMES)){
  for(const n of Object.values(COLORS))assert.ok(ratio(n,back)>=4.5,`${n} in ${theme}`)
 }
 set('theme','mono');paint();assert.equal(tint({provider:'claude'}),tint({provider:'openai'}))
+// Lines that are remembered between drawings follow a new theme too.
+const coded=()=>chatRows(['see `x`'],20,'')[0].at(-1)[1], plain=coded();assert.notEqual(plain,(set('theme','ocean'),paint(),coded()));assert.equal(coded(),color.code)
 set('theme','buffet');set('claudeColor','pink');paint();assert.equal(tint({provider:'claude'}),`38;5;${COLORS.pink}`)
 // A plan warns once, and again only after it was above the mark.
 const low=new Set();set('warnAt','10')
