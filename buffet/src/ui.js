@@ -11,15 +11,18 @@ import {formatItems,panelItems} from './format.js'
 import {suggest} from './commands.js'
 import {findPanel,usageName} from './team.js'
 import {leftText,liveRows,TABS,taskNow,totals} from './live.js'
-import {RANGES} from './graphs.js'
+import {RANGES,rangeOf} from './graphs.js'
 import {roomRows} from './room.js'
 import {runsOn} from './models.js'
 import {ownFolder} from './folders.js'
 import {limitOf} from './keys.js'
 import {paid} from './router.js'
 import {today} from './engine.js'
-import {tokens} from './usage-view.js'
-import {color,tint,label,clean,cell,size,fit,wrap,chatRows} from './render.js'
+import {hasWork,speedParts,tokens} from './usage-view.js'
+import {get} from './settings.js'
+import {settingClick,settingKey,settingsView} from './settings-view.js'
+import {pausedFor,speed} from './pace.js'
+import {color,tint,label,clean,size,fit,wrap,chatRows,frame,paint} from './render.js'
 export {tiles,wrap}
 export function queueRows(panel,now=Date.now()){
  if(!panel.waiting)return []
@@ -28,13 +31,14 @@ export function queueRows(panel,now=Date.now()){
 }
 export function startUI({config,home,panels,submit},terminal=process){
  const {stdin:i,stdout:o}=terminal
- let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0,hits=[],escape=0,drop=null
+ let layout={ratio:.5,focus:panels.keys().next().value},line='',boxes=[],note='',last='',pick=0,tick=0,hits=[],escape,timer,drop=null,more=[]
  const scroll=new Map(), shown=()=>[...panels.keys()].filter(id=>!panels.get(id).closed&&!panels.get(id).tucked)
  // Clickable spots drawn this frame. The last one drawn is on top.
  const hit=(x,y,W,run,kind)=>hits.push({x,y,W,H:1,run,[kind]:true})
  const usable=item=>!!item&&(!!item.run||item.page!==undefined)
  // A second click on the same button closes its menu.
- const toggle=next=>{drop=drop&&drop.id===next.id?null:{pick:0,...next}}
+ const toggle=next=>{drop=drop&&drop.id===next.id&&drop.more===next.more?null:{pick:0,...next}}
+ const spin=()=>'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]+' '
  const fill=text=>()=>{line=text;pick=0}
  const send=(cmd,focus=chatTarget())=>{const next=submit(cmd,{focus});if(typeof next==='string'){line=next;pick=0}}
  // Show one tab of the Live panel on the whole screen, or go back.
@@ -43,7 +47,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(same){q.tab='All';layout.zoom=false;layout.focus=layout.back??layout.focus}
  else{if(layout.focus!=='Queue')layout.back=layout.focus;delete q.closed;q.tab=tab;layout.focus='Queue';layout.zoom=true}
  scroll.delete('Queue')
+ if(tab==='Settings')q.pick={...q.pick,see:true}
  }
+ // The arrow keys belong to the Settings tab only while it is in use and no message is being typed.
+ const onSettings=()=>layout.focus==='Queue'&&panels.get('Queue').tab==='Settings'
+ const saved=()=>panels.get('Queue').app?.changed?.()
  function goTo(id){
  const p=panels.get(id);if(!p)return
  if(p.closed)send(`/open ${id}`)
@@ -54,33 +62,6 @@ export function startUI({config,home,panels,submit},terminal=process){
  const keys={'\t':'next','\x13':'stack','\x16':'split','\x1a':'zoom','\x1b[D':'left','\x1b[C':'right','\x1b[A':'up','\x1b[B':'down',...config.keys}
  const at=(x,y)=>`\x1b[${y+1};${x+1}H`
  keys['\x10']??='pop'
- // Cell buffer: each cell is [char, sgr]. Whole frame is diffed so nothing flickers.
- function frame(w,h){
- const grid=Array.from({length:h},()=>Array.from({length:w},()=>[' ','']))
- const put=(x,y,text,sgr='')=>{
- if(y<0||y>=h)return
- for(const ch of clean(text)){
- const n=cell(ch)
- if(!n){if(grid[y][x-1]?.[0])grid[y][x-1][0]+=ch;continue}
- if(x>=0&&x+n<=w){grid[y][x]=[ch,sgr];if(n===2)grid[y][x+1]=['',sgr]}
- x+=n
- }
- }
- const parts=(x,y,row,most=Infinity)=>{for(const [text,sgr] of row){const t=size(text)>most?fit(text,most):text;put(x,y,t,sgr);x+=size(t);most-=size(t)}}
- const fill=(x,y,len,sgr)=>put(x,y,' '.repeat(Math.max(0,len)),sgr)
- const box=(x,y,W,H,edge)=>{
- for(let r=0;r<H;r++)fill(x,y+r,W,'')
- put(x,y,'╭'+'─'.repeat(W-2)+'╮',edge)
- for(let r=1;r<H-1;r++){put(x,y+r,'│',edge);put(x+W-1,y+r,'│',edge)}
- put(x,y+H-1,'╰'+'─'.repeat(W-2)+'╯',edge)
- }
- const render=()=>grid.map((row,y)=>{
- let out=at(0,y),cur=null
- for(const [ch,sgr] of row){if(sgr!==cur){out+=`\x1b[0;${color.base}${sgr?';'+sgr:''}m`;cur=sgr}out+=ch}
- return out+'\x1b[0m'
- }).join('')
- return {put,parts,fill,box,render}
- }
  function bar(pct,width){
  const n=Math.max(0,Math.min(width,Math.round(pct/100*width)))
  return [['█'.repeat(n),pct>50?color.good:pct>20?color.warn:color.bad],['░'.repeat(width-n),color.edge]]
@@ -92,27 +73,35 @@ export function startUI({config,home,panels,submit},terminal=process){
  return [layout.back,...shown()].find(id=>panels.get(id)?.provider&&!panels.get(id).closed)
  }
  const keysHint=(...pairs)=>pairs.flatMap(([key,what],k)=>[[(k?'   ':'')+key,color.bright],[' '+what,color.dim]])
- const length=row=>row.reduce((n,[text])=>n+size(text),0)
  function drawHeader(s,w,q){
  const busy=[...panels.values()].filter(p=>p.proc||p.syncing||p.delegated?.size).length, waiting=q.waiting?.size
  const on=sgr=>`${sgr};${color.strip}`
  s.fill(0,0,w,color.strip)
- const left=[[' ◆ Buffet ',on('1;'+color.brand)],[config.repo?` ${config.repo}  `:' no repo set  ',on(color.dim)],
- [busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',on(busy?color.good:waiting?color.warn:color.dim)],['  ',color.strip]]
- const all=totals(q.app)
- if(all&&all.done<all.total&&w>=110)left.splice(3,0,[` · ${Math.round(all.pct)}% done ${leftText(all,q.app.board.paused)} `,on(color.brand)])
- const buttons=[[' + Agent ',fill('/add ')],[' Chief ',()=>goTo('Chief')],...['Tasks','Map','Usage','Graphs','Log'].map(name=>[` ${name} `,()=>full(name==='Map'?'Team':name),name==='Map'?'Team':name]),[' Format ▾ ',()=>toggle({}),'menu']]
- // Narrow windows keep the menu and the main views, and drop the repo name first.
- const need=buttons.reduce((n,[t])=>n+t.length+1,0)
- if(length(left)+need>w)left.splice(1,1)
- buttons.forEach(([text,run,kind],k)=>{
- // Format stays, whatever else has to go.
- if(length(left)+text.length+(k<buttons.length-1?buttons.at(-1)[0].length+1:0)>w)return
- hit(length(left),0,text.length,run,kind==='menu'?'opens':undefined)
- if(kind==='menu'&&drop&&!drop.id)drop.x=length(left)
- const on=kind==='menu'?drop&&!drop.id:kind?layout.zoom&&layout.focus==='Queue'&&q.tab===kind:k&&layout.focus==='Chief'
- left.push([text,k&&!on?`${color.bright};${color.pick}`:color.button],[' ',color.strip])
- })
+ const all=totals(q.app), length=row=>row.reduce((n,[text])=>n+size(text),0)
+ const brand=[' ◆ Buffet ',on('1;'+color.brand)], state=on(busy?color.good:waiting?color.warn:color.dim), rate=busy&&get('showSpeed')?speedParts(speed()).map(([t,c])=>[t,on(c)]):[]
+ // A fixed width, so the buttons beside it do not move while someone wants to click them.
+ if(rate.length)rate.push([' '.repeat(Math.max(1,22-length(rate))),color.strip])
+ const status=[[busy?`● ${busy} working`:waiting?`● ${waiting} PR waiting`:'○ idle',state],['  ',color.strip]]
+ const repo=[config.repo?` ${config.repo}  `:' no repo set  ',on(color.dim)], done=all&&all.done<all.total?[[`· ${Math.round(all.pct)}% done ${leftText(all,q.app.board.paused)}  `,on(color.brand)]]:[]
+ const menu=(name,rest)=>[` ${name} ▾ `,()=>toggle(rest),rest]
+ const views=['Tasks','Map','Usage','Graphs','Settings','Log'].map(name=>{const tab=name==='Map'?'Team':name;return [` ${name} `,()=>full(tab),tab]})
+ const buttons=[[' + Agent ',fill('/add ')],[' Chief ',()=>goTo('Chief')],...views], format=menu('Format',{}), other=menu('More',{more:true})
+ const need=list=>list.reduce((n,[t])=>n+t.length+1,0)
+ // A narrow window drops the repo name and the progress first. After that, the buttons that do not fit go into a menu.
+ const left=[[brand,repo,...status,...done,...rate],[brand,...status,...done,...rate],[brand,...status,...rate]].find(row=>length(row)+need(buttons)+need([format])<=w+1)
+  ??[[' ◆ ',on('1;'+color.brand)],[busy?`● ${busy}`:waiting?`● ${waiting} PR`:'○ idle',state],['  ',color.strip],...rate]
+ const spare=w+1-length(left)-need([format])
+ more=[]
+ if(need(buttons)>spare)while(buttons.length&&need(buttons)+need([other])>spare)more.unshift(buttons.pop())
+ for(const [k,[text,run,kind]] of [...buttons,...more.length?[other]:[],format].entries()){
+ const opens=typeof kind==='object', x=length(left)
+ if(x+text.length>w)break
+ hit(x,0,text.length,run,opens?'opens':undefined)
+ const mine=opens&&drop&&!drop.id&&drop.more===kind.more
+ if(mine)drop.x=x
+ const lit=opens?mine:kind?layout.zoom&&layout.focus==='Queue'&&q.tab===kind:k&&layout.focus==='Chief'
+ left.push([text,k&&!lit?`${color.bright};${color.pick}`:color.button],[' ',color.strip])
+ }
  const right=keysHint(['Tab','focus'],['/','commands'],['^C','stop']).map(([text,sgr])=>[text,on(sgr)])
  s.parts(0,0,left)
  if(length(left)+length(right)+3<=w)s.parts(w-length(right)-1,0,right)
@@ -178,43 +167,56 @@ export function startUI({config,home,panels,submit},terminal=process){
  tx=x+2
  for(const name of [...Object.keys(RANGES),...g.agent?[`Only ${g.agent}, show all`]:[]]){
  if(tx+size(name)+2>x+W-2)break
- const on=(g.range??'1 hour')===name
- hit(tx,y+2,size(name)+2,()=>{if(RANGES[name])g.range=name;else delete g.agent})
+ const on=rangeOf(g)===name
+ hit(tx,y+2,size(name)+2,()=>{if(RANGES[name]){g.range=name;g.from=get('graphRange')}else delete g.agent})
  s.put(tx,y+2,` ${name} `,on?`1;${accent};7`:color.dim);tx+=size(name)+3
  }
  rows.pop();rows.push(null,[])
  }
+ if(tab==='Settings'){
+ const v=settingsView(p.pick??={},inner,Math.max(1,H-2-rows.length),scroll.get('Queue'),focus)
+ for(const spot of v.hits)hit(x+2+spot.x,y+1+rows.length+spot.r,spot.w,()=>{if(!focus){layout.back=layout.focus;layout.focus='Queue'}settingClick(p.pick,spot,saved)})
+ scroll.set('Queue',v.from);rows.push(...v.rows)
+ const help=' ↑↓ choose  ←→ change  Enter type  r reset '
+ if(v.below>0&&W>24)s.put(x+2,y+H-1,` ↓ ${v.below} more `,color.warn)
+ if(focus&&W>help.length+16)s.put(x+W-2-help.length,y+H-1,help,color.dim)
+ }else{
  const waiting=p.waiting?.size?queueRows(p).map((r,k)=>[[(k?'  ':'● Buffet queue: ')+r,color.warn]]):[]
  const view=liveRows(panels,p,inner,H-2-rows.length-waiting.length)
  place([...waiting,...view.rows],view.tail)
- }
- const space=Math.max(0,H-2-rows.length)
+ }}
+ const space=Math.max(0,H-2-rows.length), held=hasWork(p)&&pausedFor(p)
  if(p.room){
  const list=roomRows(panels,p,inner)
  if(!list.length&&!p.talking)for(const [text,sgr] of [['Agents talk to each other here',color.bright],['Click here and type a topic, or use',color.dim],['/discuss TOPIC. @B1 asks one agent',color.dim]])list.push([[fit(text,inner),sgr]])
- if(p.talking)list.push([],[[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[fit(p.speaker?`${p.speaker} is writing…`:'reading…',inner-2),color.dim]])
+ if(p.talking)list.push([],[[spin(),accent],[fit(p.speaker?`${p.speaker} is writing…`:'reading…',inner-2),color.dim]])
  place(list,true)
  }else if(live){}
- else if(config.fields?.logs!==false&&!p.lines.length&&!p.proc&&!p.syncing&&p.provider&&space>=5){
+ else if(config.fields?.logs!==false&&!p.lines.length&&!held&&!p.proc&&!p.syncing&&p.provider&&space>=5){
  const text=p.chief?[['Talk to the Chief about anything',color.bright],['It plans tasks, picks agents and steers them',color.dim],['Try: build X, or put E3 before E4 on A1',color.dim]]:p.parent?[['Ready for work',color.bright],[`${p.parent} can hand it tasks`,color.dim],[`Spends ${usageName(p.provider)} usage`,color.dim],[ownFolder(p)?'Works in its own folder':'Works in the main folder',color.dim]]
  :[[`Talk to ${name}`,color.bright],['Chat, or ask it to run your sub agents',color.dim],['Press + to add a sub agent',color.dim]]
  while(rows.length<(H-2-text.length>>1))rows.push([])
  for(const [line,sgr] of text){const t=fit(line,inner);rows.push([[' '.repeat(inner-size(t)>>1),''],[t,sgr]])}
  }else if(config.fields?.logs!==false){
- const log=chatRows(p.lines.slice(-400),Math.max(1,inner),accent)
+ const log=chatRows(p.lines.slice(-get('chatLines')),Math.max(1,inner),accent)
  for(const m of p.queued??[])log.push([],[[fit(`Next: ${m}`,inner),color.dim]])
- if(p.proc||p.syncing||p.delegated?.size)log.push([[`${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[tick%10]} `,accent],[p.syncing?`${p.syncing}…`:p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',color.dim]])
+ if(p.proc||p.syncing||p.delegated?.size)log.push([[spin(),accent],[p.syncing?`${p.syncing}…`:p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',color.dim]])
+ if(p.proc&&get('showSpeed')){
+ const rate=speedParts(speed(b.id)), fits=[...log.at(-1),...rate].reduce((n,[t])=>n+size(t),2)<=inner
+ if(fits)log.at(-1).push(['  ',''],...rate);else log.push(rate)
+ }
+ if(held)log.push([[fit(`■ ${held}`,inner),color.warn]])
  place(log,true)
  }
  rows.slice(0,H-2).forEach((row,r)=>row&&s.parts(x+2,y+1+r,row,inner))
  }
  const formats=()=>{
  const ui={layout,panels,home,send,fill,float:id=>pop(layout,id),note:text=>{note=text},limit:p=>{const n=limitOf(p,config);return n?n.toLocaleString('en-US'):'none'}}
- return drop.id?panelItems(ui,drop.id,drop.page):formatItems(ui)
+ return drop.more?more.map(([name,run])=>({name:name.trim(),run})):drop.id?panelItems(ui,drop.id,drop.page):formatItems(ui)
  }
  // The dropdown under the Format button or a panel's settings button. Headings have nothing to choose.
  function drawDrop(s,w,h){
- if(drop?.id&&(!panels.has(drop.id)||panels.get(drop.id).closed))drop=null
+ if(drop?.id&&(!panels.has(drop.id)||panels.get(drop.id).closed)||drop?.more&&!more.length)drop=null
  if(!drop)return
  const items=formats(), col=Math.max(...items.map(m=>m.desc?size(m.name):0))+3
  const W=Math.min(w,Math.max(18,...items.map(m=>m.desc?col+size(m.desc):size(m.name)))+6), count=Math.min(items.length,h-5)
@@ -282,6 +284,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  const w=Math.max(20,o.columns||80),h=Math.max(8,o.rows||24)
  const s=frame(w,h), q=panels.get('Queue')
  hits=[]
+ paint()
  const ids=shown()
  if(ids.length&&!ids.includes(layout.focus)){layout.focus=ids.includes(layout.back)?layout.back:ids.find(id=>panels.get(id).provider)??ids[0];layout.zoom=false}
  place(ids,w)
@@ -317,7 +320,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  const resize=()=>{last='';o.write('\x1b[2J');draw()}
  o.on?.('resize',resize)
  function close(){
- clearInterval(timer)
+ clearTimeout(timer);clearTimeout(escape)
  i.off('data',receive);i.setRawMode(false);o.off?.('resize',resize)
  process.off('exit',close)
  o.write('\x1b[0m\x1b[?25h\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?1049l')
@@ -341,7 +344,8 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(pending.length<64)break
  pending='';break
  }
- if(pending==='\x1b'){escape=tick;break}
+ // A lone Esc clears the line. Wait a moment, because longer keys start with the same byte.
+ if(pending==='\x1b'){clearTimeout(escape);escape=setTimeout(()=>{if(pending!=='\x1b')return;pending='';if(drop)drop=null;else{line='';note='';const q=panels.get('Queue');if(q)q.status=''}draw()},200);break}
  const s=/^\x1b\[[0-?]*[ -/]*[@-~]/.exec(pending)?.[0]??pending[0]
  pending=pending.slice(s.length)
  if(s==='\x1b[200~')paste=true
@@ -363,6 +367,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(step){do drop.pick=(drop.pick+step+items.length)%items.length;while(!usable(items[drop.pick]));return}
  if(s==='\r'||s==='\n')return usable(items[drop.pick])&&choose(items[drop.pick])
  drop=null
+ }
+ if(!line&&onSettings()){
+ const used=settingKey(panels.get('Queue').pick??={},s,saved)
+ if(used===true)return
+ if(used){line=used;pick=0;return}
  }
  const options=suggest(line,panels,chatTarget())
  if(s==='+'&&!line){line='/add ';pick=0;return}
@@ -435,11 +444,12 @@ export function startUI({config,home,panels,submit},terminal=process){
  else if(op==='/prs')full('PRs')
  else if(op==='/tasks')full('Tasks')
  else if(op==='/usage')full('Usage')
+ else if(cmd==='/set'||cmd==='/settings')full('Settings')
  else if(op==='/graphs'){
  const q=panels.get('Queue'), rest=cmd.slice(8).trim(), g={...q.graph}, was=q.tab==='Graphs'&&layout.zoom
  for(const word of rest.replace(/(^| )(\d+) +(?=[mhd])/gi,'$1$2').split(/ +/).filter(Boolean)){
  const range=Object.keys(RANGES).find(r=>r.replace(' ','').startsWith(word.toLowerCase().replace(/^10m.*/,'10min'))), id=findPanel(panels,word)
- if(range)g.range=range
+ if(range){g.range=range;g.from=get('graphRange')}
  else if(word.toLowerCase()==='all')delete g.agent
  else if(id&&panels.get(id).provider)g.agent=id
  else throw note=`Use it like this: /graphs [10min|1hour|1day] [AGENT|all]`
@@ -457,12 +467,8 @@ export function startUI({config,home,panels,submit},terminal=process){
  else if(!s.includes('\x1b'))line+=s.replace(/[\x00-\x1f]/g,'')
  }
  draw()
- const timer=setInterval(()=>{
- tick++
- // A lone Esc clears the line. Wait a moment, because longer keys start with the same byte.
- if(pending==='\x1b'&&tick-escape>1){pending='';if(drop){drop=null;draw();return}line='';note='';const q=panels.get('Queue');if(q)q.status=''}
- draw()
- },120)
+ const loop=()=>{timer=setTimeout(()=>{tick++;draw();loop()},get('redraw'))}
+ loop()
  process.once('exit',close)
  i.on('data',receive)
  return close

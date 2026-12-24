@@ -9,6 +9,8 @@ import {boardRows} from './board.js'
 import {overall,progress,span,usageRows} from './forecast.js'
 import {keyRows,limitOf} from './keys.js'
 import {graphRows,sparkRows} from './graphs.js'
+import {hasWork,speedRows} from './usage-view.js'
+import {pausedFor} from './pace.js'
 const exec=promisify(execFile)
 const DAY=86400000
 export const repoFrom=url=>/github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(String(url).trim())?.[1]
@@ -52,6 +54,8 @@ export function doing(p){
 }
 export function stateOf(p,now=Date.now()){
  if(p.proc||p.syncing||p.delegated?.size)return {icon:'●',text:doing(p),time:p.started?elapsed(now-p.started):'',tone:color.good,active:true}
+ const held=hasWork(p)&&pausedFor(p,now)
+ if(held)return {icon:'!',text:held,time:'',tone:color.warn}
  if(p.quota===0)return {icon:'×',text:'out of usage',time:'',tone:color.bad}
  if(p.waiting)return {icon:'!',text:`${p.waiting} file${p.waiting===1?'':'s'} to bring over`,time:'',tone:color.warn}
  if(p.reported)return {icon:'√',text:'reported back',time:'',tone:color.good}
@@ -142,7 +146,7 @@ export function prRows(live,width,most=Infinity){
  }
  return rows
 }
-export const TABS=['All','Tasks','Team','Usage','Graphs','PRs','Log']
+export const TABS=['All','Tasks','Team','Usage','Graphs','PRs','Log','Settings']
 // How the board looks right now: the whole of it, and one running task.
 export const totals=(app,now=Date.now())=>app?.board.tasks.length?overall(app.board,app.forecast,app.engine.lanes(),now):null
 export const taskNow=(app,id,now=Date.now())=>{const t=id&&app?.board.tasks.find(t=>t.id===id);return t?.status==='running'?{...progress(t,now),task:t}:null}
@@ -156,7 +160,7 @@ export function liveRows(panels,queue,width,height,now=Date.now()){
  if(tab==='Help')return {rows:queue.help??[]}
  const app=queue.app, look=t=>progress(t,now)
  if(tab==='Tasks')return {rows:app?boardRows(app.board,panels,width,now,look):[]}
- if(tab==='Usage')return {rows:app?[...usageRows({state:app.forecast,panels,board:app.board,slots:app.engine.lanes(),pool:!!app.config.pool,limits:Object.fromEntries([...panels.values()].filter(p=>p.provider).map(p=>[p.id,limitOf(p,app.config)]).filter(([,n])=>n))},width,now),[],title('API keys'),...keyRows(app.auth,width)]:[]}
+ if(tab==='Usage')return {rows:app?[...speedRows(panels,width),[],...usageRows({state:app.forecast,panels,board:app.board,slots:app.engine.lanes(),pool:!!app.config.pool,limits:Object.fromEntries([...panels.values()].filter(p=>p.provider).map(p=>[p.id,limitOf(p,app.config)]).filter(([,n])=>n))},width,now),[],title('API keys'),...keyRows(app.auth,width)]:[]}
  if(tab==='Graphs')return {rows:graphRows(panels,queue.graph,width,height,now)}
  if(tab==='PRs')return {rows:prRows(queue.live,width)}
  if(tab==='Log')return {rows:events.length?logRows(panels,width):[[['Nothing yet',color.dim]]],tail:true}

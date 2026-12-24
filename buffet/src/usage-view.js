@@ -1,6 +1,8 @@
 // The Usage tab: how far along the work is, how long each plan lasts, and what every agent used today.
 import {color,tint,size,fit} from './render.js'
 import {accuracy,overall,runway,span} from './forecast.js'
+import {get,show} from './settings.js'
+import {pausedFor,speed} from './pace.js'
 const PLANS={claude:'Claude',openai:'Codex'}
 // Cut a row to the width, so nothing wraps in a narrow panel.
 export function trim(parts,width){
@@ -20,6 +22,22 @@ const bar=(pct,width,tone)=>{
 // The same colours as the bar on each agent's panel.
 const tone=left=>left>50?color.good:left>20?color.warn:color.bad
 export const tokens=n=>n<1000?`${n}`:n<999500?`${Math.round(n/1000)}k`:`${(n/1e6).toFixed(1).replace('.0','')}M`
+export const short=n=>n>=1000?n<10000?`${+(n/1000).toFixed(1)}k`:tokens(n):n>=10?String(Math.round(n)):String(+n.toPrecision(2))
+export const speedParts=s=>[['in ',color.dim],[`${short(s.in)}/s`,color.bright],[' out ',color.dim],[`${short(s.out)}/s`,color.bright]]
+// The speed limits in words, or nothing when none counts these tokens.
+export function limitText(way){
+ const counts=get('speedCounts'), set=[['speedTeam','team'],['speedAgent','each agent']].filter(([key])=>get(key))
+ return set.length&&[way,'both'].includes(counts)?`Limit: ${set.map(([key,who])=>`${who} ${show(key)}`).join(', ')}${counts==='both'?', in and out together':''}`:''
+}
+// How fast everyone goes right now, and the limits.
+export function speedRows(panels,width){
+ const row=(id,tint,s,held)=>[[id.padEnd(6)+' ',`1;${tint}`],...speedParts(s),...held?[[`  ${held}`,color.warn]]:[]], counts=get('speedCounts'), limit=limitText(counts==='in'?'in':'out')
+ const agents=[...panels.values()].filter(p=>p.provider).map(p=>[p,speed(p.id)]).filter(([p,s])=>p.proc||s.in||s.out)
+ return [[['Speed',color.bright],[`  average of the last ${show('speedWindow')}`,color.dim]],row('Team',color.brand,speed()),...agents.map(([p,s])=>row(p.id,tint(p),s,hasWork(p)&&pausedFor(p))),
+  [[limit?`${limit}${counts==='both'?'':`, counts tokens ${counts}`}`:'No speed limit. The Settings tab can set one',limit?'':color.dim]]].map(r=>trim(r,width))
+}
+// Only an agent with something to do is held back by a limit.
+export const hasWork=p=>!!(p.proc||p.queued?.length)
 const whole=n=>Number.isFinite(n)&&n>0?Math.round(n):0
 const today=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 const plural=(n,name)=>`${n} ${name}${n===1?'':'s'}`
@@ -69,6 +87,14 @@ function agentRows(panels,limits,now){
    ...cap?[[`  ${Math.floor(share*100)}% of ${tokens(cap)} limit`,share>=1?color.bad:share>=.8?color.warn:color.dim]]:[]])
  }
  return rows.length?rows:[[['No work yet today',color.dim]]]
+}
+// One warning when a plan first falls below the user's mark. `low` remembers which ones did, until they are above it again.
+export function planWarning(low,provider,left){
+ const at=get('warnAt')
+ if(!(at&&left<at)){low.delete(provider);return}
+ if(low.has(provider))return
+ low.add(provider)
+ return `${PLANS[provider]} has only ${Math.floor(left)}% of its plan left`
 }
 export function usageRows(ctx,width,now=Date.now()){
  const wide=Math.min(24,Math.max(4,width-34)), title=text=>[[text,color.bright]]
