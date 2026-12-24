@@ -77,9 +77,16 @@ export function set(key,text){
  else if(s.type==='switch')v={on:true,yes:true,true:true,off:false,no:false,false:false}[t]
  else if(s.type==='choice')v=s.options.find(o=>words(o)===words(t))
  else if(s.off&&['off','no limit','none','0'].includes(t))v=0
- else{const m=/^(\d+(?:[.,]\d+)?)\s*([km]?)\s*(?:\/s|%|s|ms|min|rows)?$/.exec(t);if(m)v=Math.round(+m[1].replace(',','.')*({k:1e3,m:1e6}[m[2]]??1)*100)/100}
- if(!valid(s,v))return s.type==='switch'?`${s.name} is on or off`:s.type==='choice'?`${s.name} can be ${s.options.join(', ')}`:`${s.name} goes from ${s.min.toLocaleString('en-US')} to ${s.max.toLocaleString('en-US')}${s.off?', or off':''}`
- if(s.type==='number'&&!Number.isInteger(v))v=Math.round(v)
+ else{
+  // "500,000" has thousands commas, as Buffet shows them, and "1,5m" a decimal one.
+  const m=/^(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(?:([km]?)\s*(\/s)?|(%|s|ms|min|rows))$/.exec(t), unit=m?.[3]??m?.[4], own=s.unit.trim()
+  if(m&&(!unit||unit===own||unit==='min'&&own==='s')){
+   const n=+(/,\d{3}(?!\d)/.test(m[1])?m[1].replaceAll(',',''):m[1].replace(',','.'))*({k:1e3,m:1e6}[m[2]]??1)*(unit==='min'&&own==='s'?60:1)
+   // What rounds to nothing is not "no limit".
+   v=n&&!Math.round(n)?NaN:Math.round(n)
+  }
+ }
+ if(!valid(s,v))return s.type==='switch'?`${s.name} is on or off`:s.type==='choice'?`${s.name} can be ${s.options.join(', ')}`:`${s.name} goes from ${s.min.toLocaleString('en-US')} to ${s.max.toLocaleString('en-US')}${s.unit}${s.off?', or off':''}`
  if(s.root)config[key]=v
  else if(v===s.def)delete config.settings?.[key]
  else (config.settings??={})[key]=v
@@ -90,7 +97,9 @@ export function step(key,by){
  if(s.type==='switch')return set(key,v?'off':'on')
  if(s.type==='choice')return set(key,s.options[(s.options.indexOf(v)+by+s.options.length)%s.options.length])
  // Big limits move by about a tenth, so they do not take a thousand key presses.
- const size=Math.max(s.step,s.max>=1e5&&v?10**Math.floor(Math.log10(v)):0), next=Math.min(s.max,Math.max(s.off?0:s.min,v+by*size))
+ const big=s.max>=1e5&&v>0, size=Math.max(s.step,big?10**Math.floor(Math.log10(by<0?v-1:v)):0)
+ // Going down stops at the smallest limit. One step more would lift it.
+ const next=Math.min(s.max,Math.max(!s.off?s.min:big?Math.min(v,s.step):0,v+by*size))
  return set(key,next)
 }
 export function resetSettings(){for(const s of SETTINGS)if(s.root)delete config[s.key];delete config.settings}
