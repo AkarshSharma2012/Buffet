@@ -4,7 +4,8 @@ import {Script} from 'node:vm'
 import os from 'node:os'
 import {modelArgs,effortArgs,speedEnv} from './models.js'
 import {note} from './log.js'
-import {amounts,spend} from './chat.js'
+import {amounts,ease,spend} from './chat.js'
+import {limitHit} from './keys.js'
 
 export function clean(text){
  if(typeof text!=='string'||!text.trim()||text.length>10000)throw Error('unsafe content')
@@ -32,6 +33,15 @@ export function meter(config,agents,signal,run=promisify(execFile),budget={left:
  signal.throwIfAborted()
  if(!agents.includes(agent)||agent.quota===0||!(agent.left>0&&budget.left>0)||!['openai','claude'].includes(agent.provider))throw Error('budget or provider')
  const prompt='Return only JSON, no markdown. '+clean(JSON.stringify(task))
+ // Someone else's grant is not part of the limits here.
+ if(!agent.shared){
+  agent.halt=false
+  if(!await ease(agent,signal))throw Error('stopped')
+  signal.throwIfAborted()
+  const full=limitHit(agent,config)
+  if(full)throw Error(full)
+ }
+ if(!(agent.left>0&&budget.left>0))throw Error('budget or provider')
  budget.left--;agent.left--
  const {stdout}=agent.shared?await config.share.run(agent.provider,prompt,signal):await run('jcode',[
    '--provider',agent.provider,...modelArgs(agent),'--tool-profile','none','--quiet','run','--ndjson',...effortArgs(agent),'--',prompt

@@ -4,9 +4,11 @@ import {newForecast,sample} from '../src/forecast.js'
 import {newEngine,today} from '../src/engine.js'
 import {allowed,newChief,parseCommands,snapshot} from '../src/chief.js'
 import {newControl} from '../src/control.js'
-import {addSub,message} from '../src/team.js'
+import {addSub,message,stopAgent} from '../src/team.js'
 import {liveRows,treeRows} from '../src/live.js'
 import {size} from '../src/render.js'
+import {count,rows} from '../src/stats.js'
+import {set} from '../src/settings.js'
 const wait=async(ok,why)=>{for(let k=0;k<400;k++){if(ok())return;await new Promise(r=>setTimeout(r,5))}assert.fail(why)}
 function setup(answer,config={}){
  const panels=new Map([['Chief',{id:'Chief',chief:true,provider:'claude',model:'claude-sonnet-5-6',lines:[]}],['A1',{id:'A1',provider:'openai',model:'gpt-6.2-sol',quota:60,lines:[]}],['B1',{id:'B1',provider:'claude',model:'claude-opus-5-6',quota:70,lines:[]}],['Queue',{id:'Queue',lines:[]}]])
@@ -169,3 +171,19 @@ assert.equal(s.board.tasks[0].note,'needs /bring B1.1')
 addTask(s.board,{title:'First',agent:'B1.1'});Object.assign(s.board.tasks[1],{status:'paused',held:'B1.1'});s.engine.pump()
 assert.equal(s.board.tasks[0].note,'after E2 on B1.1')
 kept.waiting=0;s.engine.pump();await wait(()=>s.board.tasks[0].status==='done','starts once the files are gone')
+
+// The speed limits hold every turn back: messages, tasks, the Chief, the team chat and helpers. Each can be stopped while it waits.
+const nap=ms=>new Promise(r=>setTimeout(r,ms))
+s=setup(p=>p.chief?'Hi.':'ok',{settings:{speedTeam:5}});count('A1',{out:3000})
+const slowOne=s.panels.get('B1'), slowSub=s.panels.get('B1.1');slowOne.waited=message(s.panels,slowOne,'hello',s.engine.send);s.cmd('/task small @B1.1 job');s.chief.tell('hey');s.cmd('/merge which?')
+await wait(()=>/^waiting \d+s, team over 5 tokens a second$/.test(slowOne.syncing)&&slowSub.syncing&&s.chief.panel.syncing,'they wait')
+assert.deepEqual(slowOne.lines,['❯ hello']);await nap(300);assert.equal(s.log.length,0)
+s.control.stopSide();stopAgent(s.panels,slowOne);s.cmd('/pause E1');await slowOne.waited
+await wait(()=>findTask(s.board,'E1').status==='paused','a waiting task pauses');assert.equal(slowOne.syncing,null);assert.equal(slowOne.lines.at(-1),'■ stopped')
+// Without the limit it goes on by itself, and the time it waited is not part of the task.
+s.cmd('/go E1');await wait(()=>slowSub.syncing,'waits again');await nap(400);set('speedTeam','off')
+await wait(()=>findTask(s.board,'E1').status==='done','goes on');const e=findTask(s.board,'E1');assert.ok(e.ended-e.started<250,`${e.ended-e.started}`)
+await wait(()=>s.log.some(l=>l.id==='Chief'),'the Chief too');assert.ok(!s.log.some(l=>/hello$|which/.test(l.text)));rows.length=0
+// When the team's day is used up, tasks wait and say why.
+s=setup(()=>'ok',{settings:{teamDaily:100}});count('A1',{in:100});s.cmd('/task small x');await nap(20)
+assert.equal(s.log.length,0);assert.equal(s.board.tasks[0].note,'team limit for today reached');set('teamDaily','off');s.engine.pump();await wait(()=>s.board.tasks[0].status==='done','goes on');rows.length=0

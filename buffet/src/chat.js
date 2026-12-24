@@ -1,10 +1,13 @@
 // Direct conversation with one agent, like a normal jcode prompt.
 // Each panel keeps its own jcode session so follow-ups have context.
 import {spawn,spawnSync} from 'node:child_process'
+import {setTimeout as delay} from 'node:timers/promises'
 import {modelArgs,effortArgs,speedEnv} from './models.js'
 import {record} from './log.js'
 import {count} from './stats.js'
 import {KEY_PROVIDERS} from './keys.js'
+import {pausedFor} from './pace.js'
+import {get} from './settings.js'
 // The most telling part of a tool call, such as the command or the file.
 function detail(raw){
  try{
@@ -68,10 +71,33 @@ export function parseEvent(panel,raw){
  else if(event.type==='service_tier'&&panel.speed&&typeof event.tier==='string')record(panel.id,'info',`Ran at ${event.tier} speed`)
  else if(event.type==='tool_done'&&event.error){panel.lines.push(`\u2717 ${event.name} failed`);record(panel.id,'fail',`${event.name} failed: ${typeof event.error==='string'?event.error:''}`);panel.reply=null}
  else if(event.type==='error'&&typeof event.message==='string'){panel.lines.push(`\u2717 ${event.message.split('\n')[0].slice(0,200)}`);record(panel.id,'fail',event.message);panel.reply=null}
+ return event
 }
-// Resolves with the exit code, or -1 when stopped. `show` is the line displayed for the message, or null for none.
-export function chat(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcode',spawnFn=spawn}={}){
+// Hold back while the speed limits say so. False when the agent was stopped meanwhile. `onWait` hears how long it took.
+export async function ease(panel,signal){
+ let why,at=Date.now()
+ while(!panel.halt&&!signal?.aborted&&(why=pausedFor(panel))){
+  panel.syncing=why
+  await delay(200)
+  const now=Date.now();panel.onWait?.(now-at);at=now
+ }
+ panel.syncing=null
+ return !panel.halt
+}
+// One turn. Resolves with the exit code, or -1 when stopped. `show` is the line displayed for the message, or null for none.
+// A turn that is cut short for being too fast goes on in the same session, so to everyone else it is still one turn.
+// `full` says after each model request whether a limit for the day ends the turn for good.
+export async function chat(panel,text,opts={}){
  if(panel.proc)throw Error('busy')
+ for(let say=text,more=opts;;say='Go on where you stopped.',more={...opts,show:null}){
+  const {code,cut}=await run(panel,say,more)
+  if(!cut)return code
+  await panel.ending
+  if(cut==='full')return panel.halt?-1:1
+  if(!await ease(panel))return -1
+ }
+}
+async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcode',spawnFn=spawn,full}){
  if(show!=null)panel.lines.push(show)
  panel.started=Date.now()
  panel.tool=null
@@ -83,28 +109,47 @@ export function chat(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jc
  args.push('--',text)
  const proc=spawnFn(bin,args,{...speedEnv(panel),cwd,windowsHide:true,detached:process.platform!=='win32'})
  panel.proc=proc
- let buffer=''
+ let buffer='',more=false,ended=false,cut
+ // Between two model requests is the one good moment to end a turn. After its last request it is over anyway.
+ const look=()=>{
+  if(panel.proc!==proc)return
+  const over=full?.(panel), fast=over||get('speedAction')!=='stop'||!panel.session?null:pausedFor(panel)
+  if(!over&&!fast)return
+  cut=over?'full':'fast'
+  panel.halt=false
+  if(over)panel.lines.push(`\u2717 ${over}`);else panel.syncing=fast
+  usedToday(panel).ms+=whole(Date.now()-panel.started)
+  record(panel.id,over?'fail':'info',over?`Stopped: ${over}`:`Stopped for now: ${fast}`)
+  end(panel)
+ }
+ const follow=event=>{
+  if(event?.phase==='sending request')more=ended=false
+  else if(event?.type==='tool_start')more=true
+  // Some models report their tokens before the end of a request and some after it, so wait a moment for them.
+  else if(event?.type==='message_end'){ended=true;if(more)setTimeout(look,200)}
+  else if(event?.type==='tokens'&&more&&ended)look()
+ }
  proc.stdout.setEncoding?.('utf8')
  proc.stdout.on('data',chunk=>{
   if(panel.proc!==proc)return
   buffer+=chunk
   let nl
-  while((nl=buffer.indexOf('\n'))>=0){
+  while(panel.proc===proc&&(nl=buffer.indexOf('\n'))>=0){
    const raw=buffer.slice(0,nl).trim();buffer=buffer.slice(nl+1)
-   if(raw){parseEvent(panel,raw);if(/"type":"(text_|tool_)/.test(raw))panel.thinking=false}
+   if(raw){follow(parseEvent(panel,raw));if(/"type":"(text_|tool_)/.test(raw))panel.thinking=false}
   }
  })
  proc.stderr?.on('data',()=>{})
  return new Promise(resolve=>{
   const finish=code=>{
-   if(panel.proc!==proc)return resolve(-1)
+   if(panel.proc!==proc)return resolve({code:-1,cut})
    if(buffer.trim())parseEvent(panel,buffer.trim())
    panel.proc=null;panel.reply=null;panel.thinking=false
    if(code)panel.lines.push(`\u2717 jcode exited with code ${code}. Check that you are logged in for ${panel.provider}`)
    const k=n=>n>=1000?`${Math.round(n/1000)}k`:String(n), used=panel.spent, t=usedToday(panel)
    t.tasks++;t.ms+=whole(Date.now()-panel.started)
    record(panel.id,code?'fail':'done',`${code?`Failed with code ${code}`:'Finished'} in ${Math.round((Date.now()-panel.started)/1000)}s${used?`, ${k(used.in)} tokens in and ${k(used.out)} out`:''}`)
-   resolve(code)
+   resolve({code})
   }
   proc.on('close',finish)
   proc.on('error',()=>{panel.lines.push('\u2717 Could not start jcode. Is it installed and on PATH?');finish(1)})
@@ -135,12 +180,15 @@ export function endAll(procs){
  if(live.length&&process.platform==='win32')spawnSync('powershell.exe',sweep(...live.map(p=>p.pid)),{windowsHide:true,stdio:'ignore',timeout:8000})
  else live.forEach(endProcess)
 }
-export function stopChat(panel){
- // Still getting its folder ready: tell that step not to go on.
- if(!panel.proc){panel.halt=true;return false}
+function end(panel){
  const proc=panel.closing=panel.proc
  panel.ending=endProcess(proc).then(()=>{if(panel.closing===proc)panel.closing=null})
  panel.proc=null;panel.reply=null;panel.thinking=false
+}
+export function stopChat(panel){
+ // Getting its folder ready, or waiting for the speed to drop: tell that step not to go on.
+ if(!panel.proc){panel.halt=true;return false}
+ end(panel)
  panel.lines.push('\u25a0 stopped')
  record(panel.id,'stop','Stopped')
  return true
