@@ -9,8 +9,7 @@ import {boardRows} from './board.js'
 import {overall,progress,span,usageRows} from './forecast.js'
 import {keyRows,limitOf} from './keys.js'
 import {graphRows,sparkRows} from './graphs.js'
-import {hasWork,speedRows} from './usage-view.js'
-import {pausedFor} from './pace.js'
+import {heldBack,speedRows} from './usage-view.js'
 const exec=promisify(execFile)
 const DAY=86400000
 export const repoFrom=url=>/github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(String(url).trim())?.[1]
@@ -53,9 +52,8 @@ export function doing(p){
  return p.tasked==='Chat'?'in team chat':work
 }
 export function stateOf(p,now=Date.now()){
+ if(heldBack(p))return {icon:'!',text:p.syncing,time:'',tone:color.warn,active:true}
  if(p.proc||p.syncing||p.delegated?.size)return {icon:'●',text:doing(p),time:p.started?elapsed(now-p.started):'',tone:color.good,active:true}
- const held=hasWork(p)&&pausedFor(p,now)
- if(held)return {icon:'!',text:held,time:'',tone:color.warn}
  if(p.quota===0)return {icon:'×',text:'out of usage',time:'',tone:color.bad}
  if(p.waiting)return {icon:'!',text:`${p.waiting} file${p.waiting===1?'':'s'} to bring over`,time:'',tone:color.warn}
  if(p.reported)return {icon:'√',text:'reported back',time:'',tone:color.good}

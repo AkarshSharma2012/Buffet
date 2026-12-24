@@ -32,12 +32,12 @@ export function limitText(way){
 // How fast everyone goes right now, and the limits.
 export function speedRows(panels,width){
  const row=(id,tint,s,held)=>[[id.padEnd(6)+' ',`1;${tint}`],...speedParts(s),...held?[[`  ${held}`,color.warn]]:[]], counts=get('speedCounts'), limit=limitText(counts==='in'?'in':'out')
- const agents=[...panels.values()].filter(p=>p.provider).map(p=>[p,speed(p.id)]).filter(([p,s])=>p.proc||s.in||s.out)
- return [[['Speed',color.bright],[`  average of the last ${show('speedWindow')}`,color.dim]],row('Team',color.brand,speed()),...agents.map(([p,s])=>row(p.id,tint(p),s,hasWork(p)&&pausedFor(p))),
+ const agents=[...panels.values()].filter(p=>p.provider).map(p=>[p,speed(p.id)]).filter(([p,s])=>p.proc||p.syncing||s.in||s.out)
+ return [[['Speed',color.bright],[`  average of the last ${show('speedWindow')}`,color.dim]],row('Team',color.brand,speed()),...agents.map(([p,s])=>row(p.id,tint(p),s,heldBack(p)&&p.syncing)),
   [[limit?`${limit}${counts==='both'?'':`, counts tokens ${counts}`}`:'No speed limit. The Settings tab can set one',limit?'':color.dim]]].map(r=>trim(r,width))
 }
-// Only an agent with something to do is held back by a limit.
-export const hasWork=p=>!!(p.proc||p.queued?.length)
+// An agent that waits for the speed limit says so in the same field as other waits.
+export const heldBack=p=>!!p.syncing&&!!pausedFor(p)
 const whole=n=>Number.isFinite(n)&&n>0?Math.round(n):0
 const today=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 const plural=(n,name)=>`${n} ${name}${n===1?'':'s'}`

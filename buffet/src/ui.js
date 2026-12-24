@@ -18,10 +18,10 @@ import {ownFolder} from './folders.js'
 import {limitOf} from './keys.js'
 import {paid} from './router.js'
 import {today} from './engine.js'
-import {hasWork,speedParts,tokens} from './usage-view.js'
+import {heldBack,speedParts,tokens} from './usage-view.js'
 import {get} from './settings.js'
 import {settingClick,settingKey,settingsView} from './settings-view.js'
-import {pausedFor,speed} from './pace.js'
+import {speed} from './pace.js'
 import {color,tint,label,clean,size,fit,wrap,chatRows,frame,paint} from './render.js'
 export {tiles,wrap}
 export function queueRows(panel,now=Date.now()){
@@ -185,14 +185,14 @@ export function startUI({config,home,panels,submit},terminal=process){
  const view=liveRows(panels,p,inner,H-2-rows.length-waiting.length)
  place([...waiting,...view.rows],view.tail)
  }}
- const space=Math.max(0,H-2-rows.length), held=hasWork(p)&&pausedFor(p)
+ const space=Math.max(0,H-2-rows.length)
  if(p.room){
  const list=roomRows(panels,p,inner)
  if(!list.length&&!p.talking)for(const [text,sgr] of [['Agents talk to each other here',color.bright],['Click here and type a topic, or use',color.dim],['/discuss TOPIC. @B1 asks one agent',color.dim]])list.push([[fit(text,inner),sgr]])
  if(p.talking)list.push([],[[spin(),accent],[fit(p.speaker?`${p.speaker} is writing…`:'reading…',inner-2),color.dim]])
  place(list,true)
  }else if(live){}
- else if(config.fields?.logs!==false&&!p.lines.length&&!held&&!p.proc&&!p.syncing&&p.provider&&space>=5){
+ else if(config.fields?.logs!==false&&!p.lines.length&&!p.proc&&!p.syncing&&p.provider&&space>=5){
  const text=p.chief?[['Talk to the Chief about anything',color.bright],['It plans tasks, picks agents and steers them',color.dim],['Try: build X, or put E3 before E4 on A1',color.dim]]:p.parent?[['Ready for work',color.bright],[`${p.parent} can hand it tasks`,color.dim],[`Spends ${usageName(p.provider)} usage`,color.dim],[ownFolder(p)?'Works in its own folder':'Works in the main folder',color.dim]]
  :[[`Talk to ${name}`,color.bright],['Chat, or ask it to run your sub agents',color.dim],['Press + to add a sub agent',color.dim]]
  while(rows.length<(H-2-text.length>>1))rows.push([])
@@ -200,12 +200,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  }else if(config.fields?.logs!==false){
  const log=chatRows(p.lines.slice(-get('chatLines')),Math.max(1,inner),accent)
  for(const m of p.queued??[])log.push([],[[fit(`Next: ${m}`,inner),color.dim]])
- if(p.proc||p.syncing||p.delegated?.size)log.push([[spin(),accent],[p.syncing?`${p.syncing}…`:p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',color.dim]])
- if(p.proc&&get('showSpeed')){
+ if(p.proc||p.syncing||p.delegated?.size)log.push([[spin(),accent],[p.syncing?`${p.syncing}…`:p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',heldBack(p)?color.warn:color.dim]])
+ if((p.proc||p.syncing)&&get('showSpeed')){
  const rate=speedParts(speed(b.id)), fits=[...log.at(-1),...rate].reduce((n,[t])=>n+size(t),2)<=inner
  if(fits)log.at(-1).push(['  ',''],...rate);else log.push(rate)
  }
- if(held)log.push([[fit(`■ ${held}`,inner),color.warn]])
  place(log,true)
  }
  rows.slice(0,H-2).forEach((row,r)=>row&&s.parts(x+2,y+1+r,row,inner))
