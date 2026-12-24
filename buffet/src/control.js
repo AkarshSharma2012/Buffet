@@ -172,7 +172,7 @@ export function newControl(app){
    return done(get('pool')?'Claude and Codex usage is pooled. An agent whose plan runs low moves to the other one':'Pooling is off. Agents stay on their own plan')
   },
   limit:text=>{
-   const [id,amount]=text.split(/ +/)
+   const [,id,amount]=/^(\S+)\s+(.+)$/.exec(text.trim())??[]
    if(!id||!amount)return fail('Say who and how much, such as /limit B1.1 200k, /limit B1.1 off, or /limit B1.1 reset')
    const p=agent(id), reset=/^(reset|default)$/i.test(amount), n=reset?null:parseTokens(amount)
    if(n===undefined||Number.isNaN(n))return fail('Give a number of tokens a day, such as 200k or 1.5m, or off')
