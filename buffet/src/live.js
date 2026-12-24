@@ -161,7 +161,7 @@ export function liveRows(panels,queue,width,height,now=Date.now()){
  if(tab==='PRs')return {rows:prRows(queue.live,width)}
  if(tab==='Log')return {rows:events.length?logRows(panels,width):[[['Nothing yet',color.dim]]],tail:true}
  const extra=[...talking,...build], full=tab==='Team'&&mapRows(panels,width,height-extra.length-4,now)
- const top=[...(full||treeRows(panels,width,now)),...extra], spark=tab==='All'&&height>=24?sparkRows(width,now):[]
+ const top=[...(full||treeRows(panels,width,now)),...extra], spark=tab==='All'&&height>=14?sparkRows(width,now):[]
  if(spark.length)top.push([],...spark)
  if(tab==='All'&&app?.board.tasks.length)top.push([],title('Tasks'),...boardRows(app.board,panels,width,now,look).slice(0,Math.max(4,height>>2)))
  if(tab==='All')top.push([],title('Pull requests'),...prRows(queue.live,width,height>=30?6:3))
