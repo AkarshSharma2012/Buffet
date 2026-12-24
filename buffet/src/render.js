@@ -82,6 +82,14 @@ export function reply(text,width,accent){
  }
  return rows
 }
+// Long chats are drawn many times a second, so keep the rows of a message for as long as it is being shown.
+let fresh=new Map(), older=fresh, since=0
+function kept(line,width,accent){
+ if(Date.now()-since>3000){older=fresh;fresh=new Map();since=Date.now()}
+ const key=`${width} ${accent} ${get('theme')} ${line}`, rows=fresh.get(key)??older.get(key)??reply(line,width,accent)
+ fresh.set(key,rows)
+ return rows
+}
 export function chatRows(lines,width,accent){
  const rows=[], gap=()=>{if(rows.length&&rows.at(-1).length)rows.push([])}
  let tools=[]
@@ -105,7 +113,7 @@ export function chatRows(lines,width,accent){
   else if(/^[→←] /.test(line))rows.push(...hang([line.slice(0,2),accent],[[line.slice(2),color.dim]],width))
   else if(line.startsWith('✗'))rows.push(...flow([[line,color.bad]],width))
   else if(line.startsWith('■'))rows.push(...flow([[line,color.warn]],width))
-  else rows.push(...reply(line,width,accent))
+  else for(const row of kept(line,width,accent))rows.push(row)
  }
  flush()
  return rows
