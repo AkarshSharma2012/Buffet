@@ -43,14 +43,17 @@ export function findModel(text){
  const all=['claude','openai'].flatMap(modelsFor)
  return all.find(m=>m.id.toLowerCase()===String(text).trim().toLowerCase())??all.find(m=>m.newest&&m.family===want)??all.find(m=>plain(m.name)===want)
 }
-export async function loadModels(run=promisify(execFile)){
- await Promise.all(['claude','openai'].map(async provider=>{
+// True when at least one list came back. `failed` hears why one did not.
+export async function loadModels(run=promisify(execFile),failed){
+ const got=await Promise.all(['claude','openai'].map(async provider=>{
   try{
    const {stdout}=await run('jcode',['--provider',provider,'model','list'],{timeout:30000,windowsHide:true})
    const ids=stdout.split(/\r?\n/).map(l=>l.trim()).filter(l=>validModel(l)&&/^(claude|gpt|o\d|codex)/.test(l))
    if(ids.length)catalog[provider]=ids
-  }catch{}
+   return ids.length>0
+  }catch(error){failed?.(error)}
  }))
+ return got.some(Boolean)
 }
 export const modelArgs=agent=>{const id=agent.model??DEFAULT[agent.provider];return id?['--model',id]:[]}
 export const effortArgs=agent=>EFFORTS.includes(agent.effort)?['--effort',agent.effort]:[]
