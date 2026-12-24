@@ -1,8 +1,9 @@
 // How far along the work is, how long it still takes, and how long each plan lasts.
 // Every number comes from finished tasks and usage readings. When there are too few, the result says so.
 export {usageRows} from './usage-view.js'
+import {get} from './settings.js'
 const MIN=60000, HOUR=60*MIN, KEEP=400, READINGS=600
-const PRIOR={small:3*MIN,medium:8*MIN,large:20*MIN}
+const PRIOR={small:'minSmall',medium:'minMedium',large:'minLarge'}
 const EFFORT={low:.7,medium:1,high:1.4,xhigh:1.8,max:2.5}
 const pick=(table,key,other)=>Object.hasOwn(table,key??'')?table[key]:other
 const clamp=(n,low,high)=>Math.min(high,Math.max(low,n))
@@ -68,7 +69,7 @@ function quantile(items,q){
 const median=values=>quantile(values.toSorted((a,b)=>a-b).map(v=>({v,w:1})),.5)
 const mix=(a,b,share)=>Math.exp(Math.log(a)*share+Math.log(b)*(1-share))
 export function guess(state,{size,kind,model,effort}={}){
- const start=pick(PRIOR,size,PRIOR.medium)*pick(EFFORT,effort,1), wanted=Object.hasOwn(PRIOR,size??'')?size:'medium'
+ const start=get(pick(PRIOR,size,PRIOR.medium))*MIN*pick(EFFORT,effort,1), wanted=Object.hasOwn(PRIOR,size??'')?size:'medium'
  // A failed task says nothing about how long a finished one takes.
  const like=list(state?.history).filter(h=>h.ok&&h.size===wanted), n=like.length
  if(!n)return {ms:start,low:start/2,high:start*2,samples:0,basis:'starting guess, no finished tasks like this yet'}

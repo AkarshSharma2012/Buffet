@@ -1,6 +1,7 @@
 // The task board: what is to be done, in which order and by whom. Pure state, so nothing here starts an agent.
 // The board is saved to disk and agents write plans for it, so both are read as untrusted.
 import {color,tint,size,fit} from './render.js'
+import {get} from './settings.js'
 const OPEN=200, TITLE=120, TEXT=20000
 const SIZES=['small','medium','large'], KINDS=['code','design','research','test','review','write','other']
 const STATUSES=['waiting','running','done','failed','paused']
@@ -9,7 +10,7 @@ const flat=(value,most)=>typeof value==='string'?[...value.slice(0,most*8).repla
 const body=value=>typeof value==='string'?value.replace(/\0/g,'').trim():''
 const pickOf=(list,value,other)=>{const v=typeof value==='string'?value.trim().toLowerCase():'';return list.includes(v)?v:other}
 const numeric=value=>typeof value==='number'?value:typeof value==='string'&&value.trim()?Number(value):NaN
-const clampPriority=value=>{const n=numeric(value);return Number.isNaN(n)?3:Math.min(5,Math.max(1,Math.round(n)))}
+const clampPriority=value=>{const n=numeric(value);return Number.isNaN(n)?get('priority'):Math.min(5,Math.max(1,Math.round(n)))}
 const agentOf=value=>typeof value==='string'&&/^[a-z]{1,3}\d{1,3}(\.\d{1,3})?$/i.test(value.trim())?value.trim().toUpperCase():undefined
 const listOf=value=>value==null||value===''?[]:Array.isArray(value)?value:[value]
 const number=id=>Number(id.slice(1))
@@ -71,7 +72,7 @@ export function addTask(board,{title,text,priority,size,kind,after,agent,swarm}=
  const who=agentOf(agent)
  if(agent!=null&&agent!==''&&!who)throw Error(`There is no agent called ${flat(String(agent),20)}`)
  const wait=deps(board,after), group=flat(swarm,20)
- const task={id:`E${board.next}`,title:name,text:words||name,priority:clampPriority(priority),size:pickOf(SIZES,size,'medium'),kind:pickOf(KINDS,kind,'other'),
+ const task={id:`E${board.next}`,title:name,text:words||name,priority:clampPriority(priority),size:pickOf(SIZES,size,get('size')),kind:pickOf(KINDS,kind,'other'),
   after:wait,status:'waiting',...who&&{agent:who,pinned:true},...group&&{swarm:group},added:now,tries:0}
  // With nothing else open this starts a new job, so progress counts from here.
  if(!board.tasks.some(t=>['waiting','running','paused'].includes(t.status)))board.since=now

@@ -1,5 +1,6 @@
 // Decides which agent should get a task, and when an agent should move to the other plan.
 import {KEY_PROVIDERS} from './keys.js'
+import {get} from './settings.js'
 const FAMILIES={
  haiku:{tier:1,good:['write','test']},luna:{tier:1,good:['write','test']},
  sonnet:{tier:2,good:['code','test','write']},terra:{tier:2,good:['code','test','write']},
@@ -68,7 +69,7 @@ export function score(task,panel,ctx={}){
  points+=past(panel,ctx.record)*10
  const left=leftOf(panel,ctx)
  points+=left===undefined?5:left/10
- if(left<5)points-=50
+ if(left<get('lowPlan'))points-=50
  // Orchestrators stay free to talk with the user.
  if(panel.parent)points+=6
  return points
@@ -84,7 +85,7 @@ export function choose(task,panels,ctx={}){
   return agent&&canWork(agent,ctx)?{agent,why:`picked for this task${usage(agent)}`}:null
  }
  let best,top=-Infinity
- const keys=!all.some(p=>!p.chief&&!p.closed&&!paid(p)&&!(leftOf(p,ctx)<5)&&!ctx.limited?.(p))
+ const keys=!all.some(p=>!p.chief&&!p.closed&&!paid(p)&&!(leftOf(p,ctx)<get('lowPlan'))&&!ctx.limited?.(p))
  const free=all.filter(p=>!p.chief&&canWork(p,ctx)&&(keys||!paid(p)))
  for(const p of free){const points=score(task,p,ctx);if(points>top){top=points;best=p}}
  if(!best)return null
@@ -104,7 +105,7 @@ export function poolMove(panel,ctx={}){
  if(!own(PLANS,panel?.provider)||panel.shared)return null
  const provider=panel.provider==='claude'?'openai':'claude', from=PLANS[panel.provider], to=PLANS[provider]
  const mine=leftOf(panel,ctx), theirs=percent(ctx.forecast?.[provider]?.left), plan=ctx.forecast?.[panel.provider]
- if(mine===undefined||theirs===undefined||theirs-mine<10)return null
+ if(mine===undefined||theirs===undefined||theirs-mine<Math.max(1,get('poolGap')))return null // level plans would send it back and forth
  const early=Number.isFinite(plan?.emptyAt)&&Number.isFinite(plan.resetsAt)&&plan.resetsAt-plan.emptyAt>HOUR
  if(mine>3&&!early)return null
  const model=modelOf(panel), family=familyOf(model,panel.provider)??['haiku','sonnet','opus'][strength(model).tier-1]

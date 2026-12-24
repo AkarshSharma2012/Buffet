@@ -3,8 +3,9 @@ import {busy,message,said,stopAgent} from './team.js'
 import {work} from './folders.js'
 import {record} from './log.js'
 import {color,tint,size,fit,reply,flow} from './render.js'
-// Every turn spends usage, so discussions are short: rounds for a topic the user opens, turns for one agents open.
-const TURNS=6, rounds=list=>list.length>4?2:3
+import {get} from './settings.js'
+// Every turn spends usage, so discussions are short, and a big team gets one round less.
+const rounds=list=>Math.max(1,get('chatRounds')-(list.length>4))
 const TEAM=/```team[^\S\n]*\n([\s\S]*?)```/g
 export const newRoom=()=>({id:'Chat',room:true,lines:[],posts:[]})
 export const members=panels=>[...panels.values()].filter(p=>p.provider&&!p.closed)
@@ -37,7 +38,7 @@ export function collect(panels,panel,from,send=work){
   panel.lines[k]=panel.lines[k].replace(TEAM,'').trimEnd()
  }
  // The asker joins last, so it hears the answers.
- if(room&&asked.size&&!room.talking)converse(panels,room,[...asked,panel],TURNS,send).catch(()=>{})
+ if(room&&asked.size&&!room.talking)converse(panels,room,[...asked,panel],get('chatTurns'),send).catch(()=>{})
 }
 async function turn(panels,room,p,send){
  if(p.closed||panels.get(p.id)!==p||busy(p)||p.quota===0)return false

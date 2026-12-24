@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {accuracy,guess,learn,newForecast,overall,progress,readWindows,runway,sample,span,usageRows} from '../src/forecast.js'
 import {size} from '../src/render.js'
+import {useSettings} from '../src/settings.js'
 const MIN=60000, HOUR=60*MIN, T=1_800_000_000_000
 const near=(a,b,slack,why)=>assert.ok(Math.abs(a-b)<=slack,`${why??''} got ${a}, wanted ${b}`)
 
@@ -263,3 +264,7 @@ for(const part of [/1 of 6 tasks/,/~\d+m left  between \d+m and /,/! 1 task fail
 assert.ok(!/B1\.2|Queue|\x1b|NaN/.test(shown))
 assert.match(text(usageRows({...ctx,board:{...ctx.board,paused:true}},100,now)),/left once resumed/)
 assert.match(text(usageRows({...ctx,board:{tasks:[job('E1','small',{status:'failed'})]}},100,now)),/0% done  0 of 1 task/)
+
+// The first guesses are settings.
+useSettings({settings:{minSmall:1,minMedium:2,minLarge:50}})
+assert.deepEqual(['small','medium','large',undefined].map(size=>guess(null,{size}).ms/MIN),[1,2,50,2])

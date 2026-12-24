@@ -3,6 +3,7 @@ import {addSub,busy,message,parseTasks,providerOf,restoreSubs,stopAgent,subsOf} 
 import {size} from '../src/render.js'
 import {suggest} from '../src/commands.js'
 import {describe,liveRows,mapRows,treeRows,pollPRs,repoFrom,elapsed} from '../src/live.js'
+import {useSettings} from '../src/settings.js'
 const setup=()=>new Map([['A1',{id:'A1',provider:'openai',lines:[]}],['B1',{id:'B1',provider:'claude',quota:76,lines:[]}],['Queue',{lines:[]}]])
 assert.equal(providerOf('Codex'),'openai')
 assert.equal(providerOf('claude'),'claude')
@@ -115,3 +116,15 @@ assert.ok(map.every(l=>size(l)<=110))
 assert.match(map.join('\n'),/You ┬─► [\s\S]+└━► │[\s\S]+┬━━► │[\s\S]+└◄── │/)
 assert.equal(mapRows(panels,60,40,now),null)
 assert.equal(mapRows(panels,110,8,now),null)
+
+// Team settings: how many sub agents, what new ones start with, and how much is handed out.
+useSettings({settings:{subs:1,newEffort:'high',newFolder:'shared',rounds:2,handout:1}});panels=setup()
+const made=addSub(panels,'B1','claude');assert.deepEqual([made.effort,made.folder],['high','shared'])
+assert.throws(()=>addSub(panels,'B1','claude'),/B1 already has 1 sub agent$/)
+// Sub agents from before a restart come back as they were, also over a lower limit.
+restoreSubs(panels,[{id:'B1.2',parent:'B1',provider:'claude'},{id:'B1.3',parent:'B1',provider:'claude',effort:'low'}])
+assert.deepEqual(subsOf(panels,'B1').map(p=>[p.id,p.effort]),[['B1.1','high'],['B1.2',undefined],['B1.3','low']])
+const own=addSub(panels,'A1','claude',undefined,{effort:'low',folder:'own'});assert.deepEqual([own.effort,own.folder],['low','own'])
+assert.match(parseTasks(block('[{"to":"B1.1","task":"a"},{"to":"B1.2","task":"b"}]'),subsOf(panels,'B1')).errors[0],/^Only 1 task can run per round/)
+log=[];await message(panels,panels.get('B1'),'go',actor({B1:Array(9).fill(block('[{"to":"B1.1","task":"x"}]')),'B1.1':Array(9).fill('did it')},log))
+assert.match(log[0][1],/up to 1 task\. /);assert.equal(log.filter(l=>l[0]==='B1').length,3);assert.match(panels.get('B1').lines.at(-1),/Paused after 2 rounds/)

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {choose,poolMove,score,strength,twin} from '../src/router.js'
+import {useSettings} from '../src/settings.js'
 const names=ids=>ids.map(id=>strength(id).tier)
 assert.deepEqual(names(['claude-haiku-5-5','gpt-6-luna']),[1,1])
 assert.deepEqual(names(['claude-sonnet-5-6','gpt-6.1-terra']),[2,2])
@@ -94,3 +95,9 @@ assert.equal(who(T('large'),[{...haiku,quota:20},key],ctx),haiku.id)
 assert.equal(choose(T('large'),[{...haiku,quota:20},key],{...ctx,busy:p=>p.id===haiku.id}),null,'waits for the plan instead')
 assert.equal(who(T('large'),[{...haiku,quota:2},key],ctx),'K')
 assert.equal(who(T('large',{pinned:true,agent:'K'}),[{...haiku,quota:20},key],ctx),'K')
+
+// How much of a plan is kept back, and when pooling moves, are settings.
+const nearly=[{...haiku,quota:12},{...sonnet,quota:70}], pooled=left=>({forecast:{claude:{left:2},openai:{left}}})
+assert.equal(who(T('small'),nearly,{}),'B1.1');assert.equal(poolMove({...haiku,quota:2},pooled(14))?.provider,'openai')
+useSettings({settings:{lowPlan:20,poolGap:30}})
+assert.equal(who(T('small'),nearly,{}),'B1.2');assert.equal(poolMove({...haiku,quota:2},pooled(14)),null)

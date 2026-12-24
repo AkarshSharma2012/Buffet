@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {addPlan,addTask,blockedBy,boardRows,clearDone,editTask,findTask,moveTask,newBoard,parsePlan,pauseTask,readSteps,ready,removeTask,resumeTask,retry,setPriority,swap} from '../src/board.js'
 import {size} from '../src/render.js'
+import {useSettings} from '../src/settings.js'
 const ids=list=>list.map(t=>t.id)
 const make=(...tasks)=>{const board=newBoard();tasks.forEach((t,k)=>addTask(board,typeof t==='string'?{title:t}:t,1000+k));return board}
 const text=row=>row.map(p=>p[0]).join('')
@@ -224,3 +225,7 @@ assert.equal(rows.length,2)
 assert.match(rows[0],/\/task/)
 assert.match(rows[1],/\/chief/)
 if(process.env.SHOW)for(const w of [90,60,40])console.log(boardRows(b,panels,w,NOW,looks[0]).map(text).join('\n')+'\n')
+
+// What a new task gets when nobody says so. What is said wins, and saved tasks keep theirs.
+useSettings({settings:{priority:1,size:'large'}});b=make('a',{title:'b',priority:4,size:'small'})
+assert.deepEqual(b.tasks.map(t=>[t.priority,t.size]),[[1,'large'],[4,'small']]);assert.equal(newBoard(JSON.parse(JSON.stringify(b))).tasks[1].priority,4)
