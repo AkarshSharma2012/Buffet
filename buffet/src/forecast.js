@@ -131,6 +131,8 @@ function schedule(running,waiting,slots){
  }
  return time
 }
+// The highest percent seen for a set of tasks, so the number on screen never goes back while they run.
+const shown=new WeakMap()
 export function overall(board,state,slots,now=Date.now()){
  // Earlier jobs that are over do not count towards the current one.
  const tasks=list(board?.tasks).filter(t=>!(['done','failed'].includes(t.status)&&t.ended<board.since)), ids=new Set(tasks.map(t=>t.id)), lanes=Number.isFinite(slots)?Math.max(1,Math.floor(slots)):1
@@ -148,7 +150,8 @@ export function overall(board,state,slots,now=Date.now()){
   if(!memo.has(key))memo.set(key,guess(state,t))
   return memo.get(key)
  }
- const weigh=t=>length(t.guess?.ms)??expect(t).ms, needs=new Map()
+ // Finished work counts by what Buffet expects now, like the rest. The old guess would shrink its share as guesses improve.
+ const weigh=t=>expect(t).ms, needs=new Map()
  for(const t of waiting)for(const id of after(t))needs.set(id,[...needs.get(id)??[],t.id])
  const behind=id=>{const seen=new Set(needs.get(id));for(const x of seen)for(const y of needs.get(x)??[])seen.add(y);return seen.size}
  const queue=waiting.map(t=>({id:t.id,after:after(t),agent:t.pinned?t.agent:undefined,priority:t.priority??3,behind:behind(t.id),added:t.added??0,g:expect(t)}))
@@ -160,7 +163,9 @@ export function overall(board,state,slots,now=Date.now()){
  // Failed, paused and held up tasks are work that is not done, so they count, but nobody knows when they finish.
  const held=tasks.filter(t=>!can.has(t.id)), total=tasks.length, sum=(items,f)=>items.reduce((n,i)=>n+f(i),0)
  const finished=sum(done,weigh), all=finished+sum(live,l=>l.weight)+sum(queue,q=>q.g.ms)+sum(held,weigh)
- const pct=!total?0:done.length===total?100:Math.min(99,Math.floor(100*(finished+sum(live,l=>l.weight*l.p.pct/100))/all))
+ const names=[...ids].join(), was=shown.get(board), same=was?.ids===names&&was.done<=done.length&&was.stuck===held.length
+ const pct=!total?0:done.length===total?100:Math.max(same?was.pct:0,Math.min(99,Math.floor(100*(finished+sum(live,l=>l.weight*l.p.pct/100))/all)))
+ if(board)shown.set(board,{ids:names,done:done.length,stuck:held.length,pct:Math.min(99,pct)})
  return {pct,ms,low,high,done:done.length,total,running:live.length,stuck:held.length}
 }
 

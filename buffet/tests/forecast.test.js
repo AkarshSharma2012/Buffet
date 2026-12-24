@@ -268,3 +268,16 @@ assert.match(text(usageRows({...ctx,board:{tasks:[job('E1','small',{status:'fail
 // The first guesses are settings.
 useSettings({settings:{minSmall:1,minMedium:2,minLarge:50}})
 assert.deepEqual(['small','medium','large',undefined].map(size=>guess(null,{size}).ms/MIN),[1,2,50,2])
+// While tasks take longer than guessed, the percent of the whole job never goes back.
+{
+ const {newForecast,learn,overall}=await import('../src/forecast.js'), M=60000, state=newForecast()
+ const board={since:0,tasks:[1,2,3,4].map(n=>({id:`E${n}`,size:'small',kind:'code',status:'waiting',after:[],added:n,priority:3}))}
+ let last=0
+ for(let now=M,k=0;k<4;k++){
+  const t=board.tasks[k];Object.assign(t,{status:'running',started:now,agent:'B1',guess:{ms:3*M}})
+  for(const end=now+9*M;now<end;now+=20000){const {pct}=overall(board,state,1,now);if(pct<last)throw Error(`${last} went back to ${pct}`);last=pct}
+  Object.assign(t,{status:'done',ended:now});learn(state,{size:'small',kind:'code',ms:9*M,ok:true,guess:3*M})
+  const {pct}=overall(board,state,1,now);if(pct<last)throw Error(`${last} went back to ${pct} at the end of a task`);last=pct
+  if(Math.abs(pct-25*(k+1))>12)throw Error(`${pct}% after ${k+1} of 4 equal tasks`)
+ }
+}
