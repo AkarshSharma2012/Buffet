@@ -138,6 +138,9 @@ ${t.text}`.trim()
    // Files left from one task must not end up in the next, so only that task may go on there.
    const ctx={...context(),busy:p=>busy(p)||p.waiting>0&&t.held!==p.id}
    const pick=(!t.pinned&&panels.has(t.held)&&choose({...t,pinned:true,agent:t.held},panels,ctx))||choose(t,panels,ctx)
+   // Say why a task you gave to one agent does not start. Otherwise it looks like nothing happens.
+   const full=!pick&&t.pinned&&panels.get(t.agent).waiting>0&&t.held!==t.agent, other=full&&board.tasks.find(o=>o.held===t.agent&&o.status!=='done')
+   t.note=full?other?`after ${other.id} on ${t.agent}`:`needs /bring ${t.agent}`:undefined
    if(pick)run(t,pick.agent,pick.why).catch(error=>{t.status='failed';t.note=String(error?.message??error).slice(0,120);save()})
   }
  }
