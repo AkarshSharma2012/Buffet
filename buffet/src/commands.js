@@ -31,7 +31,7 @@ export const COMMANDS=[
  {name:'/saveteam',args:'NAME',desc:'Save your sub agents as a team'},
  {name:'/loadteam',args:'NAME',desc:'Add a saved team'},
  {name:'/set',args:'[NAME] [VALUE]',desc:'Change a setting, such as /set speedTeam 500'},
- {name:'/settings',args:'[reset]',desc:'Show or leave every setting. With reset, all go back to normal'},
+ {name:'/settings',args:'[ID|reset]',desc:'Every setting, or the menu of one agent. F2 opens that too'},
  {name:'/notify',args:'on|off',desc:'Beep when the team finishes or needs you'},
  {name:'/switch',args:'ID',desc:'Talk to another agent, such as A1 or B1'},
  {name:'/add',args:'MODEL [ID]',desc:'Add a sub agent, such as /add sonnet or /add sol'},
