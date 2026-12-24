@@ -18,7 +18,7 @@ export const findPanel=(panels,name)=>{
  return [...panels.keys()].find(id=>[want,other[want]].includes(id.toLowerCase()))
 }
 export const subsOf=(panels,id)=>[...panels.values()].filter(p=>p.parent===id&&!p.closed)
-export const busy=panel=>!!(panel.proc||panel.talking||panel.tasked)
+export const busy=panel=>!!(panel.proc||panel.talking||panel.tasked||panel.locked)
 // Settings can come from a hand-edited file, so keep only values that make sense.
 export function settings(saved){
  return {...validModel(saved.model)&&{model:saved.model},...EFFORTS.includes(saved.effort)&&{effort:saved.effort},...Object.hasOwn(SPEEDS,String(saved.speed))&&{speed:saved.speed},
@@ -26,7 +26,7 @@ export function settings(saved){
   ...typeof saved.job==='string'&&saved.job.trim()&&{job:saved.job.trim().slice(0,60)}}
 }
 export function addSub(panels,parent,provider,id,saved={}){
- if(!panels.get(parent)?.provider||panels.get(parent).parent||panels.get(parent).chief)throw Error('no such orchestrator')
+ if(!panels.get(parent)?.provider||panels.get(parent).parent||panels.get(parent).chief)throw Error('a sub agent works for an orchestrator, such as A1 or B1')
  if(!['claude','openai'].includes(provider)&&!Object.hasOwn(KEY_PROVIDERS,provider))throw Error('choose claude or codex')
  if(subsOf(panels,parent).length>=SUBS)throw Error(`${parent} already has ${SUBS} sub agents`)
  let n=1
@@ -114,6 +114,8 @@ ${task}`),{show:`❯ ${parent.id}: ${task.replace(/\s+/g,' ')}`})
 export async function talk(panels,panel,text,send=work,{show=`❯ ${text}`,by='You'}={}){
  const run=panel.run=(panel.run??0)+1
  let prompt=text
+ // Moving to another plan starts a new conversation, so do that before choosing what to send.
+ send.before?.(panel)
  if(by==='You')record('You','user',`to ${panel.id}: ${text}`)
  for(const s of subsOf(panels,panel.id))s.reported=false
  for(let round=0;;round++){
@@ -124,7 +126,9 @@ export async function talk(panels,panel,text,send=work,{show=`❯ ${text}`,by='Y
  if(panel.run!==run)return -1
  prompt=withNews(panels,panel,prompt)
  const code=await send(panel,setup?`${brief(panel,subs)}\n\n${prompt}`:prompt,{show})
- if(code!==0||panel.run!==run)return code||-1
+ if(code!==0)return code
+ // A sub agent that is stopped after its turn has finished all the same.
+ if(panel.run!==run)return panel.parent?0:-1
  collect(panels,panel,from,send)
  const answer=said(panel.lines.slice(from+(show==null?0:1))).replace(BLOCK,'').trim()
  if(answer)record(panel.id,'reply',answer)
@@ -170,7 +174,7 @@ export function openPanel(panels,panel){
 export async function message(panels,panel,text,send=work){
  panel.queued??=[]
  if(text)panel.queued.push(text)
- if(panel.talking||panel.tasked)return 'queued'
+ if(panel.talking||panel.tasked||panel.locked)return 'queued'
  panel.talking=true
  try{while(panel.queued.length)await talk(panels,panel,panel.queued.shift(),send)}
  finally{panel.talking=false}

@@ -67,15 +67,15 @@ export function score(task,panel,ctx={}){
  if(hits)points+=Math.min(16,7+hits*3)
  points+=past(panel,ctx.record)*10
  const left=leftOf(panel,ctx)
- // A key costs real money, so a plan with usage left goes first.
- const paid=!own(PLANS,panel.provider)&&!own(KEY_PROVIDERS,panel.provider)?.local
- points+=left===undefined?(paid?0:5):left/10
+ points+=left===undefined?5:left/10
  if(left<5)points-=50
  // Orchestrators stay free to talk with the user.
  if(panel.parent)points+=6
  return points
 }
 const canWork=(panel,ctx)=>!!panel.provider&&!panel.closed&&panel.quota!==0&&!ctx.busy?.(panel)&&!ctx.limited?.(panel)
+// A key costs real money, so it only gets tasks when it is picked by name, or when no plan has usage left.
+export const paid=p=>!own(PLANS,p.provider)&&!own(KEY_PROVIDERS,p.provider)?.local
 export function choose(task,panels,ctx={}){
  const all=[...panels.values()].filter(p=>p?.provider)
  const usage=p=>{const left=leftOf(p,ctx);return left===undefined?'':`, ${Math.round(left)}% of ${PLANS[p.provider]} left`}
@@ -84,7 +84,8 @@ export function choose(task,panels,ctx={}){
   return agent&&canWork(agent,ctx)?{agent,why:`picked for this task${usage(agent)}`}:null
  }
  let best,top=-Infinity
- const free=all.filter(p=>!p.chief&&canWork(p,ctx))
+ const keys=!all.some(p=>!p.chief&&!p.closed&&!paid(p)&&!(leftOf(p,ctx)<5)&&!ctx.limited?.(p))
+ const free=all.filter(p=>!p.chief&&canWork(p,ctx)&&(keys||!paid(p)))
  for(const p of free){const points=score(task,p,ctx);if(points>top){top=points;best=p}}
  if(!best)return null
  const tierOf=p=>strength(modelOf(p),p.provider).tier, tier=tierOf(best), want=wants(task)
@@ -111,10 +112,3 @@ export function poolMove(panel,ctx={}){
   why:`${from} ${mine<=3?`has ${Math.round(mine)}% left`:'would run out before it resets'}, ${to} has ${Math.round(theirs)}%`}
 }
 // Both plans as one. `first` is the plan that runs out first.
-export function pooled(ctx={}){
- const plans=Object.keys(PLANS).map(p=>({name:PLANS[p],...ctx.forecast?.[p],left:percent(ctx.forecast?.[p]?.left)})).filter(p=>p.left!==undefined)
- if(!plans.length)return null
- const end=p=>Number.isFinite(p.emptyAt)&&!(p.resetsAt<=p.emptyAt)?p.emptyAt:Infinity
- const first=plans.reduce((a,b)=>end(b)<end(a)||end(a)===end(b)&&b.left<a.left?b:a)
- return {left:plans.reduce((n,p)=>n+p.left,0)/plans.length,of:plans.map(p=>p.name),first:first.name}
-}

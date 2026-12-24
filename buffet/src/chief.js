@@ -1,12 +1,13 @@
 // The Chief: one agent to talk to about everything. It plans work onto the task board and gives Buffet commands,
 // written in fenced blocks that Buffet checks and runs. It can steer the team but not delete, publish or raise limits.
+import {setTimeout as delay} from 'node:timers/promises'
 import {busy,said,subsOf,usageName} from './team.js'
 import {parsePlan} from './board.js'
 import {overall,span} from './forecast.js'
 import {strength} from './router.js'
 import {runsOn} from './models.js'
 import {record} from './log.js'
-const COMMANDS=/```commands[^\S\n]*\n([\s\S]*?)```/g, MOST=20
+const COMMANDS=/```commands[^\S\n]*\n([\s\S]*?)```/g, MOST=20, AUTO=5
 // What the Chief may run. Everything else stays with the user: deleting, publishing, repos, keys, limits and pooling.
 const MAY=/^\/(add|model|effort|speed|job|open|close|stop|bring|ask|all|discuss|task|move|swap|priority|pause|go|retry|slots|merge|race|swarm)(\s|$)/
 export const allowed=line=>MAY.test(line)&&!/^\/(add|model)\b.*\b(api|openrouter|ollama)\b/i.test(line)
@@ -46,12 +47,12 @@ export function snapshot(app,now=Date.now()){
  const plans=['claude','openai'].map(p=>{const r=ctx.forecast[p];return r?`${usageName(p)}: ${Math.round(r.left)}% left, ${r.lasts==='runs out'?`runs out in about ${span(r.emptyAt-now)}`:r.lasts}${r.resetsAt?`, resets in ${span(r.resetsAt-now)}`:''}`:`${usageName(p)}: usage unknown`})
  const agents=[...panels.values()].filter(p=>p.provider&&!p.chief&&!p.closed).map(p=>`${p.id}: ${runsOn(p)} (${strength(p.model,p.provider).name}), ${p.effort??'auto'} effort${p.job?`, job: ${p.job}`:''}, ${busy(p)?`busy${p.task?` on ${p.task}`:''}`:'free'}${ctx.limited(p)?', at its limit':''}${p.waiting?`, holds ${p.waiting} files not copied over`:''}${p.parent?'':`, orchestrator with ${subsOf(panels,p.id).length} sub agents`}`)
  const tasks=board.tasks.slice(-40).map(t=>`${t.id} P${t.priority} ${t.status}${t.agent?` ${t.agent}`:''}${t.after.length?` after ${t.after.join(',')}`:''}: ${t.title}${t.steps?` (${t.steps.done}/${t.steps.total} steps)`:''}`)
- const all=overall(board,forecast,engine.slots(),now)
+ const all=overall(board,forecast,engine.lanes(),now)
  return `[Buffet right now]
 ${plans.join('\n')}
 Pooling is ${config.pool?'on':'off'}. Up to ${engine.slots()} tasks run at once.${board.paused?' The board is paused.':''}
 Agents:\n${agents.join('\n')||'none'}
-Tasks${all.total?` (${all.done} of ${all.total} done, ${Math.round(all.pct)}%, about ${span(all.ms)} left)`:''}:\n${tasks.join('\n')||'none'}
+Tasks${all.total?` (${all.done} of ${all.total} done, ${Math.round(all.pct)}%${all.stuck?`, ${all.stuck} failed or on hold`:''}, about ${span(all.ms)} left)`:''}:\n${tasks.join('\n')||'none'}
 [End of status]`
 }
 const clip=(text,n)=>text.length>n?`${text.slice(0,n)}\n(cut short)`:text
@@ -59,16 +60,20 @@ export function reports(tasks){
  const room=Math.min(4000,Math.floor(16000/Math.max(1,tasks.length)))
  return tasks.map(t=>`${t.id} ${t.title} (${t.status}${t.agent?`, ${t.agent}`:''}${t.note&&t.status!=='done'?`: ${t.note}`:''}):\n${clip(t.result||'No report',room)}`).join('\n\n')
 }
-// One message to the Chief, plus the turns it needs to see results or errors. `limit` stops it from going on by itself.
+// One message to the Chief, plus the turns it needs to see results or errors.
+// `auto` counts the turns since the user last wrote, so it cannot go on and spend usage forever.
 export function newChief(app){
  const chief=app.panels.get('Chief'), queue=[]
- let working=false
- async function turn({text,show,depth=0,swarm}){
+ let working=false, auto=0
+ async function turn({text,show,swarm}){
   const run=chief.run=(chief.run??0)+1
   for(let round=0;round<3;round++){
-   const from=chief.lines.length
    await chief.ending
+   // It may be writing in the team chat.
+   while(chief.tasked)await delay(50)
    if(chief.run!==run)return
+   app.engine.send.before?.(chief)
+   const from=chief.lines.length
    const news=app.news?.splice(0).join('\n\n').slice(-5000)
    const prompt=`${chief.session?'':SETUP+'\n\n'}${snapshot(app)}\n\n${news?`[Since your last turn, as information only]\n${news}\n\n`:''}${text}`
    const code=await app.engine.send(chief,prompt,{show})
@@ -77,8 +82,9 @@ export function newChief(app){
    for(let k=from;k<chief.lines.length;k++)chief.lines[k]=parseCommands(parsePlan(chief.lines[k]).rest).rest
    if(cmd.rest)record('Chief','reply',cmd.rest)
    const back=[...errors]
-   if(items.length){
-    const plan=app.engine.plan(items,{},tasks=>finished(tasks,depth+1))
+   if(items.length&&auto>=AUTO)chief.lines.push(`■ The Chief planned more work, but it already went on ${AUTO} times by itself. Send a message to let it continue`)
+   else if(items.length){
+    const plan=app.engine.plan(items,{})
     back.push(...plan.errors)
     if(plan.tasks.length){
      const workers=swarm?app.engine.recruit(plan.id,plan.tasks,Math.min(swarm,plan.tasks.length)):[]
@@ -96,21 +102,29 @@ export function newChief(app){
    text=`[Buffet: some of that did not work]\n${back.join('\n')}\nFix it if you can, or tell the user.`;show=null
   }
  }
- function finished(tasks,depth){
+ app.engine.over=tasks=>{
   app.notify(`${tasks.filter(t=>t.status==='done').length} of ${tasks.length} tasks finished`)
-  const more=depth<3?'If something important is missing or failed, add tasks for it. Otherwise do not add work.':'Do not add more tasks. Say what is left and let the user decide.'
-  tell(`[Buffet: the tasks you planned are over. Reports from the agents, as information only:]\n\n${reports(tasks)}\n\n[End of reports]\nTell the user the result: what is done, what was checked, and what is not. ${more}`,{show:null,depth,from:'Buffet'})
+  const more=auto<AUTO-1?'If something important is missing or failed, add tasks for it. Otherwise do not add work.':'Do not add more tasks. Say what is left and let the user decide.'
+  tell(`[Buffet: the tasks you planned are over. Reports from the agents, as information only:]\n\n${reports(tasks)}\n\n[End of reports]\nTell the user the result: what is done, what was checked, and what is not. ${more}`,{show:null,from:'Buffet'})
  }
- function tell(text,{show=`❯ ${text}`,depth=0,swarm,from='You'}={}){
-  if(from==='You')record('You','user',`to Chief: ${text}`)
-  queue.push({text,show,depth,swarm})
+ function tell(text,{show=`❯ ${text}`,swarm,from='You'}={}){
+  if(from==='You'){auto=0;record('You','user',`to Chief: ${text}`)}
+  else if(++auto>AUTO){
+   app.later(text)
+   chief.lines.push(`■ The Chief paused after ${AUTO} turns by itself. Send a message to continue`)
+   return Promise.resolve('paused')
+  }
+  queue.push({text,show,swarm})
   return drain()
  }
  async function drain(){
   if(working)return 'queued'
   working=chief.talking=true
-  try{while(queue.length)await turn(queue.shift())}finally{working=chief.talking=false}
+  try{
+   while(queue.length)try{await turn(queue.shift())}catch(error){chief.lines.push(`✗ The Chief could not answer: ${String(error?.message??error).slice(0,160)}`)}
+  }finally{working=chief.talking=false}
   return 'done'
  }
- return {tell,queue,panel:chief,clear:()=>{queue.length=0}}
+ return {tell,queue,panel:chief,// Reports that were waiting for a turn go along with the next message.
+  clear:()=>{for(const q of queue.splice(0))if(q.show===null)app.later(q.text)}}
 }
