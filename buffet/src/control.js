@@ -6,10 +6,11 @@ import {addSub,busy,findPanel,message,said,stopAgent,subsOf,usageName} from './t
 import {addTask,clearDone,findTask,pauseTask,removeTask,resumeTask,retry,setPriority,swap} from './board.js'
 import {accuracy,overall,span} from './forecast.js'
 import {mergeAnswers,race} from './merge.js'
-import {KEY_PROVIDERS,findKeyProvider,keyStatus,loginCommand,parseTokens} from './keys.js'
+import {KEY_PROVIDERS,findKeyProvider,keyStatus,limitOf,loginCommand,parseTokens} from './keys.js'
 import {diffOf,removeFolder,deliver,waiting} from './folders.js'
 import {findModel} from './models.js'
 import {record} from './log.js'
+import {get,set} from './settings.js'
 export function newControl(app){
  const {panels,config,engine,hint,fail,save,chief}=app, {board,forecast}=engine
  const task=id=>{const t=findTask(board,id);if(!t)throw Error(`There is no task ${id}. /tasks shows them`);return t}
@@ -22,7 +23,7 @@ export function newControl(app){
  const helper=(model,name)=>{const p={id:name,provider:model.provider,model:model.id,lines:[],helper:true};helpers.add(p);return p}
  // Up to `count` different models, big ones first, from the plans that have usage left.
  function lineup(count){
-  const ctx=engine.context(), open=['claude','openai'].filter(p=>[...panels.values()].some(o=>o.provider===p&&o.quota!==0)&&(ctx.forecast[p]?.left??100)>5)
+  const ctx=engine.context(), open=['claude','openai'].filter(p=>[...panels.values()].some(o=>o.provider===p&&o.quota!==0)&&(ctx.forecast[p]?.left??100)>get('lowPlan'))
   const wish={claude:['opus','sonnet','haiku'],openai:['sol','terra','luna']}, list=[]
   for(let k=0;k<3;k++)for(const p of open){const m=findModel(wish[p][k]);if(m&&m.provider===p)list.push(m)}
   return list.slice(0,count)
@@ -93,7 +94,7 @@ export function newControl(app){
    return done(`Removed ${t.id}${next.length?`. ${next.join(', ')} no longer wait${next.length>1?'':'s'} for it`:''}`)
   },
   clean:()=>{const n=clearDone(board);return done(`Cleared ${n??'the'} finished tasks`)},
-  slots:text=>{const n=Number(text);if(!Number.isInteger(n)||n<1||n>16)return fail('Pick how many tasks run at once, 1 to 16');config.slots=n;return done(`Up to ${n} tasks run at once`)},
+  slots:text=>{const wrong=set('slots',text);return wrong?fail(wrong):done(`Up to ${get('slots')} task${get('slots')===1?' runs':'s run'} at once`)},
   eta:()=>{const o=overall(board,forecast,engine.lanes());return hint(o.total?`${Math.round(o.pct)}% done, ${o.done} of ${o.total} tasks${o.stuck?`, ${o.stuck} failed or on hold`:''}${o.ms>0?`, about ${span(o.ms)} left${board.paused?' once the board runs again':''} (${span(o.low)} to ${span(o.high)}${accuracy(forecast)?'':', a rough guess until 3 tasks have finished'})`:''}`:'No tasks on the board. /task adds one, or tell the Chief what you want')},
   ask:(text,by)=>{
    const [id,...words]=text.split(' '), p=agent(id), said_=words.join(' ').trim()
@@ -135,7 +136,7 @@ export function newControl(app){
    alone()
    if(!text)return fail('Say what to build, such as /race Make the search faster')
    const models=lineup(2);if(models.length<2)return fail('A race needs two models with usage left')
-   const top=[...panels.values()].find(p=>p.provider&&!p.parent&&!p.chief&&!p.closed&&subsOf(panels,p.id).length<=6)
+   const top=[...panels.values()].find(p=>p.provider&&!p.parent&&!p.chief&&!p.closed&&subsOf(panels,p.id).length+2<=get('subs'))
    if(!top)return fail('A race needs an open orchestrator with room for two more agents')
    const team=models.map(m=>Object.assign(addSub(panels,top.id,m.provider,undefined,{model:m.id,job:'Race',folder:'own'}),{tucked:true,temp:'race',tasked:'Race'}))
    together('race',text,async(stage,cancelled)=>{
@@ -158,19 +159,21 @@ export function newControl(app){
   },
   pool:text=>{
    const on=text.toLowerCase()
-   if(!['on','off'].includes(on)){const plans=Object.entries(engine.context().forecast).filter(([,r])=>r).map(([p,r])=>`${usageName(p)} ${Math.round(r.left)}% left`).join(', ');return hint(`Pooling is ${config.pool?'on':'off'}${plans?`. ${plans}`:''}. /pool ${config.pool?'off':'on'} changes it`)}
+   if(!['on','off'].includes(on)){const plans=Object.entries(engine.context().forecast).filter(([,r])=>r).map(([p,r])=>`${usageName(p)} ${Math.round(r.left)}% left`).join(', ');return hint(`Pooling is ${get('pool')?'on':'off'}${plans?`. ${plans}`:''}. /pool ${get('pool')?'off':'on'} changes it`)}
    config.pool=on==='on';record('You','info',`pooling ${on}`)
-   return done(config.pool?'Claude and Codex usage is pooled. An agent whose plan runs low moves to the other one':'Pooling is off. Agents stay on their own plan')
+   return done(get('pool')?'Claude and Codex usage is pooled. An agent whose plan runs low moves to the other one':'Pooling is off. Agents stay on their own plan')
   },
   limit:text=>{
    const [id,amount]=text.split(/ +/)
-   if(!id||!amount)return fail('Say who and how much, such as /limit B1.1 200k, or /limit B1.1 off')
-   const p=agent(id), n=parseTokens(amount)
+   if(!id||!amount)return fail('Say who and how much, such as /limit B1.1 200k, /limit B1.1 off, or /limit B1.1 reset')
+   const p=agent(id), reset=/^(reset|default)$/i.test(amount), n=reset?null:parseTokens(amount)
    if(n===undefined||Number.isNaN(n))return fail('Give a number of tokens a day, such as 200k or 1.5m, or off')
    config.limits??={}
-   if(n)config.limits[p.id]=n;else if(KEY_PROVIDERS[p.provider])config.limits[p.id]=Infinity;else delete config.limits[p.id]
+   // Off is a choice of its own, so a limit for everyone in the settings does not come back.
+   if(reset)delete config.limits[p.id];else config.limits[p.id]=n||Infinity
    record('You','info',`${p.id} limit: ${amount}`)
-   return done(n?`${p.id} gets no new turns after ${n.toLocaleString('en-US')} tokens a day. A turn that is already running can go over`:`${p.id} has no token limit`)
+   const most=limitOf(p,config)
+   return done(most?`${p.id} gets no new turns after ${most.toLocaleString('en-US')} tokens a day. A turn that is already running ${get('limitStops')?'stops there':'can go over'}`:`${p.id} has no token limit`)
   },
   addkey:text=>{
    const name=findKeyProvider(text)

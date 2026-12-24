@@ -201,3 +201,16 @@ assert.equal(s.board.tasks[0].note,'B1 is at its limit')
 s.panels.get('A1').closed='A1';s.cmd('/task @A1 x');assert.match(s.hints.at(-1),/^! A1 is closed/);assert.equal(s.board.tasks.length,1)
 for(const p of s.panels.values())if(p.provider&&!p.chief&&p.id!=='B1')p.closed=p.id
 s.cmd('/task x');s.engine.pump();assert.equal(s.board.tasks[1].note,'no agent can take it')
+
+// The Chief may change settings, but never loosen what holds the agents back.
+s=setup(()=>'ok',{settings:{speedTeam:100,teamDaily:5e6,speedAction:'stop'}})
+for(const yes of ['/set slots 6','/set chatRounds 2','/set speedTeam 50','/set speedteam 100','/set speedAgent 9k','/set teamDaily 1m','/set keyDaily 200k','/set limitStops on','/set speedWindow 30','/set chiefAuto 3','/set pool off'])assert.ok(allowed(yes),yes)
+for(const no of ['/set speedTeam 101','/set speedTeam off','/set speedTeam 0','/set speedTeam reset','/set teamDaily 6m','/set teamDaily 1e9','/set keyDaily off','/set keyDaily 1m','/set limitStops off','/set limitStops reset','/set speedAction wait','/set speedCounts out','/set speedWindow 600','/set chiefAuto 50','/set pool on','/set team speed limit off','/set speedTeam','/set','/set reset','/settings reset','/set nothing 3'])assert.ok(!allowed(no),no)
+assert.deepEqual(s.app.config.settings,{speedTeam:100,teamDaily:5e6,speedAction:'stop'},'looking changes nothing')
+assert.match(snapshot(s.app),/Settings the user changed: speedTeam 100\/s, speedAction stop, teamDaily 5,000,000/)
+// With no turns by itself the Chief still plans what the user asks for, and then waits.
+s=setup(p=>p.chief?plan([{title:'More',task:'x',size:'small'}]):'ok',{settings:{chiefAuto:0}});await s.chief.tell('go')
+await wait(()=>s.chief.panel.lines.some(l=>/news for the Chief/.test(l)),'waits for the user');assert.equal(s.board.tasks[0].status,'done');assert.equal(s.log.filter(l=>l.id==='Chief').length,1);assert.equal(s.app.news.length,1)
+// /limit off wins over the setting for everyone, and reset goes back to it.
+s=setup(()=>'ok',{settings:{agentDaily:500}});const b1=s.panels.get('B1'), use=()=>message(s.panels,b1,'x',s.engine.send);await use();await use();assert.equal(s.log.length,1)
+s.cmd('/limit B1 off');await use();assert.equal(s.log.length,2);s.cmd('/limit B1 reset');assert.match(s.hints.at(-1),/after 500 tokens a day/);await use();assert.equal(s.log.length,2)
