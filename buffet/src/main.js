@@ -280,7 +280,7 @@ function submit(line,{focus,by}={}){
     const want=(named?parts.slice(0,-1):parts).join(' '), model=findModel(want), provider=providerOf(want)??model?.provider
     if(!provider)return fail('Pick a model: /add sonnet, /add sol. Type /add and a space to see them')
     // The Chief has no sub agents of its own, so the best place is an orchestrator on the same plan.
-    const tops=open().filter(p=>!p.parent&&!p.chief&&subsOf(panels,p.id).length<8)
+    const tops=open().filter(p=>!p.parent&&!p.chief&&subsOf(panels,p.id).length<get('subs'))
     const parent=named?last:agent&&!agent.chief?agent.parent??agent.id:(tops.find(p=>p.provider===provider)??tops[0])?.id
     if(!parent)return fail('Say who it works for, such as /add sonnet B1')
     try{

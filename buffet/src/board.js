@@ -309,7 +309,8 @@ function status(task,holds,failed,now,look){
  const tone=holds.some(id=>failed.has(id))?color.bad:color.dim
  return [...holds.length<4?[[[`after ${holds.join(', ')}`,tone]]]:[],[[`after ${holds[0]}${holds.length>1?` +${holds.length-1}`:''}`,tone]]]
 }
-const ICONS={running:['●',color.good],waiting:['○',color.dim],paused:['─',color.dim],failed:['×',color.bad],done:['√',color.good]}
+// Names of colours, not colours, because the theme can change.
+const ICONS={running:['●','good'],waiting:['○','dim'],paused:['─','dim'],failed:['×','bad'],done:['√','good']}
 export function boardRows(board,panels,width,now=Date.now(),look){
  width=Math.max(0,Math.floor(width)||0)
  const all=board.tasks, byId=index(board)
@@ -321,7 +322,7 @@ export function boardRows(board,panels,width,now=Date.now(),look){
  const rows=[clip(cells>=4?[...bar(done/all.length,cells,color.good),['  ',''],...words]:words,width)]
  const idWidth=Math.max(...shown.map(t=>t.id.length))
  for(const task of shown){
-  const [icon,tone]=ICONS[task.status], ends=status(task,holding(byId,task),failed,now,look)
+  const [icon,shade]=ICONS[task.status], tone=color[shade], ends=status(task,holding(byId,task),failed,now,look)
   const head=[[icon+' ',tone],[task.id.padEnd(idWidth)+' ',color.bright],[`P${task.priority} `,task.priority===1?color.warn:color.dim]]
   const space=width-wide(head), room=(end,who)=>space-wide(end)-1-who
   // Give the title at least 12 cells: first shorten the state, then leave the agent out.
