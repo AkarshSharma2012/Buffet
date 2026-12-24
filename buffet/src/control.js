@@ -72,7 +72,15 @@ export function newControl(app){
    record('You','info',`${t.id} to ${p?.id??'whoever is free'}`)
    return done(p?`${t.id} goes to ${p.id}${busy(p)?', when it is free':''}`:`Buffet picks who does ${t.id}`)
   },
-  swap:text=>{const [a,b]=text.split(/ +(?:and )?/i);swap(board,task(a).id,task(b).id);return done(`Swapped ${a.toUpperCase()} and ${b.toUpperCase()}`)},
+  swap:text=>{
+   const [a,b]=text.split(/ +(?:and )?/i).map(id=>task(id))
+   // The board cannot swap a task that runs. Then stop it and trade who does it and how soon.
+   if(a!==b&&[a,b].some(t=>t.status==='running')&&[a,b].every(t=>t.status!=='done')){
+    const was=[a,b].map(t=>[t.status==='running'||t.pinned?t.agent:null,t.priority])
+    for(const [t,[to,n]] of [[a,was[1]],[b,was[0]]]){setPriority(board,t.id,n);engine.move(t,to??null)}
+   }else swap(board,a.id,b.id)
+   return done(`Swapped ${a.id} and ${b.id}`)
+  },
   priority:text=>{const [id,n]=text.replace(/ +to +/i,' ').split(/ +/), t=task(id);setPriority(board,t.id,Number(String(n).replace(/^p/i,'')));return done(`${t.id} has priority ${t.priority}`)},
   pause:text=>{
    if(!text){board.paused=true;return done('The board is paused. Running tasks finish. /go starts it again')}
