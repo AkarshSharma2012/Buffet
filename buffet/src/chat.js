@@ -117,7 +117,7 @@ async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcod
   if(!over&&!fast)return
   cut=over?'full':'fast'
   panel.halt=false
-  if(over)panel.lines.push(`\u2717 ${over}`);else panel.syncing=fast
+  if(over)panel.lines.push(`\u2717 ${over}`);else panel.syncing=fast.replace(/^waiting \S+/,'stopping')
   usedToday(panel).ms+=whole(Date.now()-panel.started)
   record(panel.id,over?'fail':'info',over?`Stopped: ${over}`:`Stopped for now: ${fast}`)
   end(panel)
@@ -169,7 +169,9 @@ export function endProcess(proc){
  }
  // Runs in the background so the screen stays responsive. Do not detach it: PowerShell then exits without running.
  return new Promise(resolve=>{
-  const end=()=>{proc.kill();resolve()}
+  const end=()=>{clearTimeout(late);proc.kill();resolve()}
+  // Listing the commands can take very long on a busy computer. The agent must not hang on that.
+  const late=setTimeout(end,8000)
   const helper=spawn('powershell.exe',sweep(pid),{windowsHide:true,stdio:'ignore'})
   helper.on('error',end).on('exit',end)
  })
