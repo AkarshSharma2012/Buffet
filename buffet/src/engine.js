@@ -118,13 +118,14 @@ ${t.text}`.trim()
   for(const k of [p.id,key]){const r=engine.record[k]??={ok:0,failed:0};if(code!==-1)r[code===0?'ok':'failed']++}
   if(!board.tasks.includes(t)){}
   else if(code===0){delete t.moving;delete t.held;t.status='done';p.reported=true;if(t.steps)t.steps.done=t.steps.total}
-  else if(t.moving!==undefined){const to=t.moving;delete t.moving;t.status='waiting';t.tries=0;moveTask(board,t.id,to)}
+  else if(t.moving!==undefined){const to=t.moving;delete t.moving;t.status=t.halt?'paused':'waiting';t.tries=0;moveTask(board,t.id,to)}
   else if(code===-1)t.status='paused'
   else{
    t.note??=p.lines.findLast(l=>l.startsWith('✗'))?.slice(2)??'it ended with an error'
    t.status=t.tries<TRIES&&!t.pinned?'waiting':'failed'
    if(t.status==='failed')notify(`${t.id} failed`)
   }
+  delete t.halt
   // Old results leave the board by themselves, unless something still depends on them.
   const old=board.tasks.filter(o=>o.status==='done'&&(!o.swarm||o.told)&&!board.tasks.some(w=>w.status!=='done'&&w.after.includes(o.id)))
   for(const o of old.slice(0,Math.max(0,old.length-100)))removeTask(board,o.id)
@@ -152,8 +153,10 @@ ${t.text}`.trim()
    const ctx={...context(),busy:p=>busy(p)||p.waiting>0&&t.held!==p.id}
    const pick=(!t.pinned&&panels.has(t.held)&&choose({...t,pinned:true,agent:t.held},panels,ctx))||choose(t,panels,ctx)
    // Say why a task you gave to one agent does not start. Otherwise it looks like nothing happens.
-   const full=!pick&&t.pinned&&panels.get(t.agent).waiting>0&&t.held!==t.agent, other=full&&board.tasks.find(o=>o.held===t.agent&&o.status!=='done')
-   t.note=full?other?`after ${other.id} on ${t.agent}`:`needs /bring ${t.agent}`:!pick&&teamFull()?'team limit for today reached':undefined
+   const mine=!pick&&t.pinned&&panels.get(t.agent), other=mine&&board.tasks.find(o=>o.held===mine.id&&o.status!=='done')
+   const idle=!pick&&!mine&&![...panels.values()].some(p=>p.provider&&!p.chief&&!p.closed&&busy(p))
+   t.note=!pick&&teamFull()?'team limit for today reached':mine?.waiting>0&&t.held!==mine.id?other?`after ${other.id} on ${mine.id}`:`needs /bring ${mine.id}`
+    :mine&&overLimit(mine,config)?`${mine.id} is at its limit`:mine?.quota===0?`${mine.id} is out of usage`:idle?'no agent can take it':undefined
    if(pick)run(t,pick.agent,pick.why).catch(error=>{t.status='failed';t.note=String(error?.message??error).slice(0,120);save()})
   }
  }
@@ -183,6 +186,9 @@ ${t.text}`.trim()
   // Messages from the user wait there too, and they still count.
   const next=p.queued;stopAgent(panels,p);p.queued=next
  }
+ // An agent takes a few seconds to stop. A task that is moved meanwhile stays paused, and /go takes the pause back.
+ engine.pause=t=>{engine.stopTask(t);t.halt=true}
+ engine.unpause=t=>{delete t.halt;if(t.moving===undefined)t.moving=t.pinned?t.agent:null}
  engine.move=(t,to)=>{
   if(t.status!=='running'){moveTask(board,t.id,to);engine.pump();return}
   engine.stopTask(t);t.moving=to

@@ -54,12 +54,12 @@ export function newControl(app){
   task:text=>{
    const opts={};let rest=text+' '
    for(let m;(m=/^(?:p([1-5])|(small|medium|large)|@(\S+)) +/i.exec(rest));rest=rest.slice(m[0].length)){
-    if(m[1])opts.priority=+m[1];else if(m[2])opts.size=m[2].toLowerCase();else opts.agent=worker(m[3]).id
+    if(m[1])opts.priority=+m[1];else if(m[2])opts.size=m[2].toLowerCase();else{const p=worker(m[3]);if(p.closed)return fail(`${p.id} is closed. /open ${p.id} first`);opts.agent=p.id}
    }
    rest=rest.trim()
    if(!rest)return fail('Say what to do, such as /task p1 large Fix the login page')
    const t=addTask(board,{title:rest.length>60?rest.slice(0,59)+'…':rest,text:rest,...opts})
-   return done(`Added ${t.id}. ${board.paused?'The board is paused. /go starts it':'Buffet gives it to the best free agent'}`)
+   return done(`Added ${t.id}. ${board.paused?'The board is paused. /go starts it':opts.agent?`${opts.agent} does it${busy(panels.get(opts.agent))?' when it is free':''}`:'Buffet gives it to the best free agent'}`)
   },
   move:text=>{
    const [id,to]=text.split(/ +(?:to )?/i), t=task(id)
@@ -75,10 +75,12 @@ export function newControl(app){
   priority:text=>{const [id,n]=text.replace(/ +to +/i,' ').split(/ +/), t=task(id);setPriority(board,t.id,Number(String(n).replace(/^p/i,'')));return done(`${t.id} has priority ${t.priority}`)},
   pause:text=>{
    if(!text){board.paused=true;return done('The board is paused. Running tasks finish. /go starts it again')}
-   const t=task(text);if(t.status==='running')engine.stopTask(t);else pauseTask(board,t.id)
+   const t=task(text)
+   if(t.status==='running'){engine.pause(t);return done(`${t.id} is stopping. /go ${t.id} puts it back in line`)}
+   pauseTask(board,t.id)
    return done(`Paused ${t.id}. /go ${t.id} puts it back in line`)
   },
-  go:text=>{if(!text){board.paused=false;return done('The board is running')}const t=task(text);resumeTask(board,t.id);return done(`${t.id} is back in line`)},
+  go:text=>{if(!text){board.paused=false;return done('The board is running')}const t=task(text);if(t.halt)engine.unpause(t);else resumeTask(board,t.id);return done(`${t.id} is back in line`)},
   retry:text=>{
    const t=retry(board,task(text).id)
    // The Chief hears how the whole goal ended once more.
