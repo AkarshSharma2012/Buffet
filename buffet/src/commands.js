@@ -4,6 +4,8 @@ import {EFFORTS,SPEEDS,modelsFor,providers,runsOn} from './models.js'
 import {ownFolder} from './folders.js'
 import {KEY_PROVIDERS} from './keys.js'
 import {settingChoices} from './settings-view.js'
+import {nameOf} from './chats.js'
+import {skills} from './skills.js'
 export const COMMANDS=[
  {name:'/chief',args:'[MESSAGE]',desc:'Talk to the Chief, who runs the whole team'},
  {name:'/task',args:'[p1] [large] [@B1] WORK',desc:'Put work on the board. Buffet picks the agent'},
@@ -54,7 +56,8 @@ export const COMMANDS=[
  {name:'/repo',args:'OWNER/NAME',desc:'Set the GitHub repo Buffet works on'},
  {name:'/stop',args:'[AGENT]',desc:'Stop an agent, or the running chat or build'},
  {name:'/new',args:'',desc:'Start a fresh conversation with this agent'},
- {name:'/resume',args:'',desc:'Retry PR reviews stopped in this session'},
+ {name:'/resume',args:'CHAT',desc:'Open an older chat with this agent'},
+ {name:'/reviews',args:'',desc:'Retry PR reviews stopped in this session'},
  {name:'/undo',args:'PR',desc:'Revert a PR Buffet merged'},
  {name:'/post',args:'GOAL',desc:'Post signed tasks for other machines'},
  {name:'/claim',args:'ISSUE',desc:'Claim and build a signed task from a peer'},
@@ -102,6 +105,14 @@ function choices(command,typed,panels,focus){
  if(command==='/go')return board.concat(named(tasks.filter(t=>t.status==='paused')))
  if(command==='/set')return settingChoices(typed)
  if(command==='/pool'||command==='/notify')return starts([pick('on',''),pick('off','')],typed)
+ if(command==='/resume'){
+  const p=panels.get(focus)?.provider?panels.get(focus):agents[0], at=n=>new Date(n).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+  return p?(panels.get('Queue')?.app?.chats?.forAgent(p)??[]).flatMap(c=>{
+   // Typing a word finds it anywhere in what the user said, and shows that message.
+   const hit=words(nameOf(c.session)).startsWith(words(typed))?c.title:c.lines.find(l=>l.startsWith('❯ ')&&words(l).includes(words(typed)))?.slice(2)
+   return hit?[pick(nameOf(c.session),`${at(c.updated)}  ${c.agent==='Chief'?'':c.agent+': '}${hit.replace(/\s+/g,' ').slice(0,80)}`)]:[]
+  }).slice(0,60):[]
+ }
  if(command==='/addkey')return Object.entries(KEY_PROVIDERS).map(([id,k])=>pick(id,k.label)).filter(c=>words(c.name+' '+c.desc).includes(words(typed)))
  if(command==='/ask'||command==='/limit')return second!==undefined?[]:ids(agents).map(c=>({...c,run:false,args:'...'}))
  if(command==='/loadteam')return starts(Object.entries(panels.get('Queue')?.app?.config.teams??{}).map(([id,subs])=>pick(id,`${subs.length} sub agents`)),typed)
@@ -121,9 +132,11 @@ function choices(command,typed,panels,focus){
 }
 export function suggest(line,panels,focus){
  line=line.replace(/^\/\S+/,c=>c.toLowerCase())
- const command=/^(\/(?:move|swap|priority|pause|go|retry|drop|pool|notify|addkey|ask|limit|loadteam|stop|switch|add|remove|close|open|model|effort|speed|folder|set)) (.*)$/.exec(line)
+ const command=/^(\/(?:move|swap|priority|pause|go|retry|drop|pool|notify|addkey|ask|limit|loadteam|stop|switch|add|remove|close|open|model|effort|speed|folder|set|resume)) (.*)$/.exec(line)
  if(command&&panels)return choices(command[1],command[2],panels,focus)
  if(!line.startsWith('/')||line.includes(' '))return []
  const typed=line.toLowerCase()
- return COMMANDS.filter(c=>c.name.startsWith(typed))
+ const own=COMMANDS.filter(c=>c.name.startsWith(typed))
+ if(!panels||typed.length<2)return own
+ return [...own,...[...skills().values()].filter(s=>`/${s.name}`.startsWith(typed)&&!COMMANDS.some(c=>c.name===`/${s.name}`)).map(s=>({name:`/${s.name}`,args:'[REQUEST]',desc:`Skill. ${s.desc}`}))]
 }
