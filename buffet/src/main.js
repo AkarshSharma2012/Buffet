@@ -37,6 +37,8 @@ import {mark,openStats,saveStats} from './stats.js'
 import {deliver,names,ownFolder,removeFolder,useFolders,waiting} from './folders.js'
 import {folderRepo,pollPRs} from './live.js'
 import {newBoard} from './board.js'
+import {openChats,nameOf as chatName} from './chats.js'
+import {skills,skillPrompt} from './skills.js'
 import {newForecast,readWindows,sample} from './forecast.js'
 import {newEngine} from './engine.js'
 import {newChief} from './chief.js'
@@ -87,14 +89,17 @@ useFolders(home,process.cwd())
 const read=name=>{try{return JSON.parse(fs.readFileSync(name,'utf8'))}catch{return undefined}}
 const boardFile=path.join(home,`board-${createHash('sha256').update(path.resolve(process.cwd())).digest('hex').slice(0,10)}.json`), forecastFile=path.join(home,'forecast.json')
 const board=newBoard(read(boardFile)), forecast=newForecast(read(forecastFile))
+const chats=openChats(home,path.resolve(process.cwd()))
+const restored=chats.restore(panels)
 function writeState(){
+  chats.save(panels)
   for(const [name,data] of [[boardFile,board],[forecastFile,forecast]])try{fs.writeFileSync(name+'.new',JSON.stringify(data),{mode:0o600});fs.renameSync(name+'.new',name)}catch{}
 }
 let writing
 const save=()=>{writing??=setTimeout(()=>{writing=null;saveConfig();writeState()},300)}
 const notify=text=>{say(text);if(get('notify')&&process.stdout.isTTY)process.stdout.write('\x07')}
 const engine=newEngine({panels,config,board,forecast,save,notify,poll:()=>usagePoll()})
-const app={panels,config,engine,board,forecast,hint,fail,save,notify,
+const app={panels,config,engine,chats,board,forecast,hint,fail,save,notify,
   // A new limit or number of tasks at once may let waiting work start.
   changed:()=>{save();warnPlans();engine.pump()},
   // Something the Chief should know the next time the user talks to it.
@@ -115,7 +120,7 @@ const leftover=board.tasks.filter(t=>t.status==='waiting').length, untold=board.
 if(leftover||untold)board.paused=true
 const here=folderRepo(process.cwd())
 const watchPRs=async()=>pollPRs(queue.live??={},[await here,config.repo])
-hint(leftover?`${leftover} task${leftover===1?' is':'s are'} waiting from last time. /go starts ${leftover===1?'it':'them'}`:untold?'The results from last time are ready. /go lets the Chief report on them':'Tell the Chief what you want. Press + to add a sub agent, / for commands')
+hint(leftover?`${leftover} task${leftover===1?' is':'s are'} waiting from last time. /go starts ${leftover===1?'it':'them'}`:untold?'The results from last time are ready. /go lets the Chief report on them':restored?'Your last chats are back. /new starts a fresh one, /resume opens an older one':'Tell the Chief what you want. Press + to add a sub agent, / for commands')
 // The hint is soon replaced by another one, so it also stays in the Chief's chat.
 if(trouble){hint(trouble);panels.get('Chief').lines.push(`✗ ${trouble}`)}
 const open=()=>[...panels.values()].filter(p=>p.provider&&!p.closed)
@@ -186,8 +191,21 @@ function submit(line,{focus,by}={}){
   if(line==='/new'){
     if(!agent)return
     if(agent.chief)chief.clear()
-    stopAgent(panels,agent);delete agent.session;delete agent.briefed;agent.lines=[]
+    save();writeState()
+    stopAgent(panels,agent);delete agent.session;delete agent.briefed;delete agent.carry;agent.lines=[]
     return say(`Fresh conversation in ${agent.id}`)
+  }
+  const older=/^\/resume(?: (\S+))?$/.exec(line)
+  if(older){
+    if(!agent)return fail('Every agent is closed. /open all brings them back')
+    if(!older[1])return hint(chats.forAgent(agent).length?'Type /resume and a space to pick an older chat':`There are no older chats for ${agent.id}`)
+    if(busy(agent))return fail(`${agent.id} is working. Stop it first`)
+    writeState()
+    const chat=chats.resume(agent,older[1])
+    if(typeof chat==='string')return fail(chat)
+    if(agent.chief&&!chat.same)app.later(`Buffet was closed and now runs in ${process.cwd()}. This conversation began in ${chat.project}. Use full paths, and rely on the current task list and agents, not the earlier ones.`)
+    save()
+    return say(`${agent.id} is back in ${chatName(chat.session)}: ${chat.title.slice(0,60)}`)
   }
   const repo=/^\/repo ([\w-]+\/[\w.-]+)$/.exec(line)
   if(repo){
@@ -342,9 +360,17 @@ function submit(line,{focus,by}={}){
   }
   const revert=/^\/undo (\d+)$/.exec(line)
   if(line==='/key')return say('Public claim key: '+localKey(home).publicKey)
-  const resume=line==='/resume'
+  const resume=line==='/reviews'
   const post=/^\/post (.+)$/.exec(line), remote=/^\/claim (\d{1,9})$/.exec(line), build=/^\/build (.+)$/.exec(line)
   const known=COMMANDS.find(c=>c.name===line.split(' ')[0])
+  const [word,...request]=line.slice(1).split(' '), skill=!known&&skills().get(word.toLowerCase())
+  if(skill){
+    if(!agent)return fail('Every agent is closed. /open all brings them back')
+    const text=skillPrompt(skill,request.join(' ').trim(),agent.chief)
+    if(agent.chief)chief.tell(text,{show:`❯ ${line}`})
+    else message(panels,agent,text,send).catch(()=>say(`${agent.id} could not take that message`))
+    return hint(`${agent.id} is using the ${skill.name} skill`)
+  }
   if(!resume&&!revert&&!post&&!remote&&!build)return fail(known?`Use it like this: ${known.name} ${known.args}`:`Unknown command ${line.split(' ')[0]}. Type / to see commands`)
   if(active)return say('A build is running. /stop cancels it')
   // The list says how many builds may still start, so without it none can.

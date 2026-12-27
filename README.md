@@ -41,6 +41,8 @@ Type what you want built, and press Enter.
 | `/usage`, `/graphs` | See tokens, limits and speed |
 | `/set speedTeam 500` | Cap the team at 500 tokens a second |
 | `/stop` | Stop the agent you are talking to |
+| `/resume` | Open an older chat |
+| `/SKILL` | Use a skill you installed for jcode or Claude, by its name |
 | `/help` | List every command |
 
 ## Before you use it
