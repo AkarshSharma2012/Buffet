@@ -21,6 +21,7 @@ import {Toaster, toast as stack} from '@/components/motion/animated-toast-stack'
 import {LogRow, useLogMotion} from '@/components/application/agent-log/agent-log'
 import {EvilBarChart} from '@/registry/charts/recharts-bar-chart'
 import {cn} from '@/lib/utils'
+import {sky} from './sky'
 
 type Any = any
 const VIEWS = ['Chat', 'Tasks', 'Map', 'Usage', 'Graphs', 'Log', 'PRs', 'Settings']
@@ -114,7 +115,7 @@ function Tap({children, run, on: lit, className, ...more}: Any) {
 }
 const Cmd = ({text, children, ...more}: Any) => <Tap run={() => text.endsWith(' ') || text === '/' ? write(text) : say(text)} {...more}>{children}</Tap>
 const Row = ({children, className}: Any) => <div className={cn('flex gap-1 overflow-x-auto', className)}>{children}</div>
-const Panel = ({name, side, children, className}: Any) => <section className={cn('panel relative mt-4 rounded-lg border border-[#b8b8b8] px-2.5 pt-3.5 pb-2.5', className)}>
+const Panel = ({name, side, children, className}: Any) => <section className={cn('panel relative mt-4 rounded-lg border border-[#b8b8b8] bg-black/90 px-2.5 pt-3.5 pb-2.5', className)}>
  <h2 className="absolute inset-x-2 -top-[9px] flex justify-between gap-2 leading-[18px]"><b className="truncate bg-black px-1.5 font-bold">{name}</b>{!!side && <span className="shrink-0 bg-black px-1.5 text-[11px] text-muted-foreground">{side}</span>}</h2>
  {children}</section>
 const Meter = ({pct, className}: Any) => <div role="meter" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className={cn('bars my-1 h-2 overflow-hidden', className)}><motion.div className="bars-on h-full" initial={{width: 0}} animate={{width: `${Math.max(0, Math.min(100, pct))}%`}} transition={{duration: .8, ease: [.16, 1, .3, 1]}} /></div>
@@ -153,8 +154,8 @@ function Chat() {
  return <div className="flex min-h-0 flex-1 flex-col px-2">
   <div id="agents" className="pt-2"><Tabs value={agent} onValueChange={talkTo}><TabsList className="gap-1 rounded-none bg-transparent p-0" wrapperClassName="rounded-md">{seen?.agents.map((a: Any) =>
    <TabsTrigger key={a.id} value={a.id} className="h-8 gap-1.5 rounded-md border border-border px-2.5 py-0 text-[11px] font-bold text-white" indicatorClassName="rounded-md!">{a.id}{a.busy && <span className="size-1.5 animate-pulse rounded-full bg-current" />}<span className="font-normal opacity-75">{a.model}</span></TabsTrigger>)}</TabsList></Tabs></div>
-  <Panel name={<span id="who">{[agent, a?.job].filter(Boolean).join(' ')}</span>} side={a?.quota != null && <><Pct n={a.quota} /> left</>} className="flex min-h-0 flex-1 flex-col pb-0">
-   <div className="flex items-center gap-1 border-b border-border pb-2">
+  <Panel name={<span id="who">{[agent, a?.job].filter(Boolean).join(' ')}</span>} side={a?.quota != null && <><Pct n={a.quota} /> left</>} className="flex min-h-0 flex-1 flex-col bg-transparent pb-0">
+   <div className="-mx-2.5 -mt-3.5 flex items-center gap-1 rounded-t-lg border-b border-border bg-black px-2.5 pt-3.5 pb-2">
     <Cmd id="model" text={`/model ${agent} `} className="min-w-0 shrink px-2">{a?.model || 'Model'}<ChevronDown className="size-3" /></Cmd>
     <Cmd id="effort" text={`/effort ${agent} `} className="px-2">{a?.effort || 'auto'} effort<ChevronDown className="size-3" /></Cmd>
     {a?.quota != null && <Meter pct={a.quota} className="min-w-5 flex-1" />}
@@ -162,7 +163,7 @@ function Chat() {
    <main id="chat" ref={box} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain" onScroll={e => {const c = e.currentTarget; stick.current = c.scrollHeight - c.scrollTop - c.clientHeight < 60}}>
     <div className="flex min-h-full flex-col justify-end gap-2 py-2 break-words whitespace-pre-wrap">
      {!chat ? <div className="m-auto">{orb('breathing', 64)}</div> : <AnimatePresence initial={false} key={agent}>
-      {rows.map(r => <motion.div key={r.key} initial={{opacity: 0, y: 8}} animate={{opacity: 1, y: 0}} transition={{duration: .3, ease: [.16, 1, .3, 1]}}>{r.steps ? <Steps list={r.steps} /> : <Line text={r.text} />}</motion.div>)}
+      {rows.map(r => <motion.div key={r.key} initial={{opacity: 0, y: 8}} animate={{opacity: 1, y: 0}} transition={{duration: .3, ease: [.16, 1, .3, 1]}} className="-mx-1 rounded-[4px] bg-black/80 px-1">{r.steps ? <Steps list={r.steps} /> : <Line text={r.text} />}</motion.div>)}
      </AnimatePresence>}
      {chat?.next.map((m: string, k: number) => <You key={`n${k}`} dim text={m.replace(/^❯\s*/, '')} />)}
      {pending && <You dim text={pending.text} />}
@@ -288,7 +289,7 @@ const TOOLS = [['+ Task', '/task '], ['+ Agent', '/add '], ['Swarm', '/swarm '],
 function Prompt() {
  const {text, ideas, sending, agent} = useApp(), busy = busyNow(), stop = !text.trim() && busy, t = useRef<HTMLTextAreaElement>(null)
  useLayoutEffect(() => {const e = t.current; e.style.height = '36px'; e.style.height = `${Math.min(120, e.scrollHeight)}px`}, [text])
- return <footer className="px-2 pt-1.5 pb-2">
+ return <footer className="bg-black px-2 pt-1.5 pb-2">
   <AnimatePresence initial={false} mode="popLayout">{ideas.length ? <motion.div key="ideas" id="ideas" initial={{opacity: 0, y: 10}} animate={{opacity: 1, y: 0}} exit={{opacity: 0}} transition={{duration: .2}} className="mb-1.5 max-h-56 overflow-y-auto rounded-lg border border-white bg-black py-1">
    {ideas.map((c: Any) => <button key={c.name} type="button" className="block min-h-9 w-full truncate px-2.5 text-left text-[11.5px] active:bg-white active:text-black"
     // A choice that is complete runs. The others go to the prompt for the rest.
@@ -307,8 +308,8 @@ function Prompt() {
 function App() {
  const {seen, view, offline} = useApp(), p = seen?.progress, n = seen?.agents.filter((a: Any) => a.busy).length, open = seen?.tasks.filter((t: Any) => t.status !== 'done').length, Page = PAGE[view], data = seen?.view?.name === view ? seen.view : null
  const status = offline ? offline === 'refused' ? 'Phone not allowed' : 'Reconnecting' : !seen ? '' : [n ? `${n} working` : 'idle', p && p.done < p.total && `${p.pct}% done`, seen.paused ? 'paused' : p?.left && `~${p.left} left`].filter(Boolean).join(' · ')
- return <MotionConfig reducedMotion="user"><div className="flex h-full flex-col bg-black text-[12px] leading-normal text-white">
-  <header className="relative px-2 pt-1 pb-2">
+ return <MotionConfig reducedMotion="user"><div className="flex h-full flex-col text-[12px] leading-normal text-white">
+  <header className="relative bg-black px-2 pt-1 pb-2">
    <div className="flex h-9 items-center gap-2.5 pl-1.5"><i className="size-2 shrink-0 rotate-45 border-2 border-white" /><strong className="max-w-[45%] shrink-0 truncate">{seen?.project}</strong>
     <span id="status" role="status" className={cn('min-w-0 flex-1 truncate text-[11px] text-muted-foreground', offline && 'animate-pulse font-bold text-white')}>{status}</span>
     <Button id="more" variant="ghost" size="icon" aria-label="Connection" onClick={() => {stack.dismiss(); set({link: true})}} className="size-8 rounded-md"><SlidersHorizontal className="size-4" /></Button></div>
@@ -320,11 +321,11 @@ function App() {
   <Prompt /><Link /></div></MotionConfig>
 }
 
-const root = createRoot(document.getElementById('app'))
+const root = createRoot(document.getElementById('app')), back = sky(document.getElementById('sky') as HTMLCanvasElement)
 createRoot(document.getElementById('toasts')).render(<Toaster position="bottom-center" mobileOffset={100} offset={100} maxVisible={1} />)
 ;(window as Any).BuffetUI = {
- open(about: Any, b: Any) {bridge = b; if (!on) {Object.assign(s, fresh()); told = null; on = true; root.render(<App />)} set({about}); poll()},
- close() {on = false; clearTimeout(timer); root.render(null)},
+ open(about: Any, b: Any) {bridge = b; if (!on) {Object.assign(s, fresh()); told = null; on = true; root.render(<App />); back.flares(true)} set({about}); poll()},
+ close() {on = false; clearTimeout(timer); root.render(null); back.flares(false)},
  // The phone's back button: closes what is open first, then goes back to the chat.
  back() {if (s.link) set({link: false}); else if (s.ideas.length) type(''); else if (s.view !== 'Chat') go('Chat'); else return false; return true},
  wake: poll, toast,
