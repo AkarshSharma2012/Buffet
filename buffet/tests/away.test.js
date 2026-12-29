@@ -24,8 +24,10 @@ function cloud(){
  const w={runs:[],posts:[],alive:true}
  w.run=(file,args,options)=>{const c=new EventEmitter();c.stderr=new EventEmitter();c.kill=()=>{c.killed=true};w.runs.push({c,args,options});return c}
  w.up=(name,n=w.runs.length-1)=>{const {c}=w.runs[n];c.stderr.emit('data',`INF |  https://${name}.trycloud`);c.stderr.emit('data','flare.com  |\n');c.stderr.emit('data','INF Registered tunnel connection connIndex=0\n')}
- w.get=async(url,o={})=>{if(url.startsWith('https://ntfy.sh/')){w.posts.push({url,body:o.body});return new Response('{}')}return new Response('',w.alive?{status:403,headers:{'x-buffet':'1'}}:{status:530})}
- w.options={program:async()=>'tool',run:w.run,get:w.get,check:20,pause:1}
+ w.get=async(url,o={})=>{if(url.startsWith('https://ntfy.sh/')){w.posts.push({url,body:o.body});return new Response('{}')}assert.fail(url)}
+ w.resolve=async host=>{if(w.known===false)throw Object.assign(Error(),{code:'ENOTFOUND'});if(w.offline)throw Object.assign(Error(),{code:'ETIMEDOUT'});return '1.2.3.4'}
+ w.call=async()=>w.alive
+ w.options={program:async()=>'tool',run:w.run,get:w.get,resolve:w.resolve,call:w.call,check:10,soon:5,pause:1}
  return w
 }
 {const w=cloud(), home=temp();let changes=0
@@ -35,13 +37,16 @@ function cloud(){
  const {c,args,options}=w.runs[0]
  assert.ok(args.includes('http://127.0.0.1:1234'));assert.equal(options.env.TUNNEL_TOKEN,undefined,"the user's own tunnels stay out of it");delete process.env.TUNNEL_TOKEN
  c.stderr.emit('data','failed to ask https://api.trycloudflare.com/tunnel\n');assert.equal(away.url(),'')
- w.up('one-two');assert.equal(away.url(),'https://one-two.trycloudflare.com');assert.ok(changes)
+ // Cloudflare hands out an address long before it works. Until then no phone hears of it, and Buffet does not start over.
+ w.known=false;w.up('one-two');await new Promise(done=>setTimeout(done,120));assert.equal(away.url(),'');assert.match(away.note(),/Waiting/);assert.equal(w.posts.length,0);assert.equal(w.runs.length,1)
+ w.known=true;await until(()=>away.url(),'the address works');assert.equal(away.url(),'https://one-two.trycloudflare.com');assert.ok(changes)
  await until(()=>w.posts.length,'the address is left for the phone')
  const {url,body}=w.posts[0];assert.equal(url,'https://ntfy.sh/'+topic(key));assert.ok(!body.includes('one-two')&&!url.includes(phone.id))
  assert.deepEqual(unseal(k,'away|p1',body),{url:'https://one-two.trycloudflare.com',at:5000})
+ w.offline=true;await new Promise(done=>setTimeout(done,150));assert.equal(w.runs.length,1,'being offline does not cost the address');w.offline=false
  // An address that no longer leads here is replaced, and so is a program that ended.
  w.alive=false;await until(()=>w.runs.length===2,'a dead address is noticed');assert.ok(c.killed);assert.equal(away.url(),'');w.alive=true
- w.up('three');assert.equal(away.url(),'https://three.trycloudflare.com')
+ w.up('three');await until(()=>away.url(),'the new address works');assert.equal(away.url(),'https://three.trycloudflare.com')
  w.runs[1].c.emit('exit',1);await until(()=>w.runs.length===3,'it starts again')
  w.up('four');away.stop();assert.ok(w.runs[2].c.killed);assert.equal(away.url(),'')
  w.runs[2].c.emit('exit',0);await new Promise(done=>setTimeout(done,50));assert.equal(w.runs.length,3,'it stays off')}
@@ -57,7 +62,7 @@ function cloud(){
  const give=async(port,ask)=>{const res=await post(port,ask);if(!res.ok)return res.status;const out=unseal(k,`answer|p1|${ask.box.slice(0,16)}`,(await res.json()).box);if(out.again){session=out.session;n=Math.max(n,out.n);heard=out.time}return out}
  await phones.resume();assert.equal(phones.farPort(),undefined,'only the local network until the user asks')
  await phones.command('anywhere');await until(()=>w.runs.length,'the tunnel starts')
- assert.match(queue.status,/Connecting to Cloudflare/);w.up('five')
+ assert.match(queue.status,/Connecting to Cloudflare/);w.up('five');await until(()=>/anywhere$/.test(queue.status),'it works')
  assert.equal(queue.status,'Paired phones can connect from anywhere');assert.ok(queue.help.flat().some(p=>p[0]==='Works from anywhere'))
  const far=phones.farPort();assert.notEqual(far,phones.port());assert.ok(w.runs[0].args.includes(`http://127.0.0.1:${far}`))
  assert.ok((await give(far,make({op:'state'}))).again)

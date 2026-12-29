@@ -66,7 +66,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   if(queue.help===shown)draw()
   // Retries go on by themselves, so the same trouble is only said once.
   const text=away.url()?'Paired phones can connect from anywhere':away.note()
-  if(!/^Connecting/.test(text)&&text!==told)app.hint(told=text)
+  if(!/^(Connecting|Waiting)/.test(text)&&text!==told)app.hint(told=text)
  },...cloud})
  const cut=text=>text.length>LONG?`${text.slice(0,LONG)}\n(cut short)`:text
  function state({agent,have,view,range,only}){
@@ -228,7 +228,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   if(anywhere)await reach()
   if(what==='add'||!saved.phones.length){const code=newCode();pairing={code,key:await codeKey(code),until:now()+VALID,tries:0}}
   draw()
-  return app.hint(what==='anywhere'&&!away.url()?'Connecting to Cloudflare. The first time takes a minute':pairing?'Scan the code with Buffet Remote':'Paired phones can connect')
+  return app.hint(what==='anywhere'&&!away.url()?'Connecting to Cloudflare. This can take half an hour, and goes on by itself':pairing?'Scan the code with Buffet Remote':'Paired phones can connect')
  }
  // After a restart the phones that were paired can connect again.
  const resume=()=>{const s=load();return s.on&&s.phones.length?start().then(()=>s.anywhere?reach():undefined).catch(()=>{}):undefined}

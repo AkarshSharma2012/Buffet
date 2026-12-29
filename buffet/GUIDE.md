@@ -33,7 +33,7 @@ Buffet Remote (Android 8 or newer) controls the Buffet that is open on your comp
 2. Type `/phone` in Buffet. If Windows asks, let Node.js use private networks.
 3. Tap **Scan** in the app and point the phone at the code. You can also type the 8 characters. Capitals, spaces and dashes don't matter, and the app finds the computer by itself on the same Wi-Fi. A code works once, for 10 minutes. `/phone add` makes another one.
 
-- `/phone anywhere` lets paired phones connect from any network, including mobile data (app 1.5 or later). Pair on the same Wi-Fi first, and open the app there once after turning it on. `/phone wifi` turns it off again.
+- `/phone anywhere` lets paired phones connect from any network, including mobile data (app 1.5 or later). Pair on the same Wi-Fi first, turn it on, and open the app there once after `/phone` says **Works from anywhere**. Cloudflare can take up to half an hour to set up the address each time Buffet starts. `/phone wifi` turns it off again.
   - It uses a [Cloudflare quick tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/): free, without an account, and without opening your router. Cloudflare promises no uptime for these and means them for testing, so expect an outage now and then. Buffet reconnects by itself.
   - The first time, Buffet downloads Cloudflare's program `cloudflared` into `~/.buffet/cloudflared` and only runs it if its SHA-256 matches the one in `src/away.js`.
   - The tunnel's address changes when Buffet restarts. Buffet leaves the new one, encrypted for each phone, on [ntfy.sh](https://ntfy.sh) under a name only that phone can work out, and the app looks there when it cannot connect.

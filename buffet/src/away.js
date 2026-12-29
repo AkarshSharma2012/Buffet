@@ -2,6 +2,8 @@
 // Cloudflare and ntfy.sh only carry messages that phone.js has sealed, so they can neither read nor write one.
 import {createHash,createHmac} from 'node:crypto'
 import {execFile,spawn} from 'node:child_process'
+import dns from 'node:dns'
+import https from 'node:https'
 import {promisify} from 'node:util'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -9,7 +11,7 @@ import path from 'node:path'
 import {seal} from './phone.js'
 // The address changes each time the tunnel starts. A phone that is out finds the new one, sealed, on ntfy.sh, which
 // keeps it for 12 hours.
-const BOARD='https://ntfy.sh/', REPEAT=6*3600000, CHECK=60000
+const BOARD='https://ntfy.sh/', REPEAT=6*3600000, CHECK=60000, SOON=15000, PATIENCE=3600000
 const VERSION='2026.12.2', FROM=`https://github.com/cloudflare/cloudflared/releases/download/${VERSION}/`
 // From the notes of that release. A download that differs is never run.
 const FILES={
@@ -40,7 +42,24 @@ export async function getProgram(home,{get=fetch,files=FILES,system=`${process.p
  await promisify(execFile)('tar',['-xzf',file,'-C',dir])
  return path.join(dir,'cloudflared')
 }
-export function newAway({home,phones,changed,program=()=>getProgram(home),get=fetch,run=spawn,now=Date.now,check=CHECK,pause=5000}){
+// Asks Cloudflare's own name servers. Others may block these names, or remember for long that one did not exist yet.
+export async function find(host){
+ try{
+  const names=await dns.promises.resolveNs('trycloudflare.com'), servers=(await Promise.all(names.slice(0,2).map(n=>dns.promises.resolve4(n)))).map(a=>a[0])
+  const own=new dns.promises.Resolver({timeout:4000,tries:2});own.setServers(servers)
+  return (await own.resolve4(host))[0]
+ }catch(error){
+  if(error.code==='ENOTFOUND'&&error.hostname===host)throw error
+  // A network that lets nobody ask other name servers.
+  return (await dns.promises.lookup(host,{family:4})).address
+ }
+}
+// Whether Buffet is what answers at the end of the tunnel.
+const visit=(url,ip)=>new Promise((done,fail)=>{
+ const q=https.get(url+'/buffet',{agent:false,timeout:15000,lookup:(_,o,back)=>o.all?back(null,[{address:ip,family:4}]):back(null,ip,4)},res=>{res.resume();done(!!res.headers['x-buffet'])})
+ q.on('timeout',()=>q.destroy(Error('timeout')));q.on('error',fail)
+})
+export function newAway({home,phones,changed,program=()=>getProgram(home),get=fetch,run=spawn,now=Date.now,resolve=find,call=visit,check=CHECK,soon=SOON,patience=PATIENCE,pause=5000}){
  let port, url='', note='', child, timer, repeat, tries=0, turn=0
  const wait=(ms,go)=>{clearTimeout(timer);timer=setTimeout(go,ms);timer.unref()}
  const tell=(address,text)=>{if(address===url&&text===note)return;url=address;note=text;changed()}
@@ -84,20 +103,26 @@ export function newAway({home,phones,changed,program=()=>getProgram(home),get=fe
    address||=/https:\/\/(?!(?:api|login)\.)[a-z0-9-]+\.trycloudflare\.com(?![\w.-])/.exec(seen)?.[0]??''
    if(!address||!/Registered tunnel connection/.test(seen))return
    joined=true
-   tell(address,'');announce();wait(check,()=>look(mine,0))
+   // Cloudflare can take half an hour to make a new address known, and starting over would start that again.
+   tell('','Waiting for Cloudflare to set up the address. This can take half an hour')
+   wait(soon,()=>look(mine,address,0,now()))
   })
   wait(60000,()=>again(mine,'Cloudflare does not answer. Trying again'))
  }
- // After a long sleep the address can be gone while the program still runs, so Buffet calls itself now and then.
- async function look(mine,missed){
-  let part=1
-  try{const res=await get(url+'/buffet',{redirect:'manual',signal:AbortSignal.timeout(15000)});part=res.headers.get('x-buffet')?0:3}catch{}
+ // Phones only hear of an address once it leads here. After that Buffet calls itself now and then, because the
+ // address can be gone after a long sleep while the program still runs.
+ async function look(mine,address,missed,since){
+  let good=false, gone=false
+  try{good=await call(address,await resolve(new URL(address).hostname));gone=!good}catch(error){gone=error.code==='ENOTFOUND'}
   if(mine!==turn)return
-  if(!part)tries=0
-  missed=part?missed+part:0
-  // Two answers without Buffet, or six times no answer at all, which is mostly this computer being offline.
-  if(missed>=6)return again(mine,'The connection to Cloudflare ended. Trying again')
-  wait(check,()=>look(mine,missed))
+  if(good){
+   tries=missed=0
+   if(!url){tell(address,'');announce()}
+  }else if(!url){
+   if(now()-since>patience)return again(mine,'Cloudflare did not set up the address. Trying again')
+  // No answer at all mostly means that this computer is offline, and then the address will work again.
+  }else if(gone&&++missed>=6)return again(mine,'The connection to Cloudflare ended. Trying again')
+  wait(url?check:soon,()=>look(mine,address,missed,since))
  }
  process.on('exit',end)
  return {
