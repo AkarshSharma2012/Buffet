@@ -31,9 +31,10 @@ function levels(list,key,step){
  let last=null, age=0
  return list.map(b=>{if(b[key]!=null){last=b[key];age=0}else if((age+=step)>300000)last=null;return last})
 }
-export function graphRows(panels,graph,width,height,now=Date.now()){
- const range=rangeOf(graph), agent=graph?.agent, span=RANGES[range], cols=width>=135?3:width>=78?2:1, W=Math.floor((width-(cols-1)*3)/cols)
- const {step,list,agents,most}=bars(span,Math.max(6,W-6),{id:agent,now}), minutes=step/60000
+// What there is to draw, in at most `room` bars. The phone draws the same charts.
+export function graphData(graph,room,now=Date.now()){
+ const range=rangeOf(graph), agent=graph?.agent
+ const {step,list,agents,most}=bars(RANGES[range],room,{id:agent,now}), minutes=step/60000
  const rate=key=>list.map(b=>(b[key]??0)/minutes), total=key=>add(list,key), into=total('in')
  const charts=[
   {key:'graphIn',limit:limitText('in'),name:'Tokens in per minute',note:`${tokens(into)}${into?`, ${Math.round(100*total('cached')/into)}% from cache`:''}`,values:rate('in'),tone:color.into},
@@ -49,6 +50,10 @@ export function graphRows(panels,graph,width,height,now=Date.now()){
    return left==null?[]:[{key:'graphPlans',name:`${name} plan left`,note:`${left}% at the last check`,values,top:100,unit:'%',tone:tint({provider:id})}]
   })].filter(c=>get(c.key))
  const busiest=!get('graphAgents')?[]:agents.filter(a=>a.in||a.out).sort((a,b)=>(b.in??0)-(a.in??0)), most1=Math.max(1,...busiest.map(a=>a.in??0))
+ return {range,charts,busiest,most:most1}
+}
+export function graphRows(panels,graph,width,height,now=Date.now()){
+ const cols=width>=135?3:width>=78?2:1, W=Math.floor((width-(cols-1)*3)/cols), {range,charts,busiest,most:most1}=graphData(graph,Math.max(6,W-6),now)
  const lines=Array.from({length:Math.ceil(charts.length/cols)},(_,k)=>charts.slice(k*cols,k*cols+cols)), noted=lines.filter(l=>l.some(c=>c.limit)).length, rows=[]
  const tall=get('graphHeight')||Math.max(3,Math.min(8,Math.floor((height-busiest.length-3-noted)/lines.length)-3))
  if(!lines.length)rows.push(trim([['Every graph is off. The Settings tab turns them on',color.dim]],width),[])

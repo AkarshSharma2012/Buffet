@@ -15,6 +15,9 @@ import {taskNow} from './live.js'
 import {record} from './log.js'
 import {color} from './render.js'
 import {qrLines} from './qr.js'
+import {phoneView} from './phone-views.js'
+import {suggest} from './commands.js'
+import {set,show,step} from './settings.js'
 export const PORT=8770
 const PAGE='https://akarshsharma2012.github.io/Buffet/', INK='38;5;16;48;5;231'
 const MOST=200000, LINES=150, LONG=6000, VALID=600000, TRIES=50
@@ -57,12 +60,14 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  const session=randomBytes(16).toString('base64'), last=new Map()
  let server, pairing, finder
  const cut=text=>text.length>LONG?`${text.slice(0,LONG)}\n(cut short)`:text
- function state({agent,have}){
+ function state({agent,have,view,range,only}){
   const agents=[...panels.values()].filter(p=>p.provider&&!p.closed), on=agents.find(p=>p.id===agent)??agents[0], all=overall(board,forecast,engine.lanes())
   const out={
+   // What the app checks before it offers views, suggestions and settings.
+   views:true,view:view?phoneView(app,String(view),{range,only},now()):undefined,
    project:path.basename(process.cwd()),hint:queue.status??'',paused:!!board.paused,
    progress:all.total?{done:all.done,total:all.total,pct:Math.round(all.pct),left:all.ms>0&&!board.paused?span(all.ms):''}:null,
-   agents:agents.map(p=>({id:p.id,chief:!!p.chief,parent:p.parent??null,provider:p.provider,plan:usageName(p.provider),model:runsOn(p),job:p.job??'',busy:busy(p)||!!p.syncing,task:p.task??'',quota:p.quota??null})),
+   agents:agents.map(p=>({id:p.id,chief:!!p.chief,parent:p.parent??null,provider:p.provider,plan:usageName(p.provider),model:runsOn(p),job:p.job??'',busy:busy(p)||!!p.syncing,task:p.task??'',quota:p.quota??null,effort:p.effort??'auto'})),
    tasks:board.tasks.slice(-60).map(t=>({id:t.id,title:t.title,status:t.status,agent:t.agent??'',priority:t.priority,note:t.note??'',pct:t.status==='running'?Math.round(taskNow(app,t.id)?.pct??0):null})),
    chat:on?{id:on.id,lines:on.lines.slice(-LINES).map(l=>cut(String(l))),next:(on.queued??[]).concat(on.chief?app.chief.queue.map(m=>m.show):[]).filter(m=>typeof m==='string'&&m).map(cut),
     doing:on.syncing||(on.thinking&&on.proc?'thinking':busy(on)?'working':'')}:null}
@@ -81,6 +86,18 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   // Commands that take long go on by themselves, and their result shows up as the next hint.
   await Promise.race([submit(text,{focus:p.id}),new Promise(done=>setTimeout(done,1500).unref())])
   return {hint:queue.status??'',failed:!!queue.failed}
+ }
+ // The same choices the prompt offers, without what only works on the computer.
+ function hints({agent,text}){
+  const local=/^\/(tasks|map|usage|graphs|log|prs|settings|set)$/
+  return {list:suggest(String(text??'').slice(0,200),panels,panels.get(agent)?.provider?agent:'Chief').filter(c=>local.test(c.name)||!HERE.test(c.name)).slice(0,60).map(({name,args,run,desc})=>({name,args,run:!!run,desc}))}
+ }
+ function change({key,by,value},phone){
+  let wrong
+  try{wrong=value==null?step(key,by<0?-1:1):set(key,value)}catch{return {hint:'There is no such setting',failed:true}}
+  if(wrong)return {hint:wrong,failed:true}
+  app.changed?.();record('You','info',`from ${phone.name}: set ${key} to ${show(key)}`)
+  return {hint:''}
  }
  function pair({pub,box}){
   const mine=pairing
@@ -113,6 +130,8 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   last.set(id,ask.n)
   if(ask.op==='state')return answer(state(ask))
   if(ask.op==='say')return answer(await say(ask,phone))
+  if(ask.op==='suggest')return answer(hints(ask))
+  if(ask.op==='set')return answer(change(ask,phone))
   if(ask.op==='leave'){const s=load();store({...s,phones:s.phones.filter(p=>p.id!==id)});record('You','info',`${phone.name} unpaired itself`);return answer({ok:true})}
   throw Error()
  }

@@ -13,9 +13,8 @@ let paired=false
 function show(about){
  paired=about.paired
  $('pair').hidden=paired;$('app').hidden=!paired
- $('address').value=$('address2').value=about.address;$('computer').textContent=about.computer
- clearTimeout(timer)
- if(paired){grow();poll()}else{$('pair').className='';box.classList.remove('wrong');setCode('');look();opened()}
+ $('address').value=about.address
+ if(paired)BuffetUI.open(about,{call,buzz,show});else{BuffetUI.close();$('pair').className='';box.classList.remove('wrong');setCode('');look();opened()}
 }
 
 /* Pairing. The real input is invisible on top of the boxes, so typing, pasting and any keyboard work as usual. */
@@ -51,13 +50,14 @@ code.addEventListener('compositionend',()=>{if(code.value!==typed)code.value=typ
 code.addEventListener('focus',()=>{box.classList.add('focus');code.setSelectionRange(code.value.length,code.value.length)})
 code.addEventListener('blur',()=>box.classList.remove('focus'))
 // The line under the boxes: what the app is doing, or what went wrong.
+const orb=state=>{const e=el('i');BuffetUI.orb(e,state);return e}
 const note=(cls,mark,text)=>{const s=el('span',cls);s.append(icon(mark),text);return s}
 function line(...nodes){$('where').replaceChildren(...nodes)}
 function say0(){
  if(pairing||box.classList.contains('wrong'))return
  if(found.length)line(...found.map(f=>{const b=el('button');b.type='button';b.setAttribute('aria-pressed',f===pick0);if(f===pick0)b.append(el('i','lamp'));b.append(f.name||f.address);b.onclick=()=>{pick0=f;say0();if(typed.length===SIZE)connect()};return b}))
  else if($('manual').hidden&&!typed)line()
- else if($('manual').hidden){const b=el('button','link','Type address');b.type='button';b.onclick=byHand;line(el('i','orbit'),el('span','','Finding your computer'),b)}
+ else if($('manual').hidden){const b=el('button','link','Type address');b.type='button';b.onclick=byHand;line(orb('searching'),el('span','','Finding your computer'),b)}
  else line()
 }
 function byHand(){box.classList.remove('wrong');found=[];pick0=null;looking++;$('manual').hidden=false;say0();$('address').focus()}
@@ -84,7 +84,7 @@ async function connect(list){
  const address=list?list[0]:$('manual').hidden?pick0&&pick0.address:$('address').value.trim()
  if(pairing||typed.length<SIZE)return
  if(!address){if(!$('manual').hidden)$('address').focus();return}
- pairing=true;$('go').disabled=true;box.classList.remove('wrong');box.classList.add('busy');line(el('i','orbit'),el('span','','Connecting'))
+ pairing=true;$('go').disabled=true;box.classList.remove('wrong');box.classList.add('busy');line(orb('connecting'),el('span','','Connecting'))
  const [r]=await Promise.all([tryAll(list||[address]),rest(700)])
  box.classList.remove('busy')
  if(r.error){
@@ -141,7 +141,7 @@ async function scan(){
     await rest(380);unscan();looking++;$('manual').hidden=true
     await fill(got.code);connect(got.list);return
    }
-   if(seen&&seen.data&&!strange++){buzz('bad');toast('That code isn’t from /phone',true)}
+   if(seen&&seen.data&&!strange++){buzz('bad');BuffetUI.toast('That code isn’t from /phone',true)}
   }
   await rest(90)
  }
@@ -153,205 +153,7 @@ function unscan(){
 $('scan').onclick=scan;$('noscan').onclick=unscan
 $('pairForm').onsubmit=e=>{e.preventDefault();connect()}
 
-/* Connected */
-let agent='Chief', view='chat', seen=null, polling=false, timer, told=null, said=null, stick=true, pending=null, offline=false
-// Asks again two seconds after each answer, and only while the app is on screen.
-async function poll(){
- clearTimeout(timer)
- if(polling||!paired||document.hidden)return
- polling=true
- const asked=agent, s=await call('state',{agent:asked,have:seen&&seen.chat&&seen.chat.id===asked?seen.mark:null})
- polling=false
- if(!paired)return
- if(s.error)trouble(s.error)
- else{
-  if(offline){offline=false;toast('Connected');buzz('good')}
-  if(!s.same){seen=s;if(asked===agent&&s.chat)agent=s.chat.id;draw()}
-  status()
- }
- timer=setTimeout(poll,s.error?3000:asked===agent?2000:0)
-}
-function trouble(kind){
- if(!offline)buzz('bad')
- offline=true
- const e=$('status');e.className='off';e.textContent=kind==='refused'?'Phone not allowed':'Reconnecting'
-}
-function status(){
- const n=seen.agents.filter(a=>a.busy).length, p=seen.progress, e=$('status')
- e.className='';e.textContent=seen.paused?'Paused':n?`${n} working${p&&p.left?`, ${p.left} left`:''}`:'Idle'
- const run=p&&p.done<p.total;$('limb').firstElementChild.style.cssText=`width:${run?Math.max(2,p.pct):0}%`
-}
-let toastTimer
-function toast(text,bad){
- const t=$('toast');clearTimeout(toastTimer)
- if(!text)return t.classList.remove('show')
- t.textContent=text;t.className=bad?'show bad':'show'
- toastTimer=setTimeout(()=>t.classList.remove('show'),Math.min(7000,2200+text.length*45))
-}
-const railKey=()=>JSON.stringify(seen.agents.map(a=>[a.id,a.busy,a.job,a.model,a.provider]))
-let rail='', board=''
-function draw(){
- $('project').textContent=seen.project
- if(railKey()!==rail){
-  rail=railKey()
-  const row=$('agents'), at=row.scrollLeft
-  row.replaceChildren(...seen.agents.map(a=>{
-   const b=el('button');b.dataset.id=a.id
-   if(a.busy)b.append(el('i','orbit'))
-   b.append(el('b','',a.id),el('span','',a.job||a.model));if(a.busy)b.setAttribute('aria-label',`${a.id}, ${a.job||a.model}, working`)
-   b.onclick=()=>{pick('chat');if(agent===a.id)return;agent=a.id;pending=null;stick=true;chatOf='';$('chat').replaceChildren(doing(''));draw2();b.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});poll()}
-   return b
-  }));row.scrollLeft=at
- }
- if(seen.chat&&seen.chat.id===agent)drawChat(seen.chat)
- const key=JSON.stringify([seen.tasks,seen.paused,seen.progress])
- if(key!==board){board=key;drawTasks()}
- draw2()
- // Only news. What Buffet said before the app opened is old.
- if(seen.hint!==told){if(told!==null&&seen.hint!==said)toast(seen.hint);told=seen.hint;said=null}
-}
-// The parts that depend on who you are talking to.
-function draw2(){
- for(const b of $('agents').children)b.setAttribute('aria-pressed',b.dataset.id===agent)
- $('text').placeholder=`Message ${agent}`;$('text').setAttribute('aria-label',`Message ${agent}`)
- ship()
-}
-// Text only, never HTML: agents write this.
-function inline(to,text){
- for(const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/))
-  if(/^`.+`$/.test(part))to.append(el('code','',part.slice(1,-1)))
-  else if(/^\*\*.+\*\*$/.test(part))to.append(el('strong','',part.slice(2,-2)))
-  else if(part)to.append(part)
-}
-function prose(text){
- const out=el('div')
- text.split(/```[^\n`]*\n?/).forEach((part,k)=>{
-  if(k%2){const p=el('pre');p.append(el('code','',part.replace(/\n$/,'')));out.append(p)}
-  else if(part.trim())inline(out,part.replace(/^\n+|\n+$/g,'').replace(/^#{1,4} (.+)$/gm,'**$1**'))
- })
- return out
-}
-function bubble(l){
- const kind=l[0], text=l.slice(1).trim()
- return kind==='❯'?el('div','you',text):kind==='⚙'?el('div','tool',text):kind==='✗'?el('div','no',text):kind==='■'?el('div','warn',text):kind==='→'||kind==='←'?el('div','dim',l):prose(l)
-}
-const doing=text=>{const d=el('div','doing');d.append(el('i','orbit'));if(text)d.append(text[0].toUpperCase()+text.slice(1));return d}
-$('chat').onscroll=()=>{const c=$('chat');stick=c.scrollHeight-c.scrollTop-c.clientHeight<60}
-let chatOf='', keys=[]
-// Keeps the rows that are still there, so only new ones move in.
-function drawChat(chat){
- const c=$('chat'), fresh=chatOf!==chat.id, lines=chat.lines.filter(l=>l.trim()), at=c.scrollTop
- if(pending&&(lines.length>pending.count||chat.next.length))pending=null
- const want=lines.map(l=>['line',l])
- for(const m of chat.next)want.push(['next',m])
- if(pending)want.push(['sending',`❯ ${pending.text}`])
- if(chat.doing)want.push(['doing',chat.doing])
- if(!want.length)want.push(['empty',''])
- const names=want.map(w=>w.join())
- if(fresh){c.replaceChildren();keys=[]}
- // Older lines fall off the top when the chat is long.
- const cut=keys.indexOf(names[0]);if(cut>0){for(let k=0;k<cut;k++)c.firstChild.remove();keys.splice(0,cut)}
- let same=0;while(same<keys.length&&keys[same]===names[same])same++
- const old=keys.slice(same);while(c.children.length>same)c.lastChild.remove()
- want.slice(same).forEach(([kind,text],k)=>{
-  const e=kind==='doing'?doing(text):kind==='empty'?empty():bubble(kind==='next'&&!text.startsWith('❯')?`❯ ${text}`:text)
-  if(kind==='next'||kind==='sending')e.classList.add(kind)
-  // A line that grew, or a sent message that arrived, is not new.
-  const grew=old[k]&&old[k].split(',')[0]===kind&&kind!=='next'||kind==='line'&&text[0]==='❯'&&old.some(o=>o.endsWith(text))
-  if(!fresh&&!grew)e.classList.add('in')
-  c.append(e)
- })
- keys=names;chatOf=chat.id
- if(stick)c.scrollTo({top:c.scrollHeight,behavior:fresh||matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});else c.scrollTop=at
-}
-function empty(text='No messages yet'){const d=el('div','empty'), i=el('img');i.src='earth-on.webp';i.alt='';d.append(i,text);return d}
-const LOOK={done:'check',failed:'cross',paused:'pause'}, was=new Map()
-function drawTasks(){
- const order=['running','failed','waiting','paused','done'], open=seen.tasks.filter(t=>t.status!=='done').length
- $('count').hidden=!open;$('count').textContent=open
- const act=(name,label,cmd)=>{const b=el('button','icon');b.setAttribute('aria-label',label);b.append(icon(name));b.onclick=()=>say(cmd,b);return b}
- const list=[...seen.tasks].sort((a,b)=>order.indexOf(a.status)-order.indexOf(b.status)||a.priority-b.priority)
- const rows=list.map(t=>{
-  const d=el('section',`task ${t.status}`), m=el('i',`mark ${t.status}`), text=el('div')
-  if(was.has(t.id)&&was.get(t.id)!==t.status)d.classList.add('changed')
-  was.set(t.id,t.status)
-  m.setAttribute('role','img');m.setAttribute('aria-label',t.status)
-  if(LOOK[t.status])m.append(icon(LOOK[t.status]))
-  if(t.status==='running'){m.style.setProperty('--pct',t.pct||0);m.append(el('i','orbit'))}
-  text.append(el('p','',t.title),el('small',t.status==='failed'?'no':'',t.status==='failed'&&t.note?t.note:[t.id,t.agent,t.status==='running'?`${t.pct||0}%`:''].filter(Boolean).join(' · ')))
-  d.append(m,text)
-  if(t.status==='running'||t.status==='waiting')d.append(act('pause',`Pause ${t.id}`,`/pause ${t.id}`))
-  if(t.status==='paused')d.append(act('play',`Continue ${t.id}`,`/go ${t.id}`))
-  if(t.status==='failed')d.append(act('retry',`Retry ${t.id}`,`/retry ${t.id}`))
-  return d
- })
- if(rows.length){
-  const p=seen.progress, sum=el('div','sum'), n=el('span');n.append(el('b','',`${p?p.done:0}/${p?p.total:rows.length}`),' done')
-  const all=el('button','pill',seen.paused?'Resume all':'Pause all');all.onclick=()=>say(seen.paused?'/go':'/pause',all);sum.append(n,all);rows.unshift(sum)
- }
- const at=$('tasks').scrollTop;$('tasks').replaceChildren(...rows.length?rows:[empty('No tasks yet')]);$('tasks').scrollTop=at
-}
-async function say(text,button){
- if(button)button.classList.add('working')
- const r=await call('say',{agent,text})
- if(button)button.classList.remove('working')
- if(r.error){trouble(r.error);toast('May not have been sent. Check first',true);return false}
- buzz(r.failed?'bad':'good');said=r.hint
- if(r.failed||text.startsWith('/'))toast(r.hint,r.failed)
- poll()
- return !r.failed
-}
-const IDEAS=['/stop','/pause','/go','/eta','/new','/task ','/swarm ','/add ','/model ','/all ']
-let sending=false
-// One button: send when there is text, stop when the agent works and there is none.
-function ship(){
- const a=seen&&seen.agents.find(a=>a.id===agent), text=!!$('text').value.trim(), stop=!text&&!!(a&&a.busy), b=$('ship'), name=stop?'#i-stop':'#i-send'
- b.classList.toggle('ready',text);b.classList.toggle('stop',stop);b.disabled=sending;b.setAttribute('aria-label',stop?`Stop ${agent}`:'Send')
- if(!sending&&(!b.firstElementChild.matches('svg')||$('shipIcon')?.getAttribute('href')!==name)){const s=icon(name.slice(3));s.classList.add('swap');s.firstChild.id='shipIcon';b.replaceChildren(s)}
- if(sending&&!b.firstElementChild.matches('.orbit'))b.replaceChildren(el('i','orbit'))
-}
-function grow(){
- const t=$('text');t.style.height='44px';t.style.height=`${Math.min(140,t.scrollHeight)}px`
- const list=/^\/\S*$/.test(t.value)?IDEAS.filter(c=>c.startsWith(t.value.toLowerCase())):[], key=list.join()
- if($('ideas').dataset.key!==key){
-  $('ideas').dataset.key=key;$('ideas').hidden=!list.length
-  $('ideas').replaceChildren(...list.map((c,n)=>{const b=el('button','',c.trim());b.type='button';b.style.setProperty('--n',n);b.onclick=()=>{t.value=c;grow();t.focus()};return b}))
- }
- ship()
-}
-$('text').oninput=grow
-$('send').onsubmit=async e=>{
- e.preventDefault()
- const t=$('text'), text=t.value.trim()
- if(sending)return
- if(!text){if($('ship').classList.contains('stop')){sending=true;ship();await say('/stop');sending=false;ship()}return}
- const chat=!text.startsWith('/')
- t.value='';grow();sending=true;ship();stick=true
- if(chat){pick('chat');if(seen&&seen.chat&&seen.chat.id===agent){pending={text,count:seen.chat.lines.filter(l=>l.trim()).length};drawChat(seen.chat)}}
- const ok=await say(text)
- sending=false
- if(!ok){pending=null;if(!t.value)t.value=text;if(seen&&seen.chat&&seen.chat.id===agent)drawChat(seen.chat)}
- grow()
-}
-function pick(name){
- view=name;$('tabs').classList.toggle('two',name==='tasks')
- for(const [tab,main] of [['tabChat','chat'],['tabTasks','tasks']]){const on=main===name;if(on&&$(main).hidden){$(main).hidden=false;$(main).classList.remove('in');void $(main).offsetWidth;$(main).classList.add('in')}else $(main).hidden=!on;$(tab).setAttribute('aria-selected',on)}
- if(name==='chat'&&stick)$('chat').scrollTop=$('chat').scrollHeight
-}
-$('tabChat').onclick=()=>pick('chat');$('tabTasks').onclick=()=>pick('tasks')
 
-let sure=false
-const shut=()=>{$('link').close();sure=false;$('forget').textContent='Unpair';$('forget').classList.remove('sure')}
-$('more').onclick=()=>{$('link').showModal();$('computer').tabIndex=-1;$('computer').focus()}
-$('link').onclick=e=>{if(e.target===$('link'))shut()}
-$('link').oncancel=e=>{e.preventDefault();shut()}
-$('linkForm').onsubmit=async e=>{e.preventDefault();const r=await call('address',{address:$('address2').value});shut();toast('Saved');buzz('good');show(r)}
-$('forget').onclick=async()=>{
- if(!sure){sure=true;$('forget').textContent='Tap again to unpair';$('forget').classList.add('sure');return}
- const r=await call('forget');shut();seen=null;told=null;agent='Chief';chatOf='';rail=board='';was.clear();pending=null;offline=false;$('text').value='';pick('chat');show(r)
- toast(r.told?'Unpaired':`Also type /phone remove ${$('computer').dataset.me||'NAME'} in Buffet`,!r.told)
-}
-function back(){if(stream){unscan();return true}if($('link').open){shut();return true}if(paired&&view==='tasks'){pick('chat');return true}return false}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream&&stream.live)unscan();poll()})
-addEventListener('resize',()=>{if(stick)$('chat').scrollTop=$('chat').scrollHeight})
+function back(){if(stream){unscan();return true}return paired&&BuffetUI.back()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream&&stream.live)unscan();if(paired)BuffetUI.wake()})
 call('about').then(show)
