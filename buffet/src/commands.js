@@ -91,6 +91,7 @@ function choices(command,typed,panels,focus){
  const ids=list=>list.map(p=>pick(p.id==='Queue'?'Live':p.id??'Live',about(p))).filter(c=>words(c.name).startsWith(words(`${command} ${typed}`)))
  if(command==='/switch')return ids(all.filter(p=>(p.provider||p.room)&&!p.closed))
  const starts=(list,of)=>list.filter(c=>words(c.name).startsWith(words(`${command} ${of}`)))
+ if(command==='/phone')return starts([pick('add','Pair another phone'),pick('anywhere','Let paired phones connect from any network'),pick('wifi','Only this network'),{...pick('remove','End the access of one phone'),run:false,args:'NAME'},pick('off','Let no phone connect')],typed)
  const tasks=panels.get('Queue')?.app?.board.tasks??[], open=tasks.filter(t=>t.status!=='done')
  const named=list=>starts(list.map(t=>pick(t.id,`${t.title} (${t.status}${t.agent?`, ${t.agent}`:''})`)),typed)
  const more=list=>named(list).map(c=>({...c,run:false,args:'...'}))
@@ -134,7 +135,7 @@ function choices(command,typed,panels,focus){
 }
 export function suggest(line,panels,focus){
  line=line.replace(/^\/\S+/,c=>c.toLowerCase())
- const command=/^(\/(?:move|swap|priority|pause|go|retry|drop|pool|notify|addkey|ask|limit|loadteam|stop|switch|add|remove|close|open|model|effort|speed|folder|set|resume)) (.*)$/.exec(line)
+ const command=/^(\/(?:move|phone|swap|priority|pause|go|retry|drop|pool|notify|addkey|ask|limit|loadteam|stop|switch|add|remove|close|open|model|effort|speed|folder|set|resume)) (.*)$/.exec(line)
  if(command&&panels)return choices(command[1],command[2],panels,focus)
  if(!line.startsWith('/')||line.includes(' '))return []
  const typed=line.toLowerCase()
