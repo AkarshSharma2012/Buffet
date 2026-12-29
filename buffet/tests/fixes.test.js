@@ -64,6 +64,9 @@ assert.throws(()=>addSub(panels,'A1','claude'),/A1 is closed\. \/open A1 first/)
 closePanel(panels,panels.get('Chief'));control.run('/chief hello');assert.ok(!panels.get('Chief').closed)
 // Only what can be stopped is offered.
 assert.deepEqual(suggest('/stop ',panels).map(c=>c.name),['/stop Chief','/stop B1','/stop Chat'])
+// Every way to use /phone can be picked.
+assert.deepEqual(suggest('/phone ',panels).map(c=>c.name),['/phone add','/phone anywhere','/phone wifi','/phone remove','/phone off'])
+assert.deepEqual(suggest('/phone an',panels).map(c=>[c.name,c.run]),[['/phone anywhere',true]])
 
 // Layout commands take an ID in any case and say so when it is wrong.
 delete panels.get('A1').closed
