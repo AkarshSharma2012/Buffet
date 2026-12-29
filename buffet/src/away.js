@@ -55,7 +55,7 @@ export function newAway({home,phones,changed,program=()=>getProgram(home),get=fe
   }))
   if(!url)return
   clearTimeout(repeat)
-  repeat=setTimeout(announce,results.some(r=>r.status==='rejected')?300000:REPEAT);repeat.unref()
+  repeat=setTimeout(announce,results.some(r=>r.status==='rejected')?60000:REPEAT);repeat.unref()
  }
  function again(mine,why){
   if(mine!==turn)return
