@@ -147,6 +147,8 @@ public final class MainActivity extends Activity {
         return run("about", value).put("told", told);
       case "state":
       case "say":
+      case "suggest":
+      case "set":
         if (link == null) throw new Link.Refused();
         return link.ask(value.put("op", op));
       default:
