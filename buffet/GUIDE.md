@@ -37,7 +37,7 @@ Buffet Remote (Android 8 or newer) controls the Buffet that is open on your comp
 - A paired phone can send messages and commands like you can, so agents it steers can edit files and run commands. Remove a phone you lose. Pairing, sharing, API keys and quitting only work on the computer.
 - Buffet listens on port 8770. Each phone has its own key, and every message is encrypted and signed with it (AES-256-GCM), so others on the network cannot read, change or repeat one. Keys are in `~/.buffet/phones.json`.
 - With several Buffet windows, the first one that turns phones on is the one they see.
-- `android/build.sh` builds the APK. Its first lines say what it needs. There is no Gradle project. For a new version, raise both version numbers in `AndroidManifest.xml`, save the APK as `site/buffet-remote.apk`, and update the version in `site/index.html`. A push to `buffet` publishes `site/`.
+- `android/build.sh` builds the APK. Its first lines say what it needs. There is no Gradle project. For a new version, raise both version numbers in `AndroidManifest.xml`, save the APK as `site/buffet-remote.apk`, and update the version in `site/index.html`. GitHub Pages serves the `gh-pages` branch, so publish with `git push origin $(git subtree split --prefix buffet/site):gh-pages`.
 
 ## Optional sharing
 
