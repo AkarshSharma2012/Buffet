@@ -111,7 +111,7 @@ public final class MainActivity extends Activity {
 
   private void connect() {
     String id = saved.getString("id", null), key = saved.getString("key", null);
-    link = id == null || key == null ? null : new Link(saved.getString("address", ""), id, key);
+    link = id == null || key == null ? null : new Link(saved.getString("address", ""), saved.getString("away", ""), id, key);
   }
 
   private JSONObject run(String op, JSONObject value) throws IOException, GeneralSecurityException, JSONException {
@@ -128,7 +128,7 @@ public final class MainActivity extends Activity {
       case "pair": {
         String address = value.getString("address").trim();
         JSONObject got = Link.pair(address, value.getString("code"), Build.MODEL);
-        saved.edit().putString("address", address).putString("id", got.getString("id")).putString("key", got.getString("key")).putString("name", got.getString("name")).putString("computer", got.getString("computer")).commit();
+        saved.edit().putString("address", address).remove("away").putString("id", got.getString("id")).putString("key", got.getString("key")).putString("name", got.getString("name")).putString("computer", got.getString("computer")).commit();
         connect();
         return run("about", value);
       }
@@ -150,7 +150,12 @@ public final class MainActivity extends Activity {
       case "suggest":
       case "set":
         if (link == null) throw new Link.Refused();
-        return link.ask(value.put("op", op));
+        try {
+          return link.ask(value.put("op", op));
+        } finally {
+          // Kept, so the app also finds the computer when it is opened away from home.
+          if (!link.away().equals(saved.getString("away", ""))) saved.edit().putString("away", link.away()).apply();
+        }
       default:
         throw new JSONException("unknown");
     }
