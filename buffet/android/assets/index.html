@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Buffet Remote</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<svg hidden><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol><symbol id="i-cross" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></symbol><symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></symbol></svg>
+
+<main id="pair" hidden>
+ <form id="pairForm" novalidate>
+  <h1>Connect</h1>
+  <p class="how">Type <kbd>/phone</kbd> in Buffet</p>
+  <button type="button" class="main wide" id="scan"><svg><use href="#i-scan"/></svg>Scan</button>
+  <p class="or">or type the code</p>
+  <div class="code" id="codeBox">
+   <div class="cells" id="cells" aria-hidden="true"></div>
+   <input id="code" aria-label="Code, 8 characters" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+  </div>
+  <div id="where" role="status"></div>
+  <div class="manual" id="manual" hidden><input id="address" aria-label="Computer address" inputmode="decimal" autocomplete="off" placeholder="192.168.1.20" enterkeyhint="go"><button id="go" class="main">Connect</button></div>
+ </form>
+ <div class="earth" aria-hidden="true"><img src="earth-off.webp" alt=""><img id="lights" src="earth-on.webp" alt=""></div>
+</main>
+
+<div id="scanner" role="dialog" aria-modal="true" aria-label="Scan" hidden>
+ <video id="video" muted playsinline autoplay></video>
+ <div class="view" aria-hidden="true"><i></i></div>
+ <button class="pill" id="noscan">Cancel</button>
+</div>
+
+<div id="app" hidden></div>
+<div id="toasts"></div>
+<script src="ui.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

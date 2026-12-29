@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Buffet Remote for Android</title>
+<meta name="description" content="An Android app that shows the coding agents Buffet runs on your computer and lets you message, pause and stop them.">
+<meta property="og:title" content="Buffet Remote for Android">
+<meta property="og:description" content="An Android app that shows the coding agents Buffet runs on your computer and lets you message, pause and stop them.">
+<meta property="og:image" content="https://akarshsharma2012.github.io/Buffet/connect.webp">
+<link rel="canonical" href="https://akarshsharma2012.github.io/Buffet/">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="/Buffet/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/Buffet/style.css">
+</head>
+<body>
+<div class="top">
+ <header class="wrap"><a class="logo" href="/Buffet/"><img src="/Buffet/favicon.svg" alt="" width="32" height="32">Buffet Remote</a></header>
+ <main class="wrap hero">
+  <div>
+   <h1>Buffet Remote</h1>
+   <p>See, message and stop your agents from your phone.</p>
+   <a class="get open" id="open" hidden>Open the app</a>
+   <a class="get" id="get" href="buffet-remote.apk?v=1.5" download="buffet-remote.apk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span>Download</span></a>
+   <small role="status" id="said">Version 1.5, Android 8 or newer, 485 KB</small>
+  </div>
+  <div class="shots"><img src="connect.webp?v=1.5" width="590" height="1200" alt="Connecting with a scan or a code"><img src="chat.webp?v=1.5" width="590" height="1200" alt="A chat with the Chief"></div>
+ </main>
+</div>
+<div class="wrap steps">
+ <section>
+  <h2>Install</h2>
+  <ol>
+   <li><div>Tap <b>Download</b> on your phone.</div></li>
+   <li><div>Open the file and allow <b>unknown apps</b> if asked.</div></li>
+   <li><div>Tap <b>Install</b>.</div></li>
+  </ol>
+ </section>
+ <section>
+  <h2>Connect</h2>
+  <ol>
+   <li><div>Get the latest Buffet on your computer.<div class="cmd"><pre><code id="cmd">git clone --depth 1 https://github.com/AkarshSharma2012/Buffet.git Buffet-new
+npm install -g ./Buffet-new/buffet</code></pre><button class="copy" id="copy" aria-label="Copy"><svg viewBox="0 0 24 24"><path id="mark" d="M9 9h10v11H9zM15 5H5v11"/></svg></button></div></div></li>
+   <li><div>Open <code>buffet</code> and type <code>/phone</code>.</div></li>
+   <li><div>Scan the code with the app, on the same Wi-Fi.</div></li>
+   <li><div>To use it away from home, type <code>/phone anywhere</code>.</div></li>
+  </ol>
+  <p class="note">A connected phone can run commands on your computer. If you lose it, type <code>/phone remove NAME</code>.</p>
+ </section>
+</div>
+<footer><div class="wrap"><span>© 2026 Akarsh Sharma</span><a href="https://github.com/AkarshSharma2012/Buffet">GitHub</a><a href="https://github.com/AkarshSharma2012/Buffet/blob/buffet/buffet/GUIDE.md#android-app">Guide</a><a href="https://github.com/AkarshSharma2012/Buffet/issues">Report a problem</a></div></footer>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+$('get').onclick=()=>{$('get').classList.add('go','done');$('get').lastChild.textContent='Downloading';$('said').textContent='Then open the file to install it'
+ setTimeout(()=>{$('get').classList.remove('go','done');$('get').lastChild.textContent='Download again'},4000)}
+$('copy').onclick=async()=>{
+ const b=$('copy'), was=$('mark').getAttribute('d');if(b.disabled)return
+ let ok=true;try{await navigator.clipboard.writeText($('cmd').textContent)}catch{ok=false}
+ b.disabled=true;b.classList.add(ok?'done':'bad');b.setAttribute('aria-label',ok?'Copied':'Could not copy');$('mark').setAttribute('d',ok?'m5 12.5 4.5 4.5L19 7.5':'M7 7l10 10M17 7 7 17')
+ setTimeout(()=>{b.disabled=false;b.className='copy';b.setAttribute('aria-label','Copy');$('mark').setAttribute('d',was)},1600)
+}
+// A phone's own camera opens this page with the code after the #, which never leaves the phone.
+const code=/^#([A-Z0-9]{8}(?:\/\d[\d.:]{6,20}){1,3})$/.exec(location.hash)
+if(code){
+ history.replaceState(null,'',location.pathname)
+ if(/Android/.test(navigator.userAgent)){$('open').hidden=false;$('open').href=`intent://pair/${code[1]}#Intent;scheme=buffet;package=buffet.remote;S.browser_fallback_url=${encodeURIComponent(location.origin+location.pathname)};end`}
+}
+</script>
+</body>
+</html>

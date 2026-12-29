@@ -3,7 +3,7 @@ import {color,tint,size,fit} from './render.js'
 import {accuracy,overall,runway,span} from './forecast.js'
 import {get,show} from './settings.js'
 import {pausedFor,speed} from './pace.js'
-const PLANS={claude:'Claude',openai:'Codex'}
+export const PLANS={claude:'Claude',openai:'Codex'}
 // Cut a row to the width, so nothing wraps in a narrow panel.
 export function trim(parts,width){
  const row=[];let room=Math.max(0,width)
@@ -53,7 +53,7 @@ function overallRows({state,board,slots},wide,now){
  rows.push([[a?`Guesses are usually ${Math.round(a.typicalError*100)}% off, from the last ${a.samples} tasks`:'Time left is a rough guess until 3 tasks have finished',color.dim]])
  return rows
 }
-function pace(r,now){
+export function pace(r,now){
  if(!r.left)return ['used up',color.bad]
  if(r.lasts==='runs out')return [`lasts ~${span(r.emptyAt-now)} at this pace`,color.warn]
  return [{'resets first':'resets before it runs out',steady:'not going down right now',learning:'learning how fast it goes'}[r.lasts],color.dim]
