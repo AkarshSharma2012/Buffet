@@ -199,7 +199,7 @@ function submit(line,{focus,by}={}){
   const older=/^\/resume(?: (\S+))?$/.exec(line)
   if(older){
     if(!agent)return fail('Every agent is closed. /open all brings them back')
-    if(!older[1])return hint(chats.forAgent(agent).length?'Type /resume and a space to pick an older chat':`There are no older chats for ${agent.id}`)
+    if(!older[1])return hint(chats.any(agent)?'Type /resume and a space to pick an older chat':`There are no older chats for ${agent.id}`)
     if(busy(agent))return fail(`${agent.id} is working. Stop it first`)
     writeState()
     const chat=chats.resume(agent,older[1])
@@ -418,6 +418,7 @@ if(process.stdin.isTTY && process.stdout.isTTY){
  process.once('exit',()=>saveStats(true))
  setInterval(()=>{for(const p of panels.values())if(p.proc)mark(p.id,'busy',1);saveStats()},5000).unref()
  startUI({config,home,panels,submit})
+ chats.warm()
  loadModels(undefined,error=>{if(error.code==='ENOENT')say('jcode is not installed or not on PATH, and agents need it. Install it, run "jcode login", then start Buffet again')}).catch(()=>{})
  keyStatus().then(auth=>{app.auth=auth;return app.loadKeys()}).catch(()=>{})
  for(const p of panels.values())if(p.provider&&ownFolder(p))waiting(p.id).then(left=>{p.waiting=left.length}).catch(()=>{})
