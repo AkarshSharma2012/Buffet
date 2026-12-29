@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A light over the edge of the Earth. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <path android:fillColor="#8a8a8a" android:pathData="M54,62 a62,62 0 1,0 0.01,0 Z"/>
+  <path android:fillColor="#ffffff" android:pathData="M54,64 a62,62 0 1,0 0.01,0 Z"/>
+  <path android:fillColor="#000000" android:pathData="M54,67 a62,62 0 1,0 0.01,0 Z"/>
+  <path android:fillColor="#ffffff" android:pathData="M54,27 L67,40 L54,53 L41,40 Z"/>
+  <path android:fillColor="#000000" android:pathData="M54,35 L59,40 L54,45 L49,40 Z"/>
+</vector>
