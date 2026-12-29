@@ -29,7 +29,7 @@ Multiple machines can share one repo. Run `/key` on each machine and add the oth
 
 Buffet Remote (Android 8 or newer) controls the Buffet that is open on your computer. Buffet has to stay open, and the phone has to reach the computer: on the same Wi-Fi, or through a private network such as Tailscale, whose address `/phone` lists too.
 
-1. Install the APK. Android asks to allow apps from the place you opened it from.
+1. Open https://akarshsharma2012.github.io/Buffet/ on the phone and install the APK. Android asks to allow apps from the place you opened it from.
 2. Type `/phone` in Buffet. If Windows asks, let Node.js use private networks.
 3. Enter the address and the code in the app. A code works once, for 10 minutes. `/phone add` makes another one.
 
@@ -37,7 +37,7 @@ Buffet Remote (Android 8 or newer) controls the Buffet that is open on your comp
 - A paired phone can send messages and commands like you can, so agents it steers can edit files and run commands. Remove a phone you lose. Pairing, sharing, API keys and quitting only work on the computer.
 - Buffet listens on port 8770. Each phone has its own key, and every message is encrypted and signed with it (AES-256-GCM), so others on the network cannot read, change or repeat one. Keys are in `~/.buffet/phones.json`.
 - With several Buffet windows, the first one that turns phones on is the one they see.
-- `android/build.sh` builds the APK. Its first lines say what it needs. There is no Gradle project.
+- `android/build.sh` builds the APK. Its first lines say what it needs. There is no Gradle project. For a new version, raise both version numbers in `AndroidManifest.xml`, save the APK as `site/buffet-remote.apk`, and update the version in `site/index.html`. A push to `buffet` publishes `site/`.
 
 ## Optional sharing
 

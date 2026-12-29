@@ -124,6 +124,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  function screen(){
   const {phones}=load(), list=addresses(), dim=color.dim, rows=[]
   if(pairing&&now()<pairing.until)rows.push([['Pair a phone',color.bright]],[],
+   [['Get the app: ',''],['akarshsharma2012.github.io/Buffet',color.brand]],
    [['1. Put the phone on the same Wi-Fi as this computer and open Buffet Remote','']],
    [['2. Address  ',''],[list.length?list.map(a=>port===PORT?a:`${a}:${port}`).join('  or  '):'This computer is not on a network',color.brand]],
    [['3. Code     ',''],[pairing.code,color.brand]],[],
