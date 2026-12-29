@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>Buffet Remote</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="ui.css">
 </head>
 <body>
-<svg hidden><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z" fill="currentColor"/></symbol><symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-4.9M19 4v4h-4"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol><symbol id="i-cross" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></symbol><symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></symbol></svg>
+<svg hidden><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol><symbol id="i-cross" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></symbol><symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></symbol></svg>
 
 <main id="pair" hidden>
  <form id="pairForm" novalidate>
@@ -32,28 +32,9 @@
  <button class="pill" id="noscan">Cancel</button>
 </div>
 
-<div id="app" hidden>
- <header>
-  <div class="who"><strong id="project"></strong><span id="status" role="status"></span></div>
-  <div class="tabs" role="tablist" id="tabs"><button role="tab" id="tabChat" aria-selected="true">Chat</button><button role="tab" id="tabTasks" aria-selected="false">Tasks<b id="count" hidden></b></button></div>
-  <button class="icon" id="more" aria-label="Connection"><svg><use href="#i-more"/></svg></button>
-  <div class="limb" id="limb" aria-hidden="true"><i></i></div>
- </header>
- <div id="agents" role="group" aria-label="Agents"></div>
- <main id="chat"></main>
- <main id="tasks" hidden></main>
- <footer>
-  <div id="ideas" hidden></div>
-  <form id="send"><textarea id="text" rows="1"></textarea><button id="ship" class="round" aria-label="Send"><svg><use id="shipIcon" href="#i-send"/></svg></button></form>
- </footer>
-</div>
-<div id="toast" role="status" aria-live="polite"></div>
-<dialog id="link"><form id="linkForm">
- <h2 id="computer"></h2>
- <label>Address<input id="address2" inputmode="decimal" autocomplete="off"></label>
- <button class="main" id="keep">Save</button>
- <button type="button" class="risky" id="forget">Unpair</button>
-</form></dialog>
+<div id="app" hidden></div>
+<div id="toasts"></div>
+<script src="ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,31 @@
+{
+ "name": "buffet-remote-ui",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "js": "esbuild src/main.tsx --bundle --minify --format=iife --target=chrome111 --jsx=automatic --legal-comments=none --define:process.env.NODE_ENV='\"production\"' --alias:@=./vendor --outfile=../assets/ui.js",
+  "css": "tailwindcss -i src/ui.css -o ../assets/ui.css --minify",
+  "licenses": "bash -c 'for f in vendor/LICENSE-* node_modules/{react,react-dom,scheduler,motion,recharts,lucide-react,thinking-orbs,border-beam,clsx,tailwind-merge,tailwindcss,@floating-ui/dom}/LICENSE* node_modules/clsx/license; do [ -f \"$f\" ] && echo \"== $f\" && cat \"$f\" && echo; done > ../assets/licenses.txt'",
+  "build": "npm run js && npm run css && npm run licenses"
+ },
+ "dependencies": {
+  "@floating-ui/dom": "1.8.1",
+  "border-beam": "1.4.1",
+  "clsx": "2.1.1",
+  "lucide-react": "1.96.0",
+  "motion": "12.43.0",
+  "react": "19.3.1",
+  "react-dom": "19.3.1",
+  "recharts": "3.11.3",
+  "tailwind-merge": "3.7.3",
+  "thinking-orbs": "0.3.2"
+ },
+ "devDependencies": {
+  "@tailwindcss/cli": "4.3.5",
+  "@types/react": "19.3.4",
+  "@types/react-dom": "19.3.0",
+  "esbuild": "0.28.2",
+  "tailwindcss": "4.3.5",
+  "typescript": "7.1.2"
+ }
+}

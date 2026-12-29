@@ -72,6 +72,17 @@ assert.equal((await c.ask({op:'say',agent:'B1',text:'hi'})).failed,true)
 assert.equal((await c.ask({op:'say',agent:'A1',text:'  '})).failed,true)
 assert.equal(sent.length,1)
 await c.ask({op:'say',agent:'A1',text:'/settings reset'});assert.equal(sent.length,2)
+// The tabs, the suggestions and the settings of the computer work from the phone too.
+for(const view of ['Tasks','Map','Usage','Graphs','Log','PRs','Settings'])assert.equal((await c.ask({op:'state',agent:'A1',view})).view.name,view)
+assert.deepEqual((await c.ask({op:'state',view:'Map'})).view.agents.map(a=>a.id),['Chief','A1'])
+assert.deepEqual((await c.ask({op:'state',view:'constructor'})).view,{name:'constructor'})
+{const g=(await c.ask({op:'state',view:'Graphs',range:'nope',only:'A1'})).view;assert.equal(g.only,'A1');assert.ok(g.ranges.includes(g.range));assert.ok(g.charts.every(x=>x.values.length<=40&&x.values.every(Number.isFinite)))}
+{const names=(await c.ask({op:'suggest',agent:'A1',text:'/'})).list.map(x=>x.name);assert.ok(names.includes('/map')&&names.includes('/pause'));for(const no of ['/phone','/share','/addkey','/quit'])assert.ok(!names.includes(no),no)}
+{const slots=async()=>(await c.ask({op:'state',view:'Settings'})).view.settings.find(s=>s.key==='slots').value, was=await slots()
+ assert.equal((await c.ask({op:'set',key:'slots',value:5})).hint,'');assert.equal(await slots(),'5')
+ await c.ask({op:'set',key:'slots',by:-1});assert.equal(await slots(),'4')
+ for(const wrong of [{key:'slots',value:'lots'},{key:'nothing',by:1},{key:'__proto__',value:1}])assert.equal((await c.ask({op:'set',...wrong})).failed,true)
+ assert.equal(await slots(),'4');await c.ask({op:'set',key:'slots',value:'reset'});assert.equal(await slots(),was)}
 for(const bad of ['','{}','null','{"id":"x","box":"AAAA"}',{id:mine.id,box:'AAAA'},{...old,box:old.box.slice(0,-8)+'AAAAAAA='},'x'.repeat(300000)])assert.notEqual(await raw(phones,bad).then(r=>r.status,()=>0),200)
 assert.equal((await fetch(`http://127.0.0.1:${phones.port()}/buffet`)).status,403)
 await phones.stop()
