@@ -19,6 +19,11 @@ try{
  fs.writeFileSync(path.join(jcode,'session_cat_1798323740259_aa.json'),'{"id":"x","title":"[Buffet setup, not written by the user] You')
  let chats=openChats(home,'/p',jcode), panels=team(), chief=panels.get('Chief')
  assert.equal(chats.restore(panels),0)
+ // Listing never waits for jcode's sessions, which can be thousands. They come in on their own, or when an answer needs them.
+ assert.deepEqual(chats.forAgent(chief),[]);assert.equal(chats.any(chief),true)
+ chats=openChats(home,'/p',jcode);assert.equal(chats.resume(team().get('Chief'),'snake-0258').title,'find me a product')
+ chats=openChats(home,'/p',jcode);const warming=chats.warm();assert.equal(chats.any(chief),true);await warming;assert.equal(chats.forAgent(chief).length,1)
+ chats=openChats(home,'/p',jcode);await chats.warm()
  assert.deepEqual(chats.forAgent(chief).map(c=>[nameOf(c.session),c.title]),[['snake-0258','find me a product']])
  assert.deepEqual(chats.forAgent(panels.get('B1')),[])
  panels.set('Queue',{lines:[],app:{chats,board:{tasks:[]}}})
@@ -28,12 +33,13 @@ try{
  assert.equal(chats.resume(chief,'snake-0258').same,false)
  assert.deepEqual(chief.lines,['❯ find me a product','On it.','⚙ read','❯ any news?','No.']);assert.equal(chief.session,old);assert.equal(chief.at,'/p')
  // Restart: open chats return, unless the agent moved to another plan. Another folder has its own.
- Object.assign(panels.get('B1'),{session:'session_owl_1111111111111_b',at:'/p',briefed:'r',lines:['❯ hello','hi']})
+ Object.assign(panels.get('B1'),{session:'session_owl_1111111111111_b',at:'/p',briefed:'r',actual:'claude-opus-5-6',lines:['❯ hello','hi']})
  Object.assign(panels.get('A1'),{session:'session_fox_2222222222222_c',at:'/p',lines:['❯ codex','ok']})
  chats.save(panels)
  panels=team();panels.get('A1').provider='claude';chats=openChats(home,'/p',jcode)
  assert.equal(chats.restore(panels),2)
  assert.deepEqual([panels.get('B1').session,panels.get('B1').briefed,panels.get('B1').lines],['session_owl_1111111111111_b','r',['❯ hello','hi']])
+ assert.equal(panels.get('B1').actual,'claude-opus-5-6') // the model name survives a restart
  assert.equal(panels.get('A1').session,undefined);assert.equal(panels.get('Chief').session,old)
  assert.equal(openChats(home,'/q',jcode).restore(team()),0)
  // After /new the old chat is still in the list, once, and the next start does not bring it back.
