@@ -435,7 +435,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  const [op,name]=cmd.split(/ +/)
  if(op==='/quit'||op==='/exit'){submit('/stop');process.exit()}
  try{
- if(op==='/save'||op==='/layout')layout=preset(home,name||'',op==='/save'?layout:null),layout.custom=true
+ if(op==='/save'||op==='/layout'){
+ const next=preset(home,name||'',op==='/save'?layout:null)
+ next.custom=true;layout=next
+ note=`${op==='/save'?'Saved this layout as':'Now using the layout'} ${name}`
+ }
  else if(op==='/settings'&&name&&name!=='reset'){
  const id=findPanel(panels,name)
  if(id&&!panels.get(id).closed){goTo(id);toggle({id,page:''})}
@@ -468,13 +472,16 @@ export function startUI({config,home,panels,submit},terminal=process){
  q.graph=g
  if(!rest||!was)full('Graphs')
  }
- else if(op==='/pop'&&panels.has(name||layout.focus))pop(layout,name||layout.focus)
- else if(op==='/split'||op==='/stack'){
- if(!name)action(op.slice(1))
- else if(panels.has(name)){layout.custom=true;move(layout,name,layout.focus,op==='/split'?'x':'y')}
- }else if(cmd){scroll.delete(chatTarget());send(cmd)}
- }catch{note||='That command failed. Try /help'}
- }else if(['\x7f','\b'].includes(s))line=line.slice(0,-1)
+ else if(op==='/pop'||name&&(op==='/split'||op==='/stack')){
+ const id=name?findPanel(panels,name):layout.focus
+ if(!shown().includes(id))note=`There is no open panel called "${name??''}"`
+ else if(op==='/pop')pop(layout,id)
+ else{layout.custom=true;move(layout,id,layout.focus,op==='/split'?'x':'y')}
+ }
+ else if(op==='/split'||op==='/stack')action(op.slice(1))
+ else if(cmd){scroll.delete(chatTarget());send(cmd)}
+ }catch{note||=op==='/save'?'Use only letters, numbers, - and _ in the name':op==='/layout'?`There is no saved layout called "${name??''}". /save NAME makes one`:'That command failed. Try /help'}
+ }else if(['\x7f','\b'].includes(s))line=[...line].slice(0,-1).join('')
  else if(!s.includes('\x1b'))line+=s.replace(/[\x00-\x1f]/g,'')
  }
  draw()

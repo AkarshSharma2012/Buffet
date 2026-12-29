@@ -117,7 +117,8 @@ function choices(command,typed,panels,focus){
  if(command==='/ask'||command==='/limit')return second!==undefined?[]:ids(agents).map(c=>({...c,run:false,args:'...'}))
  if(command==='/loadteam')return starts(Object.entries(panels.get('Queue')?.app?.config.teams??{}).map(([id,subs])=>pick(id,`${subs.length} sub agents`)),typed)
  if(command==='/remove')return ids(all.filter(p=>p.parent))
- if(command==='/close'||command==='/stop')return ids(all.filter(p=>!p.closed))
+ if(command==='/stop')return ids(all.filter(p=>(p.provider||p.room)&&!p.closed))
+ if(command==='/close')return ids(all.filter(p=>!p.closed))
  if(command==='/open')return [...ids(all.filter(p=>p.closed)),...all.some(p=>p.closed)&&'all'.startsWith(typed.toLowerCase())?[pick('all','Bring back every closed panel')]:[]]
  const models=providers().flatMap(modelsFor), fits=m=>words(`${m.name} ${m.id} ${usageName(m.provider)}`).includes(words(typed))
  if(command==='/add')return models.filter(m=>(m.newest||typed||Object.hasOwn(KEY_PROVIDERS,m.provider))&&fits(m)).slice(0,60).map(m=>pick(m.name,`Add on ${usage(m)}`))
