@@ -71,12 +71,20 @@ async function changed(at,from,to){
  for(let k=0;k+1<out.length;k+=2)list.push({how:out[k],file:out[k+1]})
  return list
 }
+// Git before 2.45 merges only commits, so there each state gets a commit that no branch points to.
+let wraps=false
+const someone=Object.fromEntries(['AUTHOR','COMMITTER'].flatMap(w=>[[`GIT_${w}_NAME`,'Buffet'],[`GIT_${w}_EMAIL`,'buffet@localhost'],[`GIT_${w}_DATE`,'1000000000 +0000']]))
 async function merge(at,base,main,mine){
  if(mine===base||mine===main)return {tree:main,clash:[]}
  if(main===base)return {tree:mine,clash:[]}
+ const states=wraps?await Promise.all([base,main,mine].map(tree=>line(at.top,['commit-tree','-m','Buffet',tree],someone))):[base,main,mine]
  let out
- try{out=await git(at.top,['merge-tree','--write-tree','--name-only','--no-messages','-z',`--merge-base=${base}`,main,mine])}
- catch(e){if(e.code!==1||!e.stdout)throw e;out=e.stdout}
+ try{out=await git(at.top,['merge-tree','--write-tree','--name-only','--no-messages','-z',`--merge-base=${states[0]}`,states[1],states[2]])}
+ catch(e){
+  if(!e.stdout&&!wraps&&/expected commit type|not something we can merge/.test(e.stderr)){wraps=true;return merge(at,base,main,mine)}
+  if(e.code!==1||!e.stdout)throw e
+  out=e.stdout
+ }
  const [tree,...files]=out.split('\0').filter(Boolean)
  return {tree,clash:[...new Set(files)]}
 }
