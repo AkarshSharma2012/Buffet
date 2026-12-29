@@ -3,276 +3,57 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>Buffet Remote</title>
-<style>
-:root{--back:#121212;--strip:#1e1e1e;--raise:#2a2a2a;--edge:#3d3d3d;--text:#dadada;--bright:#fff;--dim:#a0a0a0;--brand:#ffaf5f;--good:#87d787;--warn:#ffd75f;--bad:#ff8787;--claude:#ff875f;--openai:#87afff;color-scheme:dark}
-*{box-sizing:border-box;margin:0}
-html,body{height:100%}
-body{background:var(--back);color:var(--text);font:16px/1.45 Roboto,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent}
-button,input,textarea{font:inherit;color:inherit;border:0;border-radius:8px;background:var(--raise)}
-button{min-height:44px;padding:0 14px;touch-action:manipulation}
-button:active{background:var(--edge)}
-:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-.main{background:var(--brand);color:#121212;font-weight:600}
-.main:active{background:#e0964b}
-button:disabled{opacity:.5}
-[hidden]{display:none!important}
-code,pre,.id,.tool{font-family:"Roboto Mono",ui-monospace,monospace}
-/* Pairing */
-#pair{flex:1;overflow:auto;padding:32px 20px;display:flex;flex-direction:column;gap:20px;width:100%;max-width:480px;margin:auto}
-h1{font-size:26px;line-height:1.2;color:var(--bright)}
-#pair ol{padding-left:22px;display:grid;gap:6px}
-#pair b{color:var(--brand);font-family:"Roboto Mono",monospace;font-weight:500}
-label{display:grid;gap:6px;color:var(--dim);font-size:14px}
-input{height:48px;padding:0 12px;border:1px solid var(--edge);background:var(--strip);color:var(--bright);font-size:18px;width:100%}
-#code{font-family:"Roboto Mono",monospace;text-transform:uppercase}
-.wrong{color:var(--bad)}
-/* Connected */
-#app{flex:1;min-height:0;display:flex;flex-direction:column}
-header{background:var(--strip);padding:6px 6px 0 14px}
-.top{display:flex;align-items:center;gap:8px}
-.where{flex:1;min-width:0}
-.where strong,.where span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.where strong{color:var(--bright)}
-.where span{font-size:13px;color:var(--dim)}
-.where span.off{color:var(--bad)}
-nav{display:flex}
-nav button{flex:1;background:none;border-radius:0;color:var(--dim);border-bottom:2px solid transparent}
-nav button[aria-selected=true]{color:var(--brand);border-color:var(--brand)}
-#agents{display:flex;gap:8px;overflow-x:auto;padding:10px 14px;flex:none;scrollbar-width:none}
-#agents button{flex:none;text-align:left;padding:6px 12px;border:1px solid var(--edge);background:none;line-height:1.25;max-width:200px}
-#agents button[aria-pressed=true]{background:var(--raise);border-color:var(--tint)}
-.id{color:var(--tint);font-weight:500}
-#agents small{display:block;color:var(--dim);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--good);margin-left:6px}
-#chat,#tasks{flex:1;min-height:0;overflow-y:auto;padding:6px 14px 14px;overscroll-behavior:contain}
-#chat>*{margin-top:10px;white-space:pre-wrap}
-.you{background:var(--raise);border-radius:12px 12px 4px 12px;padding:8px 12px;margin-left:15%;width:fit-content;max-width:85%;margin-inline-start:auto;color:var(--bright)}
-.next{opacity:.6}
-.tool{font-size:12px;color:var(--dim);white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}
-.tool+.tool{margin-top:2px!important}
-.bad{color:var(--bad)}.warn{color:var(--warn)}.dim{color:var(--dim)}
-pre{background:var(--strip);border-radius:8px;padding:10px;font-size:13px;overflow-x:auto;white-space:pre;overflow-wrap:normal;margin:6px 0}
-code{color:#d7af87;font-size:.92em}pre code{color:inherit}
-.empty{color:var(--dim);text-align:center;padding:40px 20px}
-.bar{height:4px;border-radius:2px;background:var(--edge);overflow:hidden;margin-top:8px}
-.bar i{display:block;height:100%;background:var(--brand)}
-.sum{display:flex;align-items:center;gap:12px;padding:8px 0 12px}
-.sum div{flex:1}
-.task{border-top:1px solid var(--raise);padding:12px 0}
-.task p{color:var(--bright)}
-.task .meta{font-size:13px;color:var(--dim)}
-.task .meta b{font-weight:500}
-.acts{display:flex;gap:8px;margin-top:8px}
-.acts button{font-size:14px}
-footer{background:var(--strip);padding:8px 10px}
-#hint{font-size:13px;color:var(--dim);padding:0 4px 6px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-#hint.bad{color:var(--bad)}
-#ideas{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
-#ideas button{flex:none;font-size:14px;color:var(--brand)}
-form.send{display:flex;gap:8px;align-items:flex-end}
-textarea{flex:1;min-width:0;resize:none;padding:11px 12px;min-height:46px;max-height:140px;background:var(--back);border:1px solid var(--edge)}
-.stop{color:var(--bad)}
-dialog{border:0;border-radius:14px;background:var(--strip);color:inherit;padding:20px;width:min(92vw,420px);margin:auto}
-dialog::backdrop{background:#000a}
-dialog h2{font-size:18px;color:var(--bright);margin-bottom:6px}
-dialog form{display:grid;gap:14px}
-.row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<form id="pair" hidden>
- <h1>Connect to Buffet</h1>
- <ol>
-  <li>Put this phone on the same Wi-Fi as your computer.</li>
-  <li>In Buffet on the computer, type <b>/phone</b></li>
-  <li>Copy the address and the code it shows.</li>
- </ol>
- <label>Address<input id="address" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20" required></label>
- <label>Code<input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="24" required></label>
- <p class="wrong" id="wrong" role="alert" hidden></p>
- <button class="main" id="go">Pair this phone</button>
-</form>
+<svg hidden><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z" fill="currentColor"/></symbol><symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-4.9M19 4v4h-4"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol><symbol id="i-cross" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></symbol><symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></symbol></svg>
+
+<main id="pair" hidden>
+ <form id="pairForm" novalidate>
+  <h1>Connect</h1>
+  <p class="how">Type <kbd>/phone</kbd> in Buffet</p>
+  <button type="button" class="main wide" id="scan"><svg><use href="#i-scan"/></svg>Scan</button>
+  <p class="or">or type the code</p>
+  <div class="code" id="codeBox">
+   <div class="cells" id="cells" aria-hidden="true"></div>
+   <input id="code" aria-label="Code, 8 characters" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+  </div>
+  <div id="where" role="status"></div>
+  <div class="manual" id="manual" hidden><input id="address" aria-label="Computer address" inputmode="decimal" autocomplete="off" placeholder="192.168.1.20" enterkeyhint="go"><button id="go" class="main">Connect</button></div>
+ </form>
+ <div class="earth" aria-hidden="true"><img src="earth-off.webp" alt=""><img id="lights" src="earth-on.webp" alt=""></div>
+</main>
+
+<div id="scanner" role="dialog" aria-modal="true" aria-label="Scan" hidden>
+ <video id="video" muted playsinline autoplay></video>
+ <div class="view" aria-hidden="true"><i></i></div>
+ <button class="pill" id="noscan">Cancel</button>
+</div>
+
 <div id="app" hidden>
  <header>
-  <div class="top"><div class="where"><strong id="project">Buffet</strong><span id="status" role="status">Connecting…</span></div><button id="more" aria-label="Connection settings">⋮</button></div>
-  <nav role="tablist"><button role="tab" id="tabChat" aria-selected="true">Chat</button><button role="tab" id="tabTasks" aria-selected="false">Tasks</button></nav>
+  <div class="who"><strong id="project"></strong><span id="status" role="status"></span></div>
+  <div class="tabs" role="tablist" id="tabs"><button role="tab" id="tabChat" aria-selected="true">Chat</button><button role="tab" id="tabTasks" aria-selected="false">Tasks<b id="count" hidden></b></button></div>
+  <button class="icon" id="more" aria-label="Connection"><svg><use href="#i-more"/></svg></button>
+  <div class="limb" id="limb" aria-hidden="true"><i></i></div>
  </header>
- <div id="agents" aria-label="Agents"></div>
+ <div id="agents" role="group" aria-label="Agents"></div>
  <main id="chat"></main>
  <main id="tasks" hidden></main>
  <footer>
-  <div id="hint" role="status"></div>
   <div id="ideas" hidden></div>
-  <form class="send" id="send"><textarea id="text" rows="1" aria-label="Message"></textarea><button type="button" class="stop" id="stop" hidden>Stop</button><button class="main" id="ship">Send</button></form>
+  <form id="send"><textarea id="text" rows="1"></textarea><button id="ship" class="round" aria-label="Send"><svg><use id="shipIcon" href="#i-send"/></svg></button></form>
  </footer>
 </div>
-<dialog id="link"><form method="dialog" id="linkForm">
- <div><h2 id="computer"></h2><p class="dim" id="me"></p></div>
- <label>Address<input id="address2" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
- <p class="dim" style="font-size:13px">Change it when the computer gets a new address. Type /phone in Buffet to see the current one.</p>
- <div class="row"><button type="button" class="stop" id="forget">Unpair</button><button type="button" id="shut">Close</button><button class="main" id="keep">Save</button></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="link"><form id="linkForm">
+ <h2 id="computer"></h2>
+ <label>Address<input id="address2" inputmode="decimal" autocomplete="off"></label>
+ <button class="main" id="keep">Save</button>
+ <button type="button" class="risky" id="forget">Unpair</button>
 </form></dialog>
-<script>
-'use strict'
-const $=id=>document.getElementById(id), waiting=new Map()
-let calls=0, agent='Chief', view='chat', seen=null, paired=false, polling=false, timer, told=null, sure=false
-const call=(op,value={})=>new Promise(done=>{waiting.set(++calls,done);Native.call(calls,op,JSON.stringify(value))})
-function answer(id,text){const done=waiting.get(id);waiting.delete(id);if(done)done(JSON.parse(text))}
-const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
-const tints={claude:'var(--claude)',openai:'var(--openai)'}, tint=a=>a.chief?'var(--brand)':tints[a.provider]||'var(--good)'
-const WRONG={offline:'Could not reach Buffet at that address. Check that Buffet is open, both are on the same Wi-Fi, and Windows Firewall lets Node.js use private networks.',refused:'Buffet did not accept that code. A code works once, for 10 minutes. Type /phone add on the computer for a new one.',strange:'Something else answered at that address. Check it and try again.'}
-function show(about){
- paired=about.paired
- $('pair').hidden=paired;$('app').hidden=!paired
- $('address').value=$('address2').value=about.address
- $('computer').textContent=about.computer;$('me').textContent=`Buffet knows this phone as ${about.name}`
- clearTimeout(timer)
- if(paired)poll()
-}
-$('pair').onsubmit=async e=>{
- e.preventDefault()
- $('go').disabled=true;$('go').textContent='Pairing…';$('wrong').hidden=true
- const r=await call('pair',{address:$('address').value,code:$('code').value})
- $('go').disabled=false;$('go').textContent='Pair this phone'
- if(r.error){$('wrong').textContent=WRONG[r.error];$('wrong').hidden=false;return}
- $('code').value='';document.activeElement.blur();show(r)
-}
-// Asks again two seconds after each answer, and only while the app is on screen.
-async function poll(){
- clearTimeout(timer)
- if(polling||!paired||document.hidden)return
- polling=true
- const asked=agent, s=await call('state',{agent:asked,have:seen&&seen.chat&&seen.chat.id===asked?seen.mark:null})
- polling=false
- if(!paired)return
- if(s.error)trouble(s.error)
- else{
-  if(!s.same){seen=s;if(asked===agent&&s.chat)agent=s.chat.id;draw()}
-  status()
- }
- timer=setTimeout(poll,s.error?4000:asked===agent?2000:0)
-}
-const trouble=kind=>{const e=$('status');e.className='off';e.textContent=kind==='refused'?'Not allowed. Type /phone on the computer':kind==='strange'?'Something else answers at this address':'Cannot reach Buffet. Trying again…'}
-function status(){
- const n=seen.agents.filter(a=>a.busy).length, p=seen.progress, e=$('status')
- e.className='';e.textContent=[n?`${n} working`:'Idle',seen.paused?'board paused':'',p&&p.done<p.total?`${p.pct}% done${p.left?`, about ${p.left} left`:''}`:''].filter(Boolean).join(' · ')
-}
-function draw(){
- $('project').textContent=seen.project
- const row=$('agents'), at=row.scrollLeft
- row.replaceChildren(...seen.agents.map(a=>{
-  const b=el('button');b.style.setProperty('--tint',tint(a));b.setAttribute('aria-pressed',a.id===agent)
-  b.append(el('span','id',a.id));if(a.busy){const d=el('i','dot');d.setAttribute('role','img');d.setAttribute('aria-label','working');b.append(d)}
-  b.append(el('small','',[a.job||a.model,a.task||(a.quota!=null?`${a.quota}% left`:'')].filter(Boolean).join(' · ')))
-  b.onclick=()=>{agent=a.id;pick('chat');stick=true;$('chat').replaceChildren(el('p','empty','Loading…'));draw2();poll()}
-  return b
- }));row.scrollLeft=at
- if(seen.chat&&seen.chat.id===agent)drawChat(seen.chat)
- drawTasks();draw2()
- if(told===null||seen.hint!==told){told=seen.hint;hint(seen.hint)}
-}
-// The parts that depend on who you are talking to.
-function draw2(){
- for(const b of $('agents').children)b.setAttribute('aria-pressed',b.firstChild.textContent===agent)
- const a=seen&&seen.agents.find(a=>a.id===agent)
- $('stop').hidden=!(a&&a.busy)
- $('text').placeholder=`Message ${agent}`
-}
-function hint(text,bad){$('hint').textContent=text;$('hint').className=bad?'bad':'';$('hint').hidden=!text}
-// Text only, never HTML: agents write this.
-function inline(to,text){
- for(const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/))
-  if(/^`.+`$/.test(part))to.append(el('code','',part.slice(1,-1)))
-  else if(/^\*\*.+\*\*$/.test(part))to.append(el('strong','',part.slice(2,-2)))
-  else if(part)to.append(part)
-}
-function prose(text){
- const box=el('div')
- text.split(/```[^\n`]*\n?/).forEach((part,k)=>{
-  if(k%2){const p=el('pre');p.append(el('code','',part.replace(/\n$/,'')));box.append(p)}
-  else if(part.trim())inline(box,part.replace(/^\n+|\n+$/g,'').replace(/^#{1,4} (.+)$/gm,'**$1**'))
- })
- return box
-}
-let stick=true
-$('chat').onscroll=()=>{const c=$('chat');stick=c.scrollHeight-c.scrollTop-c.clientHeight<60}
-function drawChat(chat){
- const c=$('chat'), at=c.scrollTop
- const rows=chat.lines.filter(l=>l.trim()).map(l=>{
-  const kind=l[0], rest=l.slice(1).trim()
-  return kind==='❯'?el('div','you',rest):kind==='⚙'?el('div','tool',rest):kind==='✗'?el('div','bad',rest):kind==='■'?el('div','warn',rest):kind==='→'||kind==='←'?el('div','dim',l):prose(l)
- })
- for(const m of chat.next)rows.push(el('div','you next',m.replace(/^❯ /,'')))
- if(chat.doing)rows.push(el('div','dim',`${chat.doing}…`))
- if(!rows.length)rows.push(el('p','empty',agent==='Chief'?'Tell the Chief what you want built. It plans the tasks and picks the agents.':`Send ${agent} a message to start.`))
- c.replaceChildren(...rows)
- c.scrollTop=stick?c.scrollHeight:at
-}
-const NAMES={running:['Running','good'],waiting:['Waiting','dim'],paused:['On hold','warn'],failed:['Failed','bad'],done:['Done','dim']}
-function drawTasks(){
- const box=$('tasks'), at=box.scrollTop, order=['running','failed','waiting','paused','done'], out=[]
- const act=(text,cmd)=>{const b=el('button','',text);b.onclick=()=>say(cmd,b);return b}
- if(!seen.tasks.length)out.push(el('p','empty','No tasks yet. Tell the Chief what you want, and the tasks show up here.'))
- else{
-  const p=seen.progress, sum=el('div','sum'), text=el('div','',p?`${p.done} of ${p.total} done`:`${seen.tasks.length} tasks`)
-  if(p){const bar=el('div','bar'), i=el('i');i.style.width=`${p.pct}%`;bar.append(i);text.append(bar)}
-  sum.append(text,seen.paused?act('Resume all','/go'):act('Pause all','/pause'));out.push(sum)
- }
- for(const t of [...seen.tasks].sort((a,b)=>order.indexOf(a.status)-order.indexOf(b.status)||a.priority-b.priority)){
-  const d=el('section','task'), [name,cls]=NAMES[t.status]||[t.status,'dim'], meta=el('div','meta')
-  d.append(el('p','',t.title));meta.append(el('b',cls,name),` · ${t.id}${t.agent?` · ${t.agent}`:''} · priority ${t.priority}${t.pct!=null?` · ${t.pct}%`:''}`);d.append(meta)
-  if(t.note&&t.status!=='done')d.append(el('div','meta',t.note))
-  const acts=el('div','acts')
-  if(t.status==='running'||t.status==='waiting')acts.append(act('Pause',`/pause ${t.id}`))
-  if(t.status==='paused')acts.append(act('Continue',`/go ${t.id}`))
-  if(t.status==='failed')acts.append(act('Try again',`/retry ${t.id}`))
-  if(acts.children.length)d.append(acts)
-  out.push(d)
- }
- box.replaceChildren(...out);box.scrollTop=at
-}
-async function say(text,button){
- if(button)button.disabled=true
- const r=await call('say',{agent,text})
- if(button)button.disabled=false
- if(r.error){trouble(r.error);hint('Buffet may not have got that. Check before you send it again',true);return false}
- told=r.hint;hint(r.hint,r.failed);poll()
- return !r.failed
-}
-const IDEAS=[['/stop','Stop'],['/pause','Pause the board'],['/go','Go on'],['/eta','How long is left'],['/new','Fresh chat'],['/task ','Add a task'],['/swarm ','Swarm'],['/add ','Add an agent'],['/model ','Change model'],['/all ','Tell everyone']]
-function grow(){
- const t=$('text');t.style.height='auto';t.style.height=`${Math.min(140,t.scrollHeight+2)}px`
- const list=/^\/\S*$/.test(t.value)?IDEAS.filter(([c])=>c.startsWith(t.value.toLowerCase())):[]
- $('ideas').hidden=!list.length
- $('ideas').replaceChildren(...list.map(([c,what])=>{const b=el('button','',c.trim());b.type='button';b.title=what;b.setAttribute('aria-label',`${c.trim()}, ${what}`);b.onclick=()=>{t.value=c;grow();t.focus()};return b}))
-}
-$('text').oninput=grow
-$('send').onsubmit=async e=>{
- e.preventDefault()
- const t=$('text'), text=t.value.trim();if(!text)return
- $('ship').disabled=true;stick=true
- const ok=await say(text)
- $('ship').disabled=false
- if(ok){if(t.value.trim()===text)t.value='';grow();if(!text.startsWith('/'))pick('chat')}
-}
-$('stop').onclick=()=>say('/stop',$('stop'))
-function pick(name){view=name;$('chat').hidden=name!=='chat';$('tasks').hidden=name!=='tasks';$('tabChat').setAttribute('aria-selected',name==='chat');$('tabTasks').setAttribute('aria-selected',name==='tasks');if(name==='chat'&&stick)$('chat').scrollTop=$('chat').scrollHeight}
-$('tabChat').onclick=()=>pick('chat');$('tabTasks').onclick=()=>pick('tasks')
-const shut=()=>{$('link').close();sure=false;$('forget').textContent='Unpair'}
-$('more').onclick=()=>$('link').showModal()
-$('shut').onclick=shut
-$('linkForm').onsubmit=async e=>{e.preventDefault();shut();show(await call('address',{address:$('address2').value}))}
-$('forget').onclick=async()=>{
- if(!sure){sure=true;$('forget').textContent='Tap again to unpair';return}
- const r=await call('forget');shut();seen=null;told=null;agent='Chief';show(r)
- if(!r.told){$('wrong').textContent='This phone forgot its key, but Buffet could not be told. Remove it there with /phone remove.';$('wrong').hidden=false}
-}
-function back(){if($('link').open){shut();return true}if(paired&&view==='tasks'){pick('chat');return true}return false}
-document.addEventListener('visibilitychange',()=>poll())
-window.addEventListener('resize',()=>{if(stick)$('chat').scrollTop=$('chat').scrollHeight})
-call('about').then(show)
-</script>
+<script src="app.js"></script>
 </body>
 </html>

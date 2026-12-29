@@ -31,12 +31,14 @@ Buffet Remote (Android 8 or newer) controls the Buffet that is open on your comp
 
 1. Open https://akarshsharma2012.github.io/Buffet/ on the phone and install the APK. Android asks to allow apps from the place you opened it from.
 2. Type `/phone` in Buffet. If Windows asks, let Node.js use private networks.
-3. Enter the address and the code in the app. A code works once, for 10 minutes. `/phone add` makes another one.
+3. Tap **Scan** in the app and point the phone at the code. You can also type the 8 characters. Capitals, spaces and dashes don't matter, and the app finds the computer by itself on the same Wi-Fi. A code works once, for 10 minutes. `/phone add` makes another one.
 
 - `/phone remove NAME` ends the access of one phone, and `/phone off` lets none connect. Nothing listens until the first `/phone`. After that, paired phones can connect whenever Buffet is open.
 - A paired phone can send messages and commands like you can, so agents it steers can edit files and run commands. Remove a phone you lose. Pairing, sharing, API keys and quitting only work on the computer.
-- Buffet listens on port 8770. Each phone has its own key, and every message is encrypted and signed with it (AES-256-GCM), so others on the network cannot read, change or repeat one. Keys are in `~/.buffet/phones.json`.
+- Buffet listens on port 8770. Each phone has its own key, and every message is encrypted and signed with it (AES-256-GCM), so others on the network cannot read, change or repeat one. Keys are in `~/.buffet/phones.json`. The code goes through a slow key derivation (PBKDF2) and a fresh key exchange (ECDH), and 50 wrong tries end it. While a code is on the screen, Buffet tells apps on the network that ask for it the computer's name.
 - With several Buffet windows, the first one that turns phones on is the one they see.
+- App versions before 1.1 can't pair with this Buffet. Phones that are already paired stay paired.
+- The Earth is NASA's Black Marble night image. The Geist fonts are under the SIL Open Font License, and jsQR, which reads the code, is under the Apache License 2.0.
 - `android/build.sh` builds the APK. Its first lines say what it needs. There is no Gradle project. For a new version, raise both version numbers in `AndroidManifest.xml`, save the APK as `site/buffet-remote.apk`, and update the version in `site/index.html`. GitHub Pages serves the `gh-pages` branch, so publish with `git push origin $(git subtree split --prefix buffet/site):gh-pages`.
 
 ## Optional sharing

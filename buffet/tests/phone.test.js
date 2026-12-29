@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import {mkdtempSync,readFileSync} from 'node:fs'
 import os from 'node:os'
+import {createSocket} from 'node:dgram'
+import {createPublicKey,createHmac,diffieHellman,generateKeyPairSync} from 'node:crypto'
 import {newPhones,seal,unseal,codeKey,addresses} from '../src/phone.js'
 import {newBoard,addTask} from '../src/board.js'
 import {newForecast} from '../src/forecast.js'
@@ -11,15 +13,20 @@ const queue={id:'Queue',lines:[],status:'ready'};panels.set('Queue',queue)
 const board=newBoard();addTask(board,{title:'Fix login',text:'Fix it'})
 const hint=t=>{queue.status=t}, fail=t=>{queue.failed=true;hint(t)}
 const app={panels,board,forecast:newForecast(),engine:{lanes:()=>2},chief:{queue:[{show:'❯ next one'},{show:null,text:'internal report'}]},hint,fail}
-let now=1e12
-const make=()=>newPhones(app,{home,port:0,host:'127.0.0.1',now:()=>now,submit:(line,{focus})=>{sent.push([focus,line]);hint(`did ${line}`)}})
+let now=1e12, window={cols:150,rows:40}
+const make=()=>newPhones(app,{home,port:0,host:'127.0.0.1',now:()=>now,window:()=>window,submit:(line,{focus})=>{sent.push([focus,line]);hint(`did ${line}`)}})
 const phones=make()
 const raw=(at,body)=>fetch(`http://127.0.0.1:${at.port()}/buffet`,{method:'POST',body:typeof body==='string'?body:JSON.stringify(body)})
-const code=()=>queue.help.flat().map(p=>p[0]).find(t=>/^(\w{4}-){3}\w{4}$/.test(t))
+const code=()=>queue.help.flat().map(p=>p[0]).find(t=>/^\w{4} \w{4}$/.test(t))
 async function pair(at,text,name){
- const box=seal(codeKey(text),'pair',{name}), res=await raw(at,{pair:1,box})
- return res.ok?unseal(codeKey(text),`paired|${box.slice(0,16)}`,(await res.json()).box):res.status
+ const key=await codeKey(text), {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'}), pub=publicKey.export({format:'der',type:'spki'}).toString('base64')
+ const res=await raw(at,{pair:2,pub,box:seal(key,`pair|${pub}`,{name})})
+ if(!res.ok)return res.status
+ const got=await res.json(), theirs=createPublicKey({key:Buffer.from(got.pub,'base64'),format:'der',type:'spki'})
+ assert.throws(()=>unseal(key,`paired|${pub}|${got.pub}`,got.box),'the code alone does not open the answer')
+ return unseal(createHmac('sha256',key).update(diffieHellman({privateKey,publicKey:theirs})).digest(),`paired|${pub}|${got.pub}`,got.box)
 }
+const find=at=>new Promise(done=>{const s=createSocket('udp4'), end=v=>{clearTimeout(t);s.close();done(v)}, t=setTimeout(end,300);s.on('message',m=>end(JSON.parse(m)));s.send('buffet?',at.port(),'127.0.0.1')})
 function client(at,{id,key}){
  const k=Buffer.from(key,'base64');let session='',n=0
  const c={last:null,async ask(value){
@@ -37,11 +44,18 @@ function client(at,{id,key}){
 await phones.resume();assert.equal(phones.port(),undefined)
 await phones.command('')
 const first=code()
-assert.ok(first,'the code is on the screen');assert.ok(!queue.status.includes(first))
-assert.equal(await pair(phones,'AAAA-AAAA-AAAA-AAAA','Eve'),403)
-const mine=await pair(phones,first.toLowerCase().replaceAll('-',' ').replaceAll('0','o').replaceAll('1','l'),'Pixel 9')
+assert.ok(first,'the code is on the screen')
+if(addresses().length){
+ const drawn=()=>queue.help.filter(r=>/[▀▄█]{3}/.test(r[0]?.[0]??'')).length
+ assert.ok(drawn()>15,'a code to scan');window={cols:60,rows:20};await phones.command('nonsense');assert.equal(drawn(),0,'too small to draw it');assert.equal(code(),first)
+}
+assert.equal(await pair(phones,'AAAA AAAA','Eve'),403)
+assert.equal((await find(phones)).buffet,2,'the app can find a Buffet that shows a code')
+const mine=await pair(phones,first.toLowerCase().replaceAll(' ','-').replaceAll('0','o').replaceAll('1','l'),'Pixel 9')
 assert.equal(mine.name,'Pixel 9')
 assert.equal(await pair(phones,first,'Eve'),403,'a code works once')
+assert.equal(await find(phones),undefined,'it is silent without a code')
+await phones.command('add');{const c=code();for(let k=0;k<51;k++)await raw(phones,{pair:2,pub:'AAAA',box:'A'.repeat(60)});assert.equal(await pair(phones,c,'Eve'),403,'many wrong tries end a code')}
 await phones.command('add');const late=code();now+=600001
 assert.equal(await pair(phones,late,'Late'),403,'a code runs out')
 const c=client(phones,mine), s=await c.ask({op:'state',agent:'Chief'})
