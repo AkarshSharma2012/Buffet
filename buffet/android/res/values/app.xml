@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="back">#121212</color>
-  <color name="strip">#1e1e1e</color>
+  <color name="back">#06080f</color>
+  <color name="strip">#06080f</color>
   <style name="App" parent="@android:style/Theme.Material.NoActionBar">
     <item name="android:windowBackground">@color/back</item>
     <item name="android:statusBarColor">@color/strip</item>
     <item name="android:navigationBarColor">@color/strip</item>
-    <item name="android:colorAccent">#ffaf5f</item>
+    <item name="android:colorAccent">#ffb454</item>
   </style>
 </resources>

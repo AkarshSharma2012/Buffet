@@ -1,11 +1,16 @@
 package buffet.remote;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -13,26 +18,33 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.security.GeneralSecurityException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Shows assets/index.html. The key stays in the app's private storage and never reaches the page. */
+/** Shows the page in assets. The key stays in the app's private storage and never reaches the page. */
 public final class MainActivity extends Activity {
-  private static final String PAGE = "file:///android_asset/index.html";
+  // Not a real address. Every request the page makes is answered from the assets below.
+  private static final String SITE = "https://buffet.invalid/";
   // One at a time, because Buffet only accepts messages in the order they were numbered.
   private final ExecutorService work = Executors.newSingleThreadExecutor();
+  private final ExecutorService search = Executors.newSingleThreadExecutor();
   private SharedPreferences saved;
   private WebView web;
   private volatile Link link;
+  private PermissionRequest camera;
+  // A code that came with a buffet: link, until the page has read it.
+  private volatile String scan = "";
 
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     saved = getSharedPreferences("buffet", MODE_PRIVATE);
     connect();
+    if (state == null) take(getIntent());
     web = new WebView(this);
     web.setBackgroundColor(getColor(R.color.back));
     WebSettings s = web.getSettings();
@@ -46,12 +58,55 @@ public final class MainActivity extends Activity {
 
       @Override
       public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-        return PAGE.equals(request.getUrl().toString()) ? null : new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+        String url = request.getUrl().toString(), name = url.startsWith(SITE) ? url.substring(SITE.length()) : "";
+        String type = name.endsWith(".html") ? "text/html" : name.endsWith(".css") ? "text/css" : name.endsWith(".js") ? "text/javascript" : name.endsWith(".webp") ? "image/webp" : name.endsWith(".woff2") ? "font/woff2" : "text/plain";
+        InputStream file = new ByteArrayInputStream(new byte[0]);
+        try {
+          if (name.matches("[a-z-]+\\.[a-z0-9]+")) file = getAssets().open(name);
+        } catch (IOException e) { /* an empty answer */ }
+        return new WebResourceResponse(type, type.startsWith("text/") ? "utf-8" : null, file);
+      }
+    });
+    web.setWebChromeClient(new WebChromeClient() {
+      // The camera, for scanning, and nothing else. Pictures never leave the page.
+      @Override
+      public void onPermissionRequest(PermissionRequest request) {
+        camera = request;
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) allow(true);
+        else requestPermissions(new String[] {Manifest.permission.CAMERA}, 1);
       }
     });
     web.addJavascriptInterface(new Bridge(), "Native");
     setContentView(web);
-    web.loadUrl(PAGE);
+    web.loadUrl(SITE + "index.html");
+  }
+
+  private void allow(boolean yes) {
+    PermissionRequest request = camera;
+    camera = null;
+    if (request == null) return;
+    for (String what : request.getResources())
+      if (yes && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(what)) {
+        request.grant(new String[] {what});
+        return;
+      }
+    request.deny();
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+    allow(answers.length > 0 && answers[0] == PackageManager.PERMISSION_GRANTED);
+  }
+
+  private void take(Intent intent) {
+    if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) scan = intent.getData().toString();
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    take(intent);
+    if (!scan.isEmpty()) web.evaluateJavascript("opened()", null);
   }
 
   private void connect() {
@@ -61,8 +116,15 @@ public final class MainActivity extends Activity {
 
   private JSONObject run(String op, JSONObject value) throws IOException, GeneralSecurityException, JSONException {
     switch (op) {
+      case "opened": {
+        String text = scan;
+        scan = "";
+        return new JSONObject().put("text", text);
+      }
       case "about":
         return new JSONObject().put("paired", link != null).put("address", saved.getString("address", "")).put("computer", saved.getString("computer", "")).put("name", saved.getString("name", ""));
+      case "find":
+        return new JSONObject().put("found", Link.find());
       case "pair": {
         String address = value.getString("address").trim();
         JSONObject got = Link.pair(address, value.getString("code"), Build.MODEL);
@@ -95,9 +157,20 @@ public final class MainActivity extends Activity {
   private final class Bridge {
     @JavascriptInterface
     public void call(final int id, final String op, final String json) {
-      work.execute(new Runnable() {
+      ("find".equals(op) ? search : work).execute(new Runnable() {
         @Override
         public void run() { answer(id, op, json); }
+      });
+    }
+
+    /** The short buzz under a finger. Android leaves it out when the user turned touch feedback off. */
+    @JavascriptInterface
+    public void buzz(final String kind) {
+      final boolean fresh = Build.VERSION.SDK_INT >= 30;
+      final int what = "good".equals(kind) ? (fresh ? 16 : 1) : "bad".equals(kind) ? (fresh ? 17 : 0) : "key".equals(kind) ? 3 : 1;
+      runOnUiThread(new Runnable() {
+        @Override
+        public void run() { web.performHapticFeedback(what); }
       });
     }
   }
@@ -138,6 +211,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onDestroy() {
     work.shutdown();
+    search.shutdown();
     web.destroy();
     super.onDestroy();
   }

@@ -1,8 +1,10 @@
 // Lets a paired phone see and steer this Buffet over the local network. Off until the user types /phone.
 // Every message is sealed with a key only that phone has, so plain HTTP is enough and a stranger on the
 // same Wi-Fi can neither read nor send anything.
-import {createCipheriv,createDecipheriv,createHash,hkdfSync,randomBytes,randomInt} from 'node:crypto'
+import {createCipheriv,createDecipheriv,createHash,createHmac,createPublicKey,diffieHellman,generateKeyPairSync,pbkdf2,randomBytes,randomInt} from 'node:crypto'
+import {createSocket} from 'node:dgram'
 import {createServer} from 'node:http'
+import {promisify} from 'node:util'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -12,9 +14,12 @@ import {overall,span} from './forecast.js'
 import {taskNow} from './live.js'
 import {record} from './log.js'
 import {color} from './render.js'
+import {qrLines} from './qr.js'
 export const PORT=8770
-const MOST=200000, LINES=150, LONG=6000, VALID=600000
-// No I, L, O or U, because they look like others. 16 of these are 80 bits, too many to guess.
+const PAGE='https://akarshsharma2012.github.io/Buffet/', INK='38;5;16;48;5;231'
+const MOST=200000, LINES=150, LONG=6000, VALID=600000, TRIES=50
+// No I, L, O or U, because they look like others. The slow key below makes 8 of them
+// too many to try while a code is valid, and after that knowing one is worth nothing.
 const LETTERS='ABCDEFGHJKMNPQRSTVWXYZ0123456789'
 // These draw something on the computer's screen, hand out secrets or decide which phones may connect.
 const HERE=/^\/(phone|share|key|addkey|quit|exit|tasks|map|usage|graphs|log|prs|chat|format|split|stack|pop|save|layout|switch|help)(\s|$)|^\/(set|settings)$|^\/settings (?!reset$)/i
@@ -27,22 +32,30 @@ export function unseal(key,aad,box){
  d.setAuthTag(data.subarray(-16))
  return JSON.parse(Buffer.concat([d.update(data.subarray(12,-16)),d.final()]))
 }
-export const codeKey=code=>Buffer.from(hkdfSync('sha256',code.toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/O/g,'0').replace(/[IL]/g,'1'),'buffet-phone-1','pair',32))
-const newCode=()=>Array.from({length:16},()=>LETTERS[randomInt(LETTERS.length)]).join('').replace(/.{4}(?=.)/g,'$&-')
+const slow=promisify(pbkdf2)
+export const codeKey=code=>slow(code.toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/O/g,'0').replace(/[IL]/g,'1'),'buffet-phone-2',300000,32,'sha256')
+// Both sides add a fresh key pair, so someone who recorded the pairing and later finds the code still cannot read it.
+export function meet(key,theirs){
+ const other=createPublicKey({key:Buffer.from(theirs,'base64'),format:'der',type:'spki'})
+ if(other.asymmetricKeyDetails?.namedCurve!=='prime256v1')throw Error('wrong key')
+ const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
+ return {pub:publicKey.export({format:'der',type:'spki'}).toString('base64'),shared:createHmac('sha256',key).update(diffieHellman({privateKey,publicKey:other})).digest()}
+}
+const newCode=()=>Array.from({length:8},()=>LETTERS[randomInt(LETTERS.length)]).join('').replace(/.{4}(?=.)/g,'$& ')
 // The addresses a phone can reach, the home network first. Networks inside the computer are left out.
 export function addresses(all=os.networkInterfaces()){
  const rank=a=>a.startsWith('192.168.')?0:a.startsWith('10.')?1:a.startsWith('100.')?3:2
  return Object.entries(all).filter(([name])=>!/vethernet|wsl|docker|virtualbox|vmware|vmnet|^br-/i.test(name))
   .flatMap(([,list])=>list).filter(a=>a.family==='IPv4'&&!a.internal&&!a.address.startsWith('169.254.')).map(a=>a.address).sort((a,b)=>rank(a)-rank(b))
 }
-export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now}){
+export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now,window=()=>({cols:process.stdout.columns,rows:process.stdout.rows})}){
  const {panels,board,forecast,engine}=app, queue=panels.get('Queue'), file=path.join(home,'phones.json')
  // Another Buffet window may add or remove a phone, so the file is read each time.
  const load=()=>{try{const s=JSON.parse(fs.readFileSync(file,'utf8'));return {on:s.on===true,phones:(Array.isArray(s.phones)?s.phones:[]).filter(p=>typeof p?.id==='string'&&typeof p.name==='string'&&/^[\w+/]{43}=$/.test(p.key))}}catch{return {on:false,phones:[]}}}
  const store=s=>{fs.writeFileSync(file+'.new',JSON.stringify(s),{mode:0o600});fs.renameSync(file+'.new',file)}
  // `session` and a number that only goes up make a recorded message worthless when it is sent again.
  const session=randomBytes(16).toString('base64'), last=new Map()
- let server, pairing
+ let server, pairing, finder
  const cut=text=>text.length>LONG?`${text.slice(0,LONG)}\n(cut short)`:text
  function state({agent,have}){
   const agents=[...panels.values()].filter(p=>p.provider&&!p.closed), on=agents.find(p=>p.id===agent)??agents[0], all=overall(board,forecast,engine.lanes())
@@ -69,10 +82,11 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   await Promise.race([submit(text,{focus:p.id}),new Promise(done=>setTimeout(done,1500).unref())])
   return {hint:queue.status??'',failed:!!queue.failed}
  }
- function pair(box){
+ function pair({pub,box}){
   const mine=pairing
   if(!mine||now()>mine.until)throw Error('no pairing')
-  const {name}=unseal(mine.key,'pair',box)
+  if(++mine.tries>TRIES){pairing=null;throw Error('too many tries')}
+  const {name}=unseal(mine.key,`pair|${pub}`,box), met=meet(mine.key,pub)
   // One code lets in one phone.
   pairing=null
   const saved=load(), taken=new Set(saved.phones.map(p=>p.name.toLowerCase())), base=String(name??'').replace(/[^\w .-]/g,'').trim().slice(0,30)||'Phone'
@@ -83,12 +97,12 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   record('You','info',`paired ${label}`)
   queue.help=screen()
   app.hint(`${label} is paired. /phone remove ${label} ends that`)
-  return seal(mine.key,`paired|${box.slice(0,16)}`,{id:phone.id,key:phone.key,name:label,computer:os.hostname()})
+  return {pub:met.pub,box:seal(met.shared,`paired|${pub}|${met.pub}`,{id:phone.id,key:phone.key,name:label,computer:os.hostname()})}
  }
  async function handle(body){
-  const {id,box,pair:asks}=JSON.parse(body)
+  const {id,box,pub,pair:asks}=JSON.parse(body)
   if(typeof box!=='string')throw Error()
-  if(asks)return {box:pair(box)}
+  if(asks===2&&typeof pub==='string')return pair({pub,box})
   const saved=load(), phone=saved.on&&saved.phones.find(p=>p.id===id)
   if(!phone)throw Error('unknown phone')
   const key=Buffer.from(phone.key,'base64'), ask=unseal(key,`ask|${id}`,box)
@@ -118,21 +132,29 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   mine.on('error',()=>{})
   mine.unref()
   server=mine
+  // Lets the app find this computer, so nobody has to type an address. It only answers while a code is on the screen.
+  const ask=createSocket('udp4')
+  ask.on('error',()=>{try{ask.close()}catch{}})
+  ask.on('message',(text,from)=>{if(String(text)==='buffet?'&&pairing&&now()<pairing.until)ask.send(JSON.stringify({buffet:2,name:os.hostname(),port:mine.address()?.port}),from.port,from.address,()=>{})})
+  ask.bind(mine.address().port,host)
+  ask.unref();finder=ask
  }
- async function stop(){const was=server;server=pairing=null;if(was){was.closeAllConnections();await new Promise(done=>was.close(done))}}
+ async function stop(){const was=server;server=pairing=null;try{finder?.close()}catch{};finder=null;if(was){was.closeAllConnections();await new Promise(done=>was.close(done))}}
  // What the full screen shows for /phone.
  function screen(){
-  const {phones}=load(), list=addresses(), dim=color.dim, rows=[]
-  if(pairing&&now()<pairing.until)rows.push([['Pair a phone',color.bright]],[],
-   [['Get the app: ',''],['akarshsharma2012.github.io/Buffet',color.brand]],
-   [['1. Put the phone on the same Wi-Fi as this computer and open Buffet Remote','']],
-   [['2. Address  ',''],[list.length?list.map(a=>port===PORT?a:`${a}:${port}`).join('  or  '):'This computer is not on a network',color.brand]],
-   [['3. Code     ',''],[pairing.code,color.brand]],[],
-   [['The code works once, for 10 minutes. Anyone who has it can control Buffet.',dim]],
-   [['If Windows asks, let Node.js use private networks.',dim]],[])
-  rows.push([[phones.length?'Paired phones':'No phone is paired',color.bright]],...phones.map(p=>[[`  ${p.name}`,color.good],[`  since ${new Date(p.added).toLocaleDateString('en-US',{month:'short',day:'numeric'})}`,dim]]),[],
-   [['/phone add',color.brand],['  pair another phone',dim]],[['/phone remove NAME',color.brand],['  end the access of one phone',dim]],[['/phone off',color.brand],['  let no phone connect',dim]])
-  return rows
+  const {phones}=load(), dim=color.dim, paired=phones.map(p=>[[p.name,color.good],[`  since ${new Date(p.added).toLocaleDateString('en-US',{month:'short',day:'numeric'})}`,dim]])
+  if(pairing&&now()<pairing.until){
+   const list=addresses().map(a=>port===PORT?a:`${a}:${port}`), {cols=80,rows=24}=window()
+   const facts=[[['Scan this with Buffet Remote',color.bright]],[],[['Or type  ',dim],[pairing.code,color.brand]],[['Address  ',dim],[list.join('  ')||'No network','']],[],
+    [['Get the app  ',dim],['akarshsharma2012.github.io/Buffet','']],[['Same Wi-Fi. Works once, for 10 minutes.',dim]],[['If Windows asks, allow Node.js.',dim]],...paired.length?[[],[['Paired',color.bright]],...paired]:[]]
+   // The part after # stays on the phone. A phone's own camera opens the page, which leads to the app.
+   const picture=[2,1].map(n=>list.length?qrLines(`${PAGE}#${pairing.code.replace(' ','')}/${list.slice(0,n).join('/')}`):[]).find(l=>l.length&&l.length<=rows-6&&l[0].length<=cols-6)
+   if(!picture)return [...list.length?[[['Make the window bigger to scan a code',dim]],[]]:[],...facts.slice(2)]
+   if(picture[0].length+50>cols)return [...picture.map(l=>[[l,INK]]),[],...facts]
+   return Array.from({length:Math.max(picture.length,facts.length+1)},(_,k)=>[picture[k]?[picture[k],INK]:[' '.repeat(picture[0].length),''],['   ',''],...facts[k-1]??[]])
+  }
+  return [[[phones.length?'Paired phones':'No phone is paired',color.bright]],...paired,[],
+   [['/phone add',color.brand],['  pair another phone',dim]],[['/phone remove NAME',color.brand],['  end the access of one phone',dim]],[['/phone off',color.brand],['  let no phone connect',dim]]]
  }
  async function command(text){
   queue.help=screen()
@@ -151,9 +173,9 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   if(what&&what!=='add')return app.fail('Use /phone, /phone add, /phone remove NAME or /phone off')
   try{await start()}catch(error){return app.fail(error.code==='EADDRINUSE'?'Another Buffet window is already connected to phones. Use /phone there':`Could not open the connection for phones (${error.code??'error'})`)}
   store({...saved,on:true})
-  if(what==='add'||!saved.phones.length){const code=newCode();pairing={code,key:codeKey(code),until:now()+VALID}}
+  if(what==='add'||!saved.phones.length){const code=newCode();pairing={code,key:await codeKey(code),until:now()+VALID,tries:0}}
   queue.help=screen()
-  return app.hint(pairing?'Type the address and the code into Buffet Remote on your phone':'Paired phones can connect')
+  return app.hint(pairing?'Scan the code with Buffet Remote':'Paired phones can connect')
  }
  // After a restart the phones that were paired can connect again.
  const resume=()=>{const s=load();return s.on&&s.phones.length?start().catch(()=>{}):undefined}
