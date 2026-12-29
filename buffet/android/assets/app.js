@@ -51,6 +51,7 @@ code.addEventListener('compositionend',()=>{if(code.value!==typed)code.value=typ
 code.addEventListener('focus',()=>{box.classList.add('focus');code.setSelectionRange(code.value.length,code.value.length)})
 code.addEventListener('blur',()=>box.classList.remove('focus'))
 // The line under the boxes: what the app is doing, or what went wrong.
+const note=(cls,mark,text)=>{const s=el('span',cls);s.append(icon(mark),text);return s}
 function line(...nodes){$('where').replaceChildren(...nodes)}
 function say0(){
  if(pairing||box.classList.contains('wrong'))return
@@ -89,13 +90,13 @@ async function connect(list){
  if(r.error){
   buzz('bad');void box.offsetWidth;box.classList.add('wrong');pairing=false
   const again=el('button','','Try again');again.type='button';again.onclick=()=>connect(list)
-  line(el('span','no',WRONG[r.error]),...r.error==='offline'&&$('manual').hidden?[again]:[])
+  line(note('no','cross',WRONG[r.error]),...r.error==='offline'&&$('manual').hidden?[again]:[])
   if(list)look();$('go').disabled=false
   // The whole code is wrong, so the next key starts a new one.
   if(r.error==='refused')code.addEventListener('beforeinput',()=>{if(box.classList.contains('wrong'))setCode('')},{once:true})
   return
  }
- looking++;buzz('good');box.classList.add('right');line(el('span','yes','Connected'))
+ looking++;buzz('good');box.classList.add('right');line(note('yes','check','Connected'))
  await rest(850)
  code.blur();$('pair').classList.add('leave')
  await rest(600)
@@ -127,7 +128,7 @@ async function scan(){
   const live=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:1280}}})
   if(stream!==mine){live.getTracks().forEach(t=>t.stop());return}
   mine.live=live;v.srcObject=live;await v.play();v.classList.add('live')
- }catch(e){if(stream===mine){unscan();buzz('bad');line(el('span','no',e.name==='NotAllowedError'?'Allow the camera in Settings, or type the code':'No camera. Type the code'))}return}
+ }catch(e){if(stream===mine){unscan();buzz('bad');line(note('no','cross',e.name==='NotAllowedError'?'Allow the camera in Settings, or type the code':'No camera. Type the code'))}return}
  const c=el('canvas'), g=c.getContext('2d',{willReadFrequently:true});let strange=0
  while(stream===mine){
   const side=Math.min(v.videoWidth,v.videoHeight)
@@ -154,7 +155,6 @@ $('pairForm').onsubmit=e=>{e.preventDefault();connect()}
 
 /* Connected */
 let agent='Chief', view='chat', seen=null, polling=false, timer, told=null, said=null, stick=true, pending=null, offline=false
-const tint=a=>a.chief?'var(--city)':({claude:'var(--claude)',openai:'var(--openai)'})[a.provider]||'var(--good)'
 // Asks again two seconds after each answer, and only while the app is on screen.
 async function poll(){
  clearTimeout(timer)
@@ -196,7 +196,7 @@ function draw(){
   rail=railKey()
   const row=$('agents'), at=row.scrollLeft
   row.replaceChildren(...seen.agents.map(a=>{
-   const b=el('button');b.dataset.id=a.id;b.style.setProperty('--tint',tint(a))
+   const b=el('button');b.dataset.id=a.id
    if(a.busy)b.append(el('i','orbit'))
    b.append(el('b','',a.id),el('span','',a.job||a.model));if(a.busy)b.setAttribute('aria-label',`${a.id}, ${a.job||a.model}, working`)
    b.onclick=()=>{pick('chat');if(agent===a.id)return;agent=a.id;pending=null;stick=true;chatOf='';$('chat').replaceChildren(doing(''));draw2();b.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});poll()}
