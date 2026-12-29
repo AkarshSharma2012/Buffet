@@ -39,4 +39,11 @@ try{
  assert.match(git('diff','--cached','--name-only'),/^staged\.txt\n$/,'arrivals are not staged')
  assert.deepEqual((await bring('A1.1')).files,[],'nothing is copied twice')
 
+ // An edit of the same length in the same second as the checkout looks unchanged, unless the index keeps its age.
+ git('config','core.trustctime','false')
+ const three=await prepare('A1.3'), file=path.join(three.dir,'app/x.js'), index=path.join(git('rev-parse','--absolute-git-dir').trim(),'worktrees','A1.3','index'), then=new Date('2026-01-01T00:00:00Z')
+ fs.utimesSync(file,then,then);execFileSync('git',['-C',three.dir,'add','app/x.js'])
+ put(three.dir,'app/x.js','2\n');for(const f of [file,index])fs.utimesSync(f,then,then)
+ assert.deepEqual(await waiting('A1.3'),['app/x.js'])
+
 }finally{useFolders();fs.rmSync(box,{recursive:true,force:true,maxRetries:8,retryDelay:150})}

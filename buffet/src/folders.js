@@ -44,7 +44,9 @@ const spareName=at=>`${at.dir}.${process.pid}-${randomUUID().slice(0,8)}`
 async function snapshot(at,dir,gitDir,base){
  const spare=spareName(at), env={GIT_INDEX_FILE:spare}
  try{
-  await fs.copyFile(path.join(gitDir,'index'),spare).catch(()=>{})
+  // Git reads a file again when it is as new as the index, so the copy must not look newer. Otherwise an edit of the same length right after a checkout is missed.
+  const index=path.join(gitDir,'index'), age=await fs.stat(index).catch(()=>null)
+  await fs.copyFile(index,spare).then(()=>fs.utimes(spare,age.atime,age.mtime)).catch(()=>{})
   // What both sides shared stays tracked, also when a new .gitignore names it. Otherwise it would look deleted.
   if(base)await git(dir,['read-tree','--reset','-i',base],env)
   await git(dir,['add','-A','--ignore-errors'],env).catch(e=>{
