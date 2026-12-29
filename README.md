@@ -42,8 +42,13 @@ Type what you want built, and press Enter.
 | `/set speedTeam 500` | Cap the team at 500 tokens a second |
 | `/stop` | Stop the agent you are talking to |
 | `/resume` | Open an older chat |
+| `/phone` | Control Buffet from your Android phone |
 | `/SKILL` | Use a skill you installed for jcode or Claude, by its name |
 | `/help` | List every command |
+
+## Control it from your phone
+
+Buffet Remote is an Android app that shows your agents, their chats and the task board, and lets you message, pause and stop them. Install the APK on your phone, type `/phone` in Buffet, and enter the address and code it shows. Only phones you pair can connect. See the [guide](buffet/GUIDE.md#android-app) for details.
 
 ## Before you use it
 
