@@ -48,7 +48,7 @@ Type what you want built, and press Enter.
 
 ## Control it from your phone
 
-Buffet Remote is an Android app that shows your agents, their chats and the task board, and lets you message, pause and stop them. [Install it from this page](https://akarshsharma2012.github.io/Buffet/) on your phone, type `/phone` in Buffet, and enter the address and code it shows. Only phones you pair can connect. See the [guide](buffet/GUIDE.md#android-app) for details.
+Buffet Remote is an Android app that shows your agents, their chats and the task board, and lets you message, pause and stop them. [Install it from this page](https://akarshsharma2012.github.io/Buffet/) on your phone, type `/phone` in Buffet, and scan the code it shows. Only phones you pair can connect. See the [guide](buffet/GUIDE.md#android-app) for details.
 
 ## Before you use it
 
