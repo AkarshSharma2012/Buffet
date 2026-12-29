@@ -449,6 +449,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  else if(op==='/chat'){if(panels.get('Chat')?.closed)send('/open Chat');layout.focus='Chat';layout.zoom=false}
  else if(op==='/format')drop={pick:0}
  else if(op==='/help'){send(cmd);full('Help')}
+ else if(op==='/phone'){send(cmd);if(!layout.zoom||layout.focus!=='Queue'||panels.get('Queue').tab!=='Help')full('Help')}
  else if(/^\/remove \S+$/.test(cmd)&&panels.get(findPanel(panels,name))?.parent)drop={id:findPanel(panels,name),page:'delete',pick:0}
  else if(op==='/map')full('Team')
  else if(op==='/log')full('Log')

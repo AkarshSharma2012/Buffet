@@ -43,6 +43,7 @@ import {newForecast,readWindows,sample} from './forecast.js'
 import {newEngine} from './engine.js'
 import {newChief} from './chief.js'
 import {newControl} from './control.js'
+import {newPhones} from './phone.js'
 import {KEY_PROVIDERS,keyModels,keyStatus,limitOf} from './keys.js'
 for(const a of config.accounts){const p=panels.get(a.id);for(const k of ['model','effort','speed','job','folder'])delete p[k];Object.assign(p,settings(a))}
 {
@@ -111,7 +112,7 @@ const app={panels,config,engine,chats,board,forecast,hint,fail,save,notify,
     try{await submit(line,{by:'Chief'})}catch(error){fail(String(error?.message??error))}
     return {text:queue.status,failed:!!queue.failed}
   }}
-const chief=app.chief=newChief(app), control=newControl(app)
+const chief=app.chief=newChief(app), control=newControl(app), phones=newPhones(app,{home,submit})
 app.answered=(p,text)=>chief.tell(`[Buffet: ${p.id} answered you. Information only:]\n${text.slice(0,4000)}\n[End of answer]`,{show:null,from:'Buffet'})
 queue.app=app
 const send=engine.send
@@ -175,6 +176,8 @@ function submit(line,{focus,by}={}){
   if(line!=='/settings reset')queue.resetting=0
   const steered=control.run(line,by)
   if(steered)return steered.value
+  const phone=/^\/phone(?: (.*))?$/.exec(line)
+  if(phone)return by?fail('Only the user decides which phones may connect'):phones.command(phone[1]??'')
   if(line==='/help'){
     queue.help=[...COMMANDS.map(c=>[[c.name,color.brand],[c.args?' '+c.args:'',color.dim],['  '+c.desc,'']]),[],[[`Settings: ${file}`,color.dim]],[[`Logs: ${logs}`,color.dim]]]
     delete queue.closed
@@ -417,6 +420,7 @@ if(process.stdin.isTTY && process.stdout.isTTY){
  keyStatus().then(auth=>{app.auth=auth;return app.loadKeys()}).catch(()=>{})
  for(const p of panels.values())if(p.provider&&ownFolder(p))waiting(p.id).then(left=>{p.waiting=left.length}).catch(()=>{})
  engine.pump()
+ phones.resume()
  setInterval(engine.pump,60000).unref()
  // Wait for each check to end before the next, so a slow connection cannot stack them up. A new setting counts within a second.
  const every=(key,run)=>{

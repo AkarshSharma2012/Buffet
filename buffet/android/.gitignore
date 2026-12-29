@@ -1,0 +1,4 @@
+/buffet-remote.apk
+*.jks
+*.idsig
+javac.*.args
