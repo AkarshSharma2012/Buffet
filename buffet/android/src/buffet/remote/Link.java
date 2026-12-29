@@ -1,5 +1,6 @@
 package buffet.remote;
 
+import android.os.SystemClock;
 import android.util.Base64;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -47,19 +48,29 @@ public final class Link {
     Refused() { super("refused"); }
   }
 
+  /** Whatever answered was not Buffet, so nothing was done with the message. */
+  private static final class Other extends IOException {
+    Other(String text) { super(text); }
+  }
+
+  // The only addresses a message may go to besides the one the person chose. The other side is src/away.js.
+  private static final String TUNNEL = "https://[a-z0-9-]+\\.trycloudflare\\.com", BOARD = "https://ntfy.sh/";
   private static final int PORT = 8770, MOST = 4_000_000;
   private final String id;
   private final byte[] key;
-  private String address, session = "";
-  private long n;
+  private String address, away, session = "";
+  private long n, clock, heard, triedHome = -60000, looked = -60000;
+  private boolean out;
 
-  public Link(String address, String id, String key) {
+  public Link(String address, String away, String id, String key) {
     this.address = address;
+    this.away = away.matches(TUNNEL) ? away : "";
     this.id = id;
     this.key = Base64.decode(key, Base64.NO_WRAP);
   }
 
-  public synchronized void setAddress(String address) { this.address = address; }
+  /** Where Buffet can be reached from other networks, or nothing. */
+  public synchronized String away() { return away; }
 
   /** Trades the code on the computer's screen for a key of this phone's own: {id, key, name, computer}. */
   public static JSONObject pair(String address, String code, String name) throws IOException, GeneralSecurityException, JSONException {
@@ -69,7 +80,7 @@ public final class Link {
     maker.initialize(new ECGenParameterSpec("secp256r1"));
     KeyPair mine = maker.generateKeyPair();
     String pub = Base64.encodeToString(mine.getPublic().getEncoded(), Base64.NO_WRAP);
-    JSONObject got = post(address, new JSONObject().put("pair", 2).put("pub", pub).put("box", seal(key, "pair|" + pub, new JSONObject().put("name", name))));
+    JSONObject got = post(address, new JSONObject().put("pair", 2).put("pub", pub).put("box", seal(key, "pair|" + pub, new JSONObject().put("name", name))), 5000, false);
     String theirs = got.getString("pub");
     KeyAgreement meet = KeyAgreement.getInstance("ECDH");
     meet.init(mine.getPrivate());
@@ -113,15 +124,93 @@ public final class Link {
   }
 
   public synchronized JSONObject ask(JSONObject value) throws IOException, GeneralSecurityException, JSONException {
+    // Asking what is going on twice does no harm. Everything else must never happen twice.
+    boolean harmless = "state".equals(value.optString("op")) || "suggest".equals(value.optString("op"));
     // Buffet says "again" without doing anything when it has restarted since the last message, so trying once more is safe.
     for (int go = 0; go < 3; go++) {
-      String box = seal(key, "ask|" + id, value.put("session", session).put("n", ++n));
-      JSONObject answer = unseal(key, "answer|" + id + "|" + box.substring(0, 16), post(address, new JSONObject().put("id", id).put("box", box)).getString("box"));
-      if (!answer.optBoolean("again")) return answer;
+      String was = session;
+      value.put("session", session).put("n", ++n).put("at", clock + SystemClock.elapsedRealtime() - heard);
+      String box = seal(key, "ask|" + id, value);
+      JSONObject answer = unseal(key, "answer|" + id + "|" + box.substring(0, 16), send(new JSONObject().put("id", id).put("box", box), harmless).getString("box"));
+      if (!answer.optBoolean("again")) {
+        if (answer.has("away")) {
+          String told = answer.getString("away");
+          away = told.matches(TUNNEL) ? told : "";
+          answer.remove("away");
+        }
+        return answer;
+      }
       session = answer.getString("session");
       n = Math.max(n, answer.getLong("n"));
+      clock = answer.optLong("time");
+      heard = SystemClock.elapsedRealtime();
+      // Buffet already has this very message: something on the way delivered it twice. Sending a new one would repeat it.
+      if (!harmless && session.equals(was) && !answer.optBoolean("late")) throw new IOException("already delivered");
     }
     throw new IOException("no session");
+  }
+
+  /** Tries the home network first, then the tunnel, and stays with what works. */
+  private JSONObject send(JSONObject body, boolean harmless) throws IOException, GeneralSecurityException, JSONException {
+    if (away.isEmpty()) return post(address, body, 5000, false);
+    long time = SystemClock.elapsedRealtime();
+    // Once a minute it looks whether the phone is home again.
+    boolean homeFirst = !out || time - triedHome > 60000;
+    IOException last = null;
+    for (int go = 0; go < 2; go++) {
+      boolean home = homeFirst == (go == 0);
+      if (home) triedHome = time;
+      try {
+        JSONObject got = post(home ? address : away, body, home ? 1500 : 8000, true);
+        if (!got.has("box")) throw new Other("not Buffet");
+        out = !home;
+        return got;
+      } catch (Other e) {
+        last = e;
+      } catch (IOException e) {
+        if (e instanceof Refused) throw e;
+        // The message may have arrived, and only its answer got lost.
+        if (!harmless) { out = home; throw e; }
+        last = e;
+      }
+    }
+    if (harmless && time - looked > 30000) {
+      looked = time;
+      String fresh = lookUp();
+      if (!fresh.isEmpty() && !fresh.equals(away)) {
+        away = fresh;
+        JSONObject got = post(away, body, 8000, true);
+        out = true;
+        return got;
+      }
+    }
+    throw last;
+  }
+
+  /** The newest tunnel address Buffet left for this phone. Only Buffet can write one that opens with the key. */
+  private String lookUp() {
+    String best = "";
+    long newest = 0;
+    try {
+      StringBuilder topic = new StringBuilder("buffet-");
+      for (byte b : hmac(key, "away".getBytes(StandardCharsets.UTF_8))) topic.append(String.format("%02x", b));
+      HttpURLConnection c = open(BOARD + topic.substring(0, 47) + "/json?poll=1&since=12h", 8000);
+      try {
+        if (c.getResponseCode() != 200) return "";
+        for (String line : read(c).split("\n")) {
+          try {
+            JSONObject note = unseal(key, "away|" + id, new JSONObject(line).optString("message"));
+            if (note.getLong("at") > newest && note.getString("url").matches(TUNNEL)) {
+              newest = note.getLong("at");
+              best = note.getString("url");
+            }
+          } catch (GeneralSecurityException | JSONException e) { /* not from Buffet */ }
+        }
+      } finally {
+        c.disconnect();
+      }
+    } catch (IOException | GeneralSecurityException e) { /* no network: nothing new */ }
+    return best;
   }
 
   static byte[] codeKey(String code) throws GeneralSecurityException {
@@ -168,34 +257,61 @@ public final class Link {
     return new JSONObject(new String(text, StandardCharsets.UTF_8));
   }
 
-  private static JSONObject post(String address, JSONObject body) throws IOException, JSONException {
-    String host = address.trim().replaceFirst("^https?://", "").replaceFirst("/.*$", "");
-    if (host.isEmpty()) throw new IOException("no address");
-    if (!host.matches(".*:\\d+")) host += ":" + PORT;
-    HttpURLConnection c = (HttpURLConnection) new URL("http://" + host + "/buffet").openConnection(Proxy.NO_PROXY);
+  private static HttpURLConnection open(String url, int wait) throws IOException {
+    // At home nothing may sit in between. Away, the phone's own proxy may be the only way out.
+    HttpURLConnection c = (HttpURLConnection) (url.startsWith("https:") ? new URL(url).openConnection() : new URL(url).openConnection(Proxy.NO_PROXY));
+    c.setConnectTimeout(wait);
+    c.setReadTimeout(12000);
+    c.setInstanceFollowRedirects(false);
+    // Without this, Android names the phone's model.
+    c.setRequestProperty("User-Agent", "Buffet");
+    return c;
+  }
+
+  private static String read(HttpURLConnection c) throws IOException {
+    ByteArrayOutputStream all = new ByteArrayOutputStream();
+    try (InputStream in = c.getInputStream()) {
+      byte[] part = new byte[16384];
+      for (int k; (k = in.read(part)) > 0; ) {
+        all.write(part, 0, k);
+        if (all.size() > MOST) throw new IOException("too long");
+      }
+    }
+    return new String(all.toByteArray(), StandardCharsets.UTF_8);
+  }
+
+  private static JSONObject post(String address, JSONObject body, int wait, boolean named) throws IOException {
+    boolean far = address.matches(TUNNEL);
+    String url = address;
+    if (!far) {
+      String host = address.trim().replaceFirst("^https?://", "").replaceFirst("/.*$", "");
+      if (host.isEmpty()) throw new Other("no address");
+      if (!host.matches(".*:\\d+")) host += ":" + PORT;
+      url = "http://" + host;
+    }
+    HttpURLConnection c = open(url + "/buffet", wait);
     try {
-      c.setConnectTimeout(5000);
-      c.setReadTimeout(12000);
-      c.setInstanceFollowRedirects(false);
       c.setDoOutput(true);
       c.setRequestProperty("Content-Type", "application/json");
       byte[] out = body.toString().getBytes(StandardCharsets.UTF_8);
       c.setFixedLengthStreamingMode(out.length);
+      try {
+        c.connect();
+      } catch (IOException e) {
+        throw new Other("not reachable");
+      }
       try (OutputStream o = c.getOutputStream()) {
         o.write(out);
       }
       int code = c.getResponseCode();
-      if (code == 403) throw new Refused();
-      if (code != 200) throw new IOException("status " + code);
-      ByteArrayOutputStream all = new ByteArrayOutputStream();
-      try (InputStream in = c.getInputStream()) {
-        byte[] part = new byte[16384];
-        for (int k; (k = in.read(part)) > 0; ) {
-          all.write(part, 0, k);
-          if (all.size() > MOST) throw new IOException("too long");
-        }
+      // `named`: this Buffet is known to name itself, so a refusal without the name comes from something else.
+      if (code == 403 && (!named || c.getHeaderField("X-Buffet") != null)) throw new Refused();
+      if (code != 200) throw new Other("status " + code);
+      try {
+        return new JSONObject(read(c));
+      } catch (JSONException e) {
+        throw new Other("not Buffet");
       }
-      return new JSONObject(new String(all.toByteArray(), StandardCharsets.UTF_8));
     } finally {
       c.disconnect();
     }

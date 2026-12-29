@@ -27,12 +27,17 @@ Multiple machines can share one repo. Run `/key` on each machine and add the oth
 
 ## Android app
 
-Buffet Remote (Android 8 or newer) controls the Buffet that is open on your computer. Buffet has to stay open, and the phone has to reach the computer: on the same Wi-Fi, or through a private network such as Tailscale, whose address `/phone` lists too.
+Buffet Remote (Android 8 or newer) controls the Buffet that is open on your computer. Buffet has to stay open, and the phone has to reach the computer: on the same Wi-Fi, from anywhere after `/phone anywhere`, or through a private network such as Tailscale, whose address `/phone` lists too.
 
 1. Open https://akarshsharma2012.github.io/Buffet/ on the phone and install the APK. Android asks to allow apps from the place you opened it from.
 2. Type `/phone` in Buffet. If Windows asks, let Node.js use private networks.
 3. Tap **Scan** in the app and point the phone at the code. You can also type the 8 characters. Capitals, spaces and dashes don't matter, and the app finds the computer by itself on the same Wi-Fi. A code works once, for 10 minutes. `/phone add` makes another one.
 
+- `/phone anywhere` lets paired phones connect from any network, including mobile data (app 1.5 or later). Pair on the same Wi-Fi first, turn it on, and open the app there once after `/phone` says **Works from anywhere**. Cloudflare can take up to half an hour to set up the address each time Buffet starts. `/phone wifi` turns it off again.
+  - It uses a [Cloudflare quick tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/): free, without an account, and without opening your router. Cloudflare promises no uptime for these and means them for testing, so expect an outage now and then. Buffet reconnects by itself.
+  - The first time, Buffet downloads Cloudflare's program `cloudflared` into `~/.buffet/cloudflared` and only runs it if its SHA-256 matches the one in `src/away.js`.
+  - The tunnel's address changes when Buffet restarts. Buffet leaves the new one, encrypted for each phone, on [ntfy.sh](https://ntfy.sh) under a name only that phone can work out, and the app looks there when it cannot connect.
+  - Cloudflare and ntfy.sh see your internet address, times and message sizes, but cannot read, change, repeat or write messages. A message they hold back for over a minute is refused. Pairing never works through the tunnel.
 - `/phone remove NAME` ends the access of one phone, and `/phone off` lets none connect. Nothing listens until the first `/phone`. After that, paired phones can connect whenever Buffet is open.
 - A paired phone can send messages and commands like you can, so agents it steers can edit files and run commands. Remove a phone you lose. Pairing, sharing, API keys and quitting only work on the computer.
 - Buffet listens on port 8770. Each phone has its own key, and every message is encrypted and signed with it (AES-256-GCM), so others on the network cannot read, change or repeat one. Keys are in `~/.buffet/phones.json`. The code goes through a slow key derivation (PBKDF2) and a fresh key exchange (ECDH), and 50 wrong tries end it. While a code is on the screen, Buffet tells apps on the network that ask for it the computer's name.
