@@ -1,0 +1,52 @@
+@font-face{font-family:Geist;src:url(geist.woff2);font-weight:100 900;font-display:swap}
+@font-face{font-family:Geist Mono;src:url(geist-mono.woff2);font-weight:100 900;font-display:swap}
+:root{--night:#06080f;--hull:#10141f;--line:#262e41;--star:#eef1f8;--text:#c9d0e0;--haze:#8d97ae;--city:#ffb454;--good:#7be0b0;--bad:#ff8377;--spring:linear(0,.36 8%,.86 20%,1.09 32%,1.1 40%,1.02 56%,.99 70%,1);color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html{background:var(--night)}
+body{color:var(--text);font:400 17px/1.55 Geist,system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+a{color:inherit;text-underline-offset:4px;text-decoration-color:var(--haze)}
+a:hover{color:var(--star)}
+:focus-visible{outline:2px solid var(--city);outline-offset:3px;border-radius:8px}
+.wrap{width:100%;max-width:1080px;margin:0 auto;padding:0 22px}
+.top{position:relative;overflow:hidden}
+.top::before{content:"";position:absolute;inset:0;background:url(earth.webp) 78% 0/cover no-repeat;-webkit-mask:linear-gradient(#000 70%,#0000);mask:linear-gradient(#000 70%,#0000);animation:dawn 1.6s cubic-bezier(.2,.9,.25,1)}
+.top .wrap{position:relative}
+.logo{display:inline-flex;align-items:center;gap:11px;min-height:48px;margin-top:14px;color:var(--star);font-weight:600;text-decoration:none}
+.hero{display:grid;gap:44px;padding-top:44px;padding-bottom:64px}
+h1{font-size:clamp(44px,11vw,84px);font-weight:600;letter-spacing:-.045em;line-height:1;color:var(--star)}
+.hero p{margin:18px 0 28px;font-size:19px;color:var(--text);max-width:22em}
+.get{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;min-width:250px;padding:0 26px;border-radius:16px;background:var(--city);color:#1c1204;font-weight:600;font-size:18px;text-decoration:none;transition:transform .35s var(--spring),background-color .2s}
+.get:hover{background:#ffc67d;color:#1c1204}
+.get:active,.copy:active{transform:scale(.96);transition-duration:.08s}
+.get.done{background:var(--good)}
+.get.open{background:var(--star);margin-bottom:12px}
+.get svg,.copy svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.get.go svg{animation:drop .7s var(--spring)}
+.hero small{display:block;margin-top:14px;font-size:14px;color:var(--haze)}
+.shots{display:flex;gap:16px;justify-content:center;align-items:flex-start}
+.shots img{width:calc(50% - 8px);max-width:236px;height:auto;border:1px solid #3a4560;border-radius:26px;background:var(--night);box-shadow:0 30px 80px #000c}
+.shots img+img{margin-top:44px}
+.steps{padding-top:28px;padding-bottom:72px;display:grid;gap:44px}
+h2{font-size:26px;font-weight:600;letter-spacing:-.025em;color:var(--star);margin-bottom:14px}
+ol{list-style:none;padding:0;counter-reset:n}
+li{counter-increment:n;display:grid;grid-template-columns:34px 1fr;padding:13px 0;border-top:1px solid var(--line)}
+li::before{content:counter(n);font:500 15px/1.75 "Geist Mono",monospace;color:var(--city)}
+li>div{min-width:0}
+b{color:var(--star);font-weight:500}
+code{font:500 .92em "Geist Mono",monospace;color:#ffd39a}
+.cmd{position:relative;margin-top:10px;background:var(--hull);border:1px solid var(--line);border-radius:14px}
+pre{overflow-x:auto;padding:14px 62px 14px 16px;font-size:14px;line-height:1.7}
+.copy{position:absolute;top:5px;right:5px;width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:11px;background:#1a2030;color:var(--text);cursor:pointer;transition:transform .35s var(--spring),color .2s}
+.copy.done{color:var(--good)}.copy.bad{color:var(--bad)}
+.note{margin-top:16px;font-size:15px;color:var(--haze)}
+footer{margin-top:auto;border-top:1px solid var(--line);font-size:15px;color:var(--haze)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:4px 26px;align-items:center;padding-top:14px;padding-bottom:22px}
+footer a{display:inline-flex;align-items:center;min-height:44px}
+footer span{margin-right:auto}
+.lost{flex:1;display:grid;align-content:center;padding-top:60px;padding-bottom:160px}
+@media(min-width:840px){.hero{grid-template-columns:1.05fr 1fr;align-items:center;padding-top:36px;padding-bottom:88px}.steps{grid-template-columns:1fr 1fr;gap:64px}}
+@media(max-width:839px){.top::before{background-position:62% 0;background-size:auto 640px}}
+@keyframes dawn{0%{transform:translateY(60px);opacity:0}}
+@keyframes drop{0%{transform:translateY(-14px);opacity:0}}
+@media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
