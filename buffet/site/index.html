@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Buffet Remote · your AI coding team, from your phone</title>
+<meta name="description" content="An Android app to message, pause and stop the coding agents Buffet runs on your computer.">
+<meta name="theme-color" content="#121212">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+:root{--text:#dadada;--bright:#fff;--dim:#a0a0a0;--brand:#ffaf5f;--strip:#1e1e1e;--edge:#3d3d3d;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{background:#121212;color:var(--text);font:17px/1.55 Roboto,system-ui,sans-serif;padding:0 20px}
+header,main,footer{max-width:1000px;margin:auto}
+header{display:flex;align-items:center;gap:10px;padding:18px 0;color:var(--bright);font-weight:600}
+a{color:var(--brand)}
+:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:4px}
+.hero{display:grid;gap:36px;padding:28px 0 56px}
+h1{font-size:clamp(34px,7vw,54px);line-height:1.08;letter-spacing:-.02em;color:var(--bright);text-wrap:balance}
+.lede{margin:18px 0 26px;font-size:19px;max-width:34em}
+.get{display:inline-flex;align-items:center;min-height:54px;padding:0 26px;border-radius:10px;background:var(--brand);color:#121212;font-weight:600;font-size:18px;text-decoration:none}
+.get:hover{background:#ffc182}
+.dim{color:var(--dim);font-size:15px}
+.get+.dim{margin-top:12px}
+.shots{display:flex;gap:14px;justify-content:center}
+.shots img{width:min(47%,250px);height:auto;border:1px solid var(--edge);border-radius:18px}
+section{border-top:1px solid var(--edge);padding:36px 0}
+.hero{border:0}
+h2{font-size:26px;color:var(--bright);margin-bottom:16px}
+ol{padding-left:24px;display:grid;gap:12px;max-width:42em}
+section>.dim{margin-top:18px;max-width:46em}
+b{color:var(--bright);font-weight:600}
+code,pre{font-family:"Roboto Mono",ui-monospace,Consolas,monospace;font-size:.9em}
+code{color:#d7af87}
+pre{background:var(--strip);border:1px solid var(--edge);border-radius:8px;padding:12px 14px;overflow-x:auto;margin-top:8px}
+li{min-width:0}
+footer{border-top:1px solid var(--edge);padding:24px 0 40px;font-size:15px;color:var(--dim)}
+@media(min-width:820px){.hero{grid-template-columns:1fr 1fr;align-items:center;padding:48px 0 72px}}
+</style>
+</head>
+<body>
+<header><img src="favicon.svg" alt="" width="30" height="30">Buffet Remote</header>
+<main>
+ <section class="hero">
+  <div>
+   <h1>Your AI coding team, from your phone.</h1>
+   <p class="lede">See what the agents in Buffet are doing on your computer. Message them, follow the task board, and pause or stop the work from the sofa.</p>
+   <a class="get" href="buffet-remote.apk?v=1.0" download="buffet-remote.apk">Download for Android</a>
+   <p class="dim">Version 1.0 · Android 8 and up · 25 KB</p>
+  </div>
+  <div class="shots"><img src="chat.png" width="786" height="1600" alt="A chat with the Chief, who split a job into two tasks"><img src="tasks.png" width="786" height="1600" alt="The task board, with one task running and one waiting"></div>
+ </section>
+ <section>
+  <h2>Install the app</h2>
+  <ol>
+   <li>Open this page on your phone and tap <b>Download for Android</b>. If the browser warns about the file, choose <b>Download anyway</b>.</li>
+   <li>Open <code>buffet-remote.apk</code>. If asked, allow your browser to <b>install unknown apps</b>.</li>
+   <li>Tap <b>Install</b>. The app isn't on the Play Store, so Play Protect may ask you to confirm.</li>
+  </ol>
+  <p class="dim">New versions install over the old one and keep your pairing.</p>
+ </section>
+ <section>
+  <h2>Connect it to your computer</h2>
+  <ol>
+   <li>Install or update <a href="https://github.com/AkarshSharma2012/Buffet#get-started">Buffet</a> on the computer:<pre>git clone --depth 1 https://github.com/AkarshSharma2012/Buffet.git
+npm install -g ./Buffet/buffet</pre></li>
+   <li>Open your project's folder, start <code>buffet</code>, and type <code>/phone</code>. If Windows asks, allow Node.js on private networks.</li>
+   <li>With the phone on the same Wi-Fi, type the address and code into the app.</li>
+  </ol>
+  <p class="dim">Only phones you pair can connect, and messages are encrypted. A paired phone can make agents edit files and run commands on your computer. If you lose it, type <code>/phone remove NAME</code> in Buffet.</p>
+ </section>
+</main>
+<footer>Buffet Remote is experimental. <a href="https://github.com/AkarshSharma2012/Buffet">Source on GitHub</a></footer>
+</body>
+</html>
