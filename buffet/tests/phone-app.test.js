@@ -37,7 +37,17 @@ test('a phone that shows no chat gets none, and one whose agent is gone gets the
  const {look}=await buffet(t), none=await look(null)
  assert.equal(none.chat,null);assert.deepEqual(none.agents.map(a=>a.id),['Chief','A1','A1.1'])
  for(const id of ['Z9','Queue','chat','',undefined])assert.equal((await look(id)).chat.id,'Chief',`for ${id}`)
- assert.deepEqual((await look('A1')).chat,{id:'A1',lines:[],next:[],doing:''})
+ const {talk,...rest}=(await look('A1')).chat;assert.deepEqual(rest,{id:'A1',from:0,lines:[],next:[],doing:''});assert.ok(talk)
+})
+test('the phone can tell where the lines of a long chat belong, and when it is another chat',async t=>{
+ const {look,panels}=await buffet(t), a1=panels.get('A1'), chat=async()=>(await look('A1')).chat, line=k=>`line ${k}`
+ a1.lines=Array.from({length:150},(_,k)=>line(k));const one=await chat();assert.deepEqual([one.from,one.lines[0]],[0,'line 0'])
+ for(let k=150;k<190;k++)a1.lines.push(line(k))
+ const two=await chat();assert.deepEqual([two.from,two.lines[0],two.lines.length],[40,'line 40',150]);assert.equal(two.talk,one.talk)
+ // /new empties the panel, and /resume puts the old lines back as a new list.
+ const before=a1.lines;a1.lines=[];const three=await chat();assert.deepEqual([three.from,three.lines],[0,[]]);assert.notEqual(three.talk,one.talk)
+ a1.lines=[...before];const four=await chat();assert.equal(four.from,40);assert.ok(![one.talk,three.talk].includes(four.talk))
+ assert.notEqual((await look('Chief')).chat.talk,four.talk)
 })
 test('every answer says in one line how the team chat stands',async t=>{
  const {look,room}=await buffet(t)
@@ -117,7 +127,7 @@ test('an older app gets the same as before, with only the new names added',async
  const old=await look('Chief',{range:'',only:'A1',have:null})
  assert.equal(names(old,'room'),'views away project hint paused progress agents tasks chat mark')
  assert.equal(names(old.agents[0]),'id chief parent provider plan model job busy task quota effort');assert.equal(names(old.tasks[0]),'id title status agent priority note pct')
- assert.deepEqual(old.chat,{id:'Chief',lines:['❯ hello','Hi there'],next:[],doing:''})
+ assert.equal(names(old.chat,'talk','from'),'id lines next doing');assert.deepEqual(old.chat.lines,['❯ hello','Hi there'])
  const {view}=await look('Chief',{view:'Map'});assert.equal(names(view),'name agents');assert.equal(names(view.agents[0],'folder','last'),'id text time active warn effort speed link')
 })
 test('an answer is not sent twice, and news in the team chat is a new one',async t=>{

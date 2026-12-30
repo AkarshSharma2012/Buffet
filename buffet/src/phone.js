@@ -75,6 +75,9 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  const quick=newAway({home,phones:()=>load().phones,changed,...quickly}), own=newCloud({relay:()=>load().relay,changed,...cloud})
  let away=quick, settingUp='', stay=false
  const cut=text=>text.length>LONG?`${text.slice(0,LONG)}\n(cut short)`:text
+ // A new or resumed conversation has a new list of lines. With its name and the number of the first line that is sent, the app
+ // knows what goes behind what it already has.
+ const talks=new WeakMap(), talk=lines=>{if(!talks.has(lines))talks.set(lines,randomBytes(4).toString('hex'));return talks.get(lines)}
  function state({agent,have,view,range,only}){
   const agents=[...panels.values()].filter(p=>p.provider&&!p.closed), on=agents.find(p=>p.id===agent)??agents[0], all=overall(board,forecast,engine.lanes())
   // The team chat is no agent. Agents still write there while its panel is closed.
@@ -92,7 +95,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
    room:newest?{id:'Chat',talking:!!room.talking,speaker:room.speaker??'',last:oneLine(`${newest.from}: ${newest.text}`),count:room.posts.length}:null,
    // The app sends null while no chat is open, which keeps the answer small.
    chat:agent===null?null:agent==='Chat'&&room?{id:'Chat',posts:room.posts.slice(-POSTS).map(({from,text,t})=>({from,text:cut(String(text)),t:new Date(t).toTimeString().slice(0,5)})),next:[],
-    doing:room.talking?room.speaker?`${room.speaker} is writing`:'talking':''}:on?{id:on.id,lines:on.lines.slice(-LINES).map(l=>cut(String(l))),next:(on.queued??[]).concat(on.chief?app.chief.queue.map(m=>m.show):[]).filter(m=>typeof m==='string'&&m).map(cut),
+    doing:room.talking?room.speaker?`${room.speaker} is writing`:'talking':''}:on?{id:on.id,talk:talk(on.lines),from:Math.max(0,on.lines.length-LINES),lines:on.lines.slice(-LINES).map(l=>cut(String(l))),next:(on.queued??[]).concat(on.chief?app.chief.queue.map(m=>m.show):[]).filter(m=>typeof m==='string'&&m).map(cut),
     doing:on.syncing||(on.thinking&&on.proc?'thinking':busy(on)?'working':'')}:null}
   const mark=createHash('sha256').update(JSON.stringify(out)).digest('base64')
   return mark===have?{same:true}:{...out,mark}

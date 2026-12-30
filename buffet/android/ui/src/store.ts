@@ -6,8 +6,9 @@ export type Any = any
 export type Tab = 'agents' | 'tasks' | 'activity' | 'usage'
 export type Page = {kind: 'chat' | 'settings', id?: string}
 export type Sheet = {kind: string, [more: string]: Any}
-// `start` is the number of the first line, counted from the start of the conversation. Lines keep their number when older ones go.
-export type Chat = {id: string, start: number, lines: string[], next: string[], doing: string, posts?: Any[]}
+// `start` is the number of the first line here, and no two lines ever share one, not even with an earlier conversation.
+// `from` is its number on the computer, in the conversation that is called `talk`.
+export type Chat = {id: string, start: number, lines: string[], next: string[], doing: string, posts?: Any[], talk?: string, from?: number}
 
 const fresh = () => ({
  tab: 'agents' as Tab, pages: [] as Page[], sheets: [] as Sheet[], feed: 'Log', chart: '', range: undefined as string | undefined, only: '',
@@ -104,14 +105,15 @@ const copies = (chat: Any, text: string) => !chat ? 0 : [...chat.next, ...(chat.
 // The computer sends the last 150 lines. Older ones that were already here stay, so nothing moves away from someone who reads them.
 export const LINES = 150
 export function keep(old: Chat | undefined, now: Any): Chat {
- let lines: string[] = now.lines ?? [], start = 0
- if (old) {
-  const gone = fell(old.lines, lines)
-  start = old.start + gone
-  if (gone && lines.length >= LINES && gone < old.lines.length) {start = old.start; lines = [...old.lines.slice(0, gone), ...lines]}
-  if (lines.length > 600) {start += lines.length - 400; lines = lines.slice(-400)}
- }
- return {...now, lines, start}
+ const lines: string[] = now.lines ?? []
+ if (!old) return {...now, lines, start: 0}
+ // A Buffet before 1.7 does not say where its lines belong, so there only what it sends is shown.
+ if (!now.talk) return {...now, lines, start: old.start + fell(old.lines, lines)}
+ const same = now.talk === old.talk && now.from >= old.from, gone = same ? now.from - old.from : old.lines.length
+ // The last few lines may have been growing still when they were seen, so the two have to overlap by more than those.
+ if (!same || !gone || gone > old.lines.length - 10) return {...now, lines, start: old.start + gone}
+ const all = [...old.lines.slice(0, gone), ...lines], over = all.length > 600 ? all.length - 400 : 0
+ return {...now, lines: all.slice(over), start: old.start + over, from: old.from + over}
 }
 // How many lines went off the top since last time. The last one of before may have been growing still.
 export function fell(was: string[], now: string[]) {
