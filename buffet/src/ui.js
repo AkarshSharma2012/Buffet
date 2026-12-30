@@ -147,9 +147,9 @@ export function startUI({config,home,panels,submit},terminal=process){
  // Fill the panel with rows. Chats and logs stay at the newest line, other lists start at the top.
  const place=(list,tail)=>{
  const space=Math.max(0,H-2-rows.length), max=Math.max(0,list.length-space), was=scroll.get(b.id)??0
- // New lines at the end must not move what someone scrolled back to read.
- const off=Math.max(0,Math.min(max,was&&tail?was+max-(p.deep??max):was))
- p.deep=max
+ // New lines at the end must not move what someone scrolled back to read. At another width the same text has other rows.
+ const off=Math.max(0,Math.min(max,was&&tail&&p.across===inner?was+max-p.deep:was))
+ p.deep=max;p.across=inner
  if(off)scroll.set(b.id,off);else scroll.delete(b.id)
  const from=tail?max-off:off
  rows.push(...(space?list.slice(from,from+space):[]))
@@ -203,7 +203,9 @@ export function startUI({config,home,panels,submit},terminal=process){
  while(rows.length<(H-2-text.length>>1))rows.push([])
  for(const [line,sgr] of text){const t=fit(line,inner);rows.push([[' '.repeat(inner-size(t)>>1),''],[t,sgr]])}
  }else if(config.fields?.logs!==false){
- const log=chatRows(p.lines.slice(-get('chatLines')),Math.max(1,inner),accent)
+ // Nothing goes at the top while someone reads further up, or the text would move under their eyes.
+ const first=Math.max(0,p.lines.length-get('chatLines'));p.first=scroll.get(b.id)&&p.first<first?p.first:first
+ const log=chatRows(p.lines.slice(p.first),Math.max(1,inner),accent)
  for(const m of p.queued??[])log.push([],[[fit(`Next: ${m}`,inner),color.dim]])
  if(p.proc||p.syncing||p.delegated?.size)log.push([[spin(),accent],[p.syncing?`${p.syncing}…`:p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',heldBack(p)?color.warn:color.dim]])
  if((p.proc||p.syncing)&&get('showSpeed')){

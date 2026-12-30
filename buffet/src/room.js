@@ -8,7 +8,7 @@ import {get} from './settings.js'
 const rounds=list=>Math.max(1,get('chatRounds')-(list.length>4))
 const TEAM=/```team[^\S\n]*\n([\s\S]*?)```/g
 export const newRoom=()=>({id:'Chat',room:true,lines:[],posts:[]})
-export const members=panels=>[...panels.values()].filter(p=>p.provider&&!p.closed)
+export const members=panels=>[...panels.values()].filter(p=>p.provider&&!p.closed&&p.tasked!=='Review')
 export const mentions=(panels,text)=>members(panels).filter(p=>
  new RegExp(`@${p.id.replace('.','\\.')}(?![\\w]|\\.\\d)`,'i').test(text))
 export function post(room,from,text,t=Date.now()){

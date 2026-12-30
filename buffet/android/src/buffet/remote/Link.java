@@ -180,9 +180,10 @@ public final class Link {
     if (harmless && !away.endsWith(".workers.dev") && time - looked > 30000) {
       looked = time;
       String fresh = lookUp();
-      if (!fresh.isEmpty() && !fresh.equals(away)) {
+      if (!fresh.isEmpty()) {
+        // Kept only once it answers, because it may be an older one that is gone too.
+        JSONObject got = post(fresh, body, 8000, true);
         away = fresh;
-        JSONObject got = post(away, body, 8000, true);
         out = true;
         return got;
       }

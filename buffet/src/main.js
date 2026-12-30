@@ -29,7 +29,7 @@ import {localKey} from './github.js'
 config.share=sharing(home,config)
 import {receipt,undo} from './undo.js'
 import {paid} from './router.js'
-import {addSub,busy,closePanel,findPanel,message,openPanel,providerOf,restoreSubs,settings,stopAgent,subsOf,usageName} from './team.js'
+import {addSub,busy,closePanel,findPanel,message,openPanel,orchestrators,providerOf,restoreSubs,settings,stopAgent,subsOf,usageName} from './team.js'
 import {discuss,newRoom,stopRoom} from './room.js'
 import {EFFORTS,SPEEDS,findModel,loadModels,runsOn,setKeyModels} from './models.js'
 import {openLog,record} from './log.js'
@@ -317,7 +317,7 @@ function submit(line,{focus,by}={}){
     const want=(named?parts.slice(0,-1):parts).join(' '), model=findModel(want), provider=providerOf(want)??model?.provider
     if(!provider)return fail('Pick a model: /add sonnet, /add sol. Type /add and a space to see them')
     // The Chief has no sub agents of its own, so the best place is an orchestrator on the same plan.
-    const tops=open().filter(p=>!p.parent&&!p.chief&&subsOf(panels,p.id).length<get('subs'))
+    const tops=orchestrators(panels).filter(p=>subsOf(panels,p.id).length<get('subs'))
     const parent=named?last:agent&&!agent.chief?agent.parent??agent.id:(tops.find(p=>p.provider===provider)??tops[0])?.id
     if(!parent)return fail('Say who it works for, such as /add sonnet B1')
     try{
@@ -348,6 +348,8 @@ function submit(line,{focus,by}={}){
     if(by)return fail('That would stop you')
   }else if(stopping)return fail(`There is no agent called ${stopping[1]}`)
   if(line==='/stop'||stopping){
+    // Whoever writes in the team chat right now is not at work on anything else.
+    if(!stopping&&room.talking&&room.speaker===agent?.id){stopRoom(panels,room);return say('Stopped the team chat')}
     if(stopping||agent?.chief){
       const agent=panels.get('Chief')
       chief.clear();const side=control.stopSide()
@@ -377,6 +379,7 @@ function submit(line,{focus,by}={}){
   const [word,...request]=line.slice(1).split(' '), skill=!known&&skills().get(word.toLowerCase())
   if(skill){
     if(!agent)return fail('Every agent is closed. /open all brings them back')
+    if(agent.tasked==='Review')return fail(`${agent.id} only shows a review. Write to another agent`)
     const text=skillPrompt(skill,request.join(' ').trim(),agent.chief)
     if(agent.chief)chief.tell(text,{show:`❯ ${line}`})
     else message(panels,agent,text,send).catch(()=>say(`${agent.id} could not take that message`))

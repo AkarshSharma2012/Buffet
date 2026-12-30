@@ -58,13 +58,15 @@ export function parseEvent(panel,raw){
  try{event=JSON.parse(raw)}catch{return}
  if(!event)return
  measure(panel,event)
+ // Buffet's own lines begin with these signs. An answer that does gets a space in front, or it would count as one of them.
+ const own=text=>/^[❯⚙✗■→←]/u.test(text)?` ${text}`:text
  const reply=()=>{
   if(panel.reply==null){panel.lines.push('');panel.reply=panel.lines.length-1}
   return panel.reply
  }
  if(['start','session'].includes(event.type)&&typeof event.session_id==='string'){panel.session=event.session_id;if(typeof event.model==='string')panel.actual=event.model}
- else if(event.type==='text_delta'&&typeof event.text==='string'){panel.lines[reply()]+=event.text;panel.tool=null}
- else if(event.type==='text_replace'&&typeof event.text==='string')panel.lines[reply()]=event.text
+ else if(event.type==='text_delta'&&typeof event.text==='string'){const at=reply();panel.lines[at]=own(panel.lines[at]+event.text);panel.tool=null}
+ else if(event.type==='text_replace'&&typeof event.text==='string')panel.lines[reply()]=own(event.text)
  else if(event.type==='tool_start'&&typeof event.name==='string'){panel.lines.push(`\u2699 ${event.name}`);panel.tool=event.name;panel.detail='';panel.input='';panel.reply=null}
  else if(event.type==='tool_input'&&typeof event.delta==='string')panel.input=((panel.input??'')+event.delta).slice(0,200000)
  else if(event.type==='tool_exec'&&typeof event.name==='string'){panel.tool=event.name;panel.detail=detail(panel.input);panel.onTool?.(event.name,panel.input);panel.input='';record(panel.id,'tool',`${event.name} ${panel.detail}`)}

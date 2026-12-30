@@ -2,7 +2,7 @@
 // `run` returns undefined for a command it does not know. The Chief uses the same commands as the user.
 import {spawn} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
-import {addSub,busy,failure,findPanel,message,openPanel,said,stopAgent,subsOf,usageName} from './team.js'
+import {addSub,busy,failure,findPanel,message,openPanel,orchestrators,said,stopAgent,subsOf,usageName} from './team.js'
 import {addTask,clearDone,findTask,pauseTask,removeTask,resumeTask,retry,setPriority,swap} from './board.js'
 import {accuracy,overall,span} from './forecast.js'
 import {mergeAnswers,race} from './merge.js'
@@ -115,6 +115,7 @@ export function newControl(app){
    const [id,...words]=text.split(' '), p=agent(id), said_=words.join(' ').trim()
    if(!said_)return fail('Say what to ask, such as /ask B1 How far are you?')
    if(p.closed)return fail(`${p.id} is closed`)
+   if(p.tasked==='Review')return fail(`${p.id} only shows a review. Ask another agent`)
    if(by==='Chief'&&busy(p))return fail(`${p.id} is busy${p.task?` with ${p.task}`:''}. Ask again when it is free`)
    if(p.chief)return list.chief(said_)
    const from=p.lines.length
@@ -122,7 +123,7 @@ export function newControl(app){
    return hint(`Asked ${p.id}`)
   },
   all:text=>{
-   const tops=[...panels.values()].filter(p=>p.provider&&!p.parent&&!p.chief&&!p.closed)
+   const tops=orchestrators(panels)
    if(!text)return fail('Say what to tell them, such as /all Stop and commit nothing')
    for(const p of tops)message(panels,p,text,engine.send).catch(()=>{})
    return hint(`Sent to ${tops.map(p=>p.id).join(', ')||'nobody, every agent is closed'}`)
@@ -152,7 +153,7 @@ export function newControl(app){
    alone()
    if(!text)return fail('Say what to build, such as /race Make the search faster')
    const models=lineup(2);if(models.length<2)return fail('A race needs two models with usage left')
-   const top=[...panels.values()].find(p=>p.provider&&!p.parent&&!p.chief&&!p.closed&&subsOf(panels,p.id).length+2<=get('subs'))
+   const top=orchestrators(panels).find(p=>subsOf(panels,p.id).length+2<=get('subs'))
    if(!top)return fail('A race needs an open orchestrator with room for two more agents')
    const team=models.map(m=>Object.assign(addSub(panels,top.id,m.provider,undefined,{model:m.id,job:'Race',folder:'own'}),{tucked:true,temp:'race',tasked:'Race'}))
    together('race',text,async(stage,cancelled)=>{

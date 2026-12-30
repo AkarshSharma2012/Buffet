@@ -127,7 +127,7 @@ export function openChats(home,project,sessions=path.join(process.env.JCODE_HOME
   if(p.chief)p.at=project
   else if(!same||c.agent!==p.id){
    delete p.session;delete p.briefed;delete p.at;p.actual=actual
-   p.carry=`[The end of an earlier conversation the user picked up again, for reference only:]\n${c.lines.filter(l=>!/^[⚙✗■→←] ?/u.test(l)).join('\n').slice(-8000)}\n[End of the earlier conversation]\n\n`
+   p.carry=`[The end of an earlier conversation the user picked up again, for reference only:]\n${c.lines.filter(l=>!/^[⚙✗■→←] ?.*$/u.test(l)).join('\n').slice(-8000)}\n[End of the earlier conversation]\n\n`
   }
   return {...c,same}
  }
