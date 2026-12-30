@@ -118,7 +118,7 @@ export const Group = ({title, side, note, children, className}: Any) => <section
 export function Row({icon, title, sub, side, go, checked, lines, inset, toggle, onClick, onHold, className, children, ...more}: Any) {
  const body = <>{icon}
   <span className="min-w-0 flex-1"><span dir="auto" className={cn('block text-left text-[16px] leading-[21px]', lines ? 'line-clamp-2' : 'truncate')}>{title}</span>{sub && <span dir="auto" className={cn('mt-0.5 block text-left text-[13.5px] leading-[18px] text-muted-foreground', lines ? 'line-clamp-2' : 'truncate')}>{sub}</span>}</span>
-  {side != null && side !== '' && <span className={cn('max-w-[55%] shrink-0 truncate text-[15px] text-muted-foreground tabular-nums', lines && 'self-start leading-[21px]')}>{side}</span>}
+  {side != null && side !== '' && <span className={cn('max-w-[55%] shrink-0 truncate text-[15px] text-muted-foreground tabular-nums', lines && sub && 'self-start leading-[21px]')}>{side}</span>}
   {checked && <Check aria-label="Chosen" className="size-5 shrink-0" strokeWidth={2.25} />}
   {go && <ChevronRight aria-hidden className="-mr-1.5 -ml-1 size-[18px] shrink-0 text-[#6a6a6a]" />}{children}</>
  const look = cn('relative flex min-h-[50px] w-full items-center gap-3 px-4 py-2.5 text-left', (onClick || toggle) && 'press', className), style = {'--inset': inset ?? (icon ? '50px' : undefined)} as CSSProperties
