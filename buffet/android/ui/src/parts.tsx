@@ -74,8 +74,9 @@ export function did(steps: {text: string}[]) {
 export const Diamond = ({className}: Any) => <i className={cn('block size-[11px] rotate-45 rounded-[2px] border-2 border-current', className)} />
 // Circles with text in them grow with the phone's text size. main.tsx measures it.
 export const grown = (size: number) => `calc(${size}px*var(--text,1))`
+// The name is always written beside it.
 export function Face({a, busy, state, size = 40}: Any) {
- return <span className="grid shrink-0 place-items-center rounded-full bg-raised font-mono font-semibold tracking-tight whitespace-nowrap" style={{width: grown(size), height: grown(size), fontSize: Math.round(size * (a?.id.length > 3 ? .29 : .33))}}>
+ return <span aria-hidden className="grid shrink-0 place-items-center rounded-full bg-raised font-mono font-semibold tracking-tight whitespace-nowrap" style={{width: grown(size), height: grown(size), fontSize: Math.round(size * (a?.id.length > 3 ? .29 : .33))}}>
   {busy ? orb(state, size > 34 ? 32 : 20) : a?.chief ? <Diamond /> : a?.id}
  </span>
 }
@@ -92,7 +93,7 @@ export function Ring({pct = 0, size = 22, width = 2.5, label, children}: Any) {
 export const Bar = ({pct, label, className}: Any) => <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className={cn('h-1 overflow-hidden rounded-full bg-track', className)}>
  <motion.div className="h-full rounded-full bg-white" initial={{width: 0}} animate={{width: `${Math.max(0, Math.min(100, pct))}%`}} transition={{duration: useReducedMotion() ? 0 : .8, ease: EASE}} /></div>
 export function Mark({t}: {t: Any}) {
- if (t.status === 'running') return <Ring pct={Math.max(4, t.pct || 0)} label={`${t.pct || 0}% done`} />
+ if (t.status === 'running') return <span aria-hidden className="shrink-0"><Ring pct={Math.max(4, t.pct || 0)} /></span>
  return <span role="img" aria-label={t.status} className={cn('grid size-[22px] shrink-0 place-items-center rounded-full', t.status === 'failed' ? 'bg-white text-black' : t.status === 'done' ? 'bg-track text-foreground' : 'border-[1.5px] border-[#5a5a5a] text-muted-foreground')}>
   {t.status === 'failed' ? <b className="text-[13px] leading-none">!</b> : t.status === 'done' ? <Check className="size-3.5" strokeWidth={3} /> : t.status === 'paused' ? <Pause className="size-2.5" fill="currentColor" /> : null}</span>
 }
@@ -102,14 +103,14 @@ export const Round = ({label, children, onClick, solid, className}: Any) => <but
  <span className={cn('grid size-9 place-items-center rounded-full transition-transform duration-200 group-active:scale-90 [&_svg]:size-[19px]', solid ? 'bg-white text-black' : 'bg-card')}>{children}</span></button>
 export const Big = ({children, className, ...more}: Any) => <Button ripple className={cn('h-12 w-full rounded-[14px] text-[16px] font-semibold', className)} {...more}>{children}</Button>
 export function Segments({options, value, onChange, label, className}: Any) {
- return <Tabs value={value} onValueChange={onChange} variant="segment" className={className}><TabsList aria-label={label} wrapperClassName="w-full" className="grid w-full auto-cols-fr grid-flow-col rounded-[11px] bg-card p-[3px]">
-  {options.map((o: Any) => <TabsTrigger key={o.id ?? o} value={o.id ?? o} className="h-9 w-full rounded-[8px] px-2 py-0 text-[14px] font-medium after:absolute after:inset-x-0 after:-inset-y-1" indicatorClassName="rounded-[8px]! bg-track!" labelClassName="text-foreground">{o.name ?? o}</TabsTrigger>)}
+ return <Tabs value={value} onValueChange={onChange} variant="segment" className={className}><TabsList aria-label={label} wrapperClassName="w-full" className="grid w-full auto-cols-[minmax(0,1fr)] grid-flow-col rounded-xl bg-card p-1">
+  {options.map((o: Any) => <TabsTrigger key={o.id ?? o} value={o.id ?? o} className="h-9 w-full rounded-[8px] px-2 py-0 text-[14px] font-medium after:absolute after:inset-x-0 after:-inset-y-1" indicatorClassName="rounded-[8px]! bg-track!" labelClassName="text-foreground"><span className="min-w-0 truncate">{o.name ?? o}</span></TabsTrigger>)}
  </TabsList></Tabs>
 }
 
 /* Lists: rows on a card, a hairline between them */
 export const Group = ({title, side, note, children, className}: Any) => <section className={cn('mt-(--gap) first:mt-0', className)}>
- {(title || side) && <div className="flex min-h-5 items-end justify-between gap-3 px-4 pb-2 text-[13.5px] text-muted-foreground"><h2 className="font-medium">{title}</h2>{side}</div>}
+ {(title || side) && <div className="flex min-h-5 items-end justify-between gap-3 px-4 pb-2 text-[13.5px] text-muted-foreground"><h2 className="min-w-0 truncate font-medium">{title}</h2>{side}</div>}
  <div className="rows overflow-hidden rounded-2xl bg-card">{children}</div>
  {note && <p className="px-4 pt-2 text-[12.5px] leading-[17px] text-faint">{note}</p>}
 </section>
@@ -126,11 +127,13 @@ export function Row({icon, title, sub, side, go, checked, lines, inset, toggle, 
 }
 // A row that does something at once, and shows that it is on it. `sure` asks for a second tap first.
 export function Act({title, sure, run, icon, sub}: Any) {
- const [now, setNow] = useState(''), here = useRef(true), timer = useRef<Any>(null)
+ const [now, setNow] = useState(''), here = useRef(true), timer = useRef<Any>(null), asked = useRef(0)
  useEffect(() => {here.current = true; return () => {here.current = false; clearTimeout(timer.current)}}, [])
  return <Row icon={icon} title={now === 'ask' ? sure : title} sub={now === 'ask' ? 'Tap again to do it' : sub} disabled={now === 'wait'} aria-live="polite" side={now === 'wait' ? orb('working') : null} className={cn(now === 'ask' && 'bg-white text-black [&_*]:text-black!')} onClick={async () => {
+  // The second tap of a quick double one is not a yes.
+  if (now === 'ask' && performance.now() - asked.current < 700) return
   clearTimeout(timer.current)
-  if (sure && now !== 'ask') {setNow('ask'); buzz('key'); timer.current = setTimeout(() => setNow(''), 4000); return}
+  if (sure && now !== 'ask') {setNow('ask'); asked.current = performance.now(); buzz('key'); timer.current = setTimeout(() => setNow(''), 4000); return}
   setNow('wait'); await run(); if (here.current) setNow('')
  }} />
 }
@@ -145,7 +148,7 @@ export function Screen({title, sub, actions, behind, onBack, children}: Any) {
  const {offline} = useApp('offline'), box = useRef<HTMLElement>(null), {scrollY} = useScroll({container: box}), small = useTransform(scrollY, [34, 54], [0, 1]), big = useTransform(scrollY, [0, 46], [1, 0])
  return <div className="absolute inset-0 bg-black">
   <header className="pointer-events-none absolute inset-x-0 top-0 z-10 h-12">
-   <motion.div style={{opacity: small}} className="absolute inset-0 grid place-items-center border-b border-hair bg-black px-28"><b aria-hidden className="max-w-full truncate text-[16px] font-semibold">{offline ? <Reconnecting /> : title}</b></motion.div>
+   <motion.div style={{opacity: small}} className="absolute inset-0 grid place-items-center border-b border-hair bg-black px-24"><b aria-hidden className="max-w-full truncate text-[16px] font-semibold">{offline ? <Reconnecting /> : title}</b></motion.div>
    {onBack && <Back onClick={onBack} />}
    <div className="pointer-events-auto absolute top-0.5 right-1.5 flex">{actions}</div>
   </header>
@@ -153,7 +156,7 @@ export function Screen({title, sub, actions, behind, onBack, children}: Any) {
    <div className="relative">
     {behind}
     <motion.div style={{opacity: big}} className="relative px-1 pt-[52px] pb-5">
-     <h1 className="truncate text-[32px] leading-[38px] font-bold tracking-[-.03em]">{title}</h1>
+     <h1 dir="auto" className="truncate text-left text-[32px] leading-[38px] font-bold tracking-[-.03em]">{title}</h1>
      {(sub != null || offline) && <p role="status" className="mt-1 min-h-[21px] truncate text-[15px] leading-[21px] text-muted-foreground">{offline ? <Reconnecting /> : sub}</p>}
     </motion.div>
    </div>

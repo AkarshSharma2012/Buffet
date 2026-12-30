@@ -33,7 +33,7 @@ function Under({level, children}: {level: number, children: ReactNode}) {
  const covered = useSyncExternalStore(f => over.on('change', f), () => over.get() <= 0)
  return <motion.div style={{x, opacity, visibility}} inert={covered} className="absolute inset-0">{children}</motion.div>
 }
-function Layer({level, children}: {level: number, children: ReactNode}) {
+function Layer({level, label, children}: {level: number, label: string, children: ReactNode}) {
  const x = X[level], [here, gone] = usePresence(), calm = useReducedMotion(), slide = calm ? {duration: 0} : PUSH, hand = useDragControls(), page = useRef<HTMLDivElement>(null), rests = useRef(false)
  // The page gets the focus, and what opened it gets it back.
  useEffect(() => {const from = document.activeElement as HTMLElement; page.current.focus({preventScroll: true}); return () => {(from !== document.body && from?.isConnected ? from : document.getElementById(`panel-${s.tab}`))?.focus({preventScroll: true})}}, [])
@@ -47,7 +47,7 @@ function Layer({level, children}: {level: number, children: ReactNode}) {
  }, [here])
  // A touch while it still slides must not stop it halfway. Over its last few pixels it slides for longer than anyone would wait.
  const touch = (e: PointerEvent) => {if (here && !rests.current && x.get() < 32) {x.jump(0); rests.current = true} if (rests.current) hand.start(e)}
- return <motion.div ref={page} tabIndex={-1} drag="x" dragListener={false} dragControls={hand} onPointerDown={touch} dragDirectionLock dragConstraints={{left: 0, right: 0}} dragElastic={{left: 0, right: 1}} dragMomentum={false} dragTransition={{bounceStiffness: 500, bounceDamping: 45}} style={{x}} onDragEnd={(_, i) => {if (i.offset.x > innerWidth * .33 || i.velocity.x > 500) back()}} className="absolute inset-0 touch-pan-y bg-black shadow-[-1px_0_var(--hair)] outline-none">{children}</motion.div>
+ return <motion.div ref={page} role="region" aria-label={label} tabIndex={-1} drag="x" dragListener={false} dragControls={hand} onPointerDown={touch} dragDirectionLock dragConstraints={{left: 0, right: 0}} dragElastic={{left: 0, right: 1}} dragMomentum={false} dragTransition={{bounceStiffness: 500, bounceDamping: 45}} style={{x}} onDragEnd={(_, i) => {if (i.offset.x > innerWidth * .33 || i.velocity.x > 500) back()}} className="absolute inset-0 touch-pan-y bg-black shadow-[-1px_0_var(--hair)] outline-none">{children}</motion.div>
 }
 const PageOf = ({page}: {page: Page}) => page.kind === 'settings' ? <Settings /> : <ChatPage id={page.id} />
 function App() {
@@ -58,7 +58,7 @@ function App() {
    <div className="fade pointer-events-none absolute inset-x-0 bottom-0 h-24" />
    <nav className="absolute inset-x-0 bottom-3 mx-auto w-[calc(100%-40px)] max-w-[380px] rounded-full border border-hair bg-popover p-[5px]"><TabBar label="Screens" items={TABS.map(t => t.id === 'tasks' && stuck ? {...t, note: `${stuck} failed`} : t)} value={tab} onChange={t => goTab(t as Tab)} /></nav>
   </Under>
-  <AnimatePresence>{pages.map((p, k) => <Layer key={k} level={k + 1}><Under level={k + 1}><Awake value={calm && k === pages.length - 1}><PageOf page={p} /></Awake></Under></Layer>)}</AnimatePresence></div>
+  <AnimatePresence>{pages.map((p, k) => <Layer key={k} level={k + 1} label={p.kind === 'settings' ? 'Settings' : p.id === 'Chat' ? 'Team chat' : p.id}><Under level={k + 1}><Awake value={calm && k === pages.length - 1}><PageOf page={p} /></Awake></Under></Layer>)}</AnimatePresence></div>
   <Sheets /></div></MotionConfig>
 }
 
@@ -70,7 +70,7 @@ document.documentElement.style.setProperty('--text', String(probe.offsetHeight /
 const root = createRoot(document.getElementById('app')), stars = night(document.getElementById('sky') as HTMLCanvasElement)
 // Below the buttons at the top, or above a sheet, so it never covers what someone wants to press next.
 function Messages() {
- const {sheets} = useApp('sheets'), top = sheets.length ? 6 : 60
+ const {sheets} = useApp('sheets'), top = sheets.length ? 6 : 'calc(16px + 44px*var(--text,1))'
  return <Toaster position="top-center" mobileOffset={top} offset={top} className="transition-[top] duration-300 ease-[cubic-bezier(.22,1,.36,1)]" maxVisible={2} hotkey={[]} classNames={{surface: 'h-auto min-h-9 rounded-[20px]! border-[#3a3a3a] bg-[#1c1c1c] px-4 py-2 shadow-lg shadow-black/60', title: 'text-[14px] leading-[19px] [&_.truncate]:whitespace-normal'}} icons={{error: <CircleAlert className="size-[17px]" />, loading: orb('connecting')}} />
 }
 createRoot(document.getElementById('toasts')).render(<Messages />)

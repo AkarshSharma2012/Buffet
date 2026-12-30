@@ -25,8 +25,9 @@ for(let n=0;n<SIZE;n++){if(n===SIZE/2)$('cells').append(el('i'));const c=el('div
 const tidy=text=>text.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,SIZE)
 let typed='', pairing=false, found=[], pick0=null, looking=0
 function paint(){
- const now=tidy(code.value)
- if(now!==typed){buzz('key');box.classList.remove('wrong')}
+ const now=tidy(code.value), old=now!==typed&&box.classList.contains('wrong')
+ if(now!==typed)buzz('key')
+ if(old)box.classList.remove('wrong')
  cells.forEach((c,n)=>{
   const ch=now[n]||'', was=typed[n]||''
   c.classList.toggle('next',n===now.length)
@@ -38,6 +39,8 @@ function paint(){
  typed=now
  $('lights').style.opacity=now.length/SIZE
  $('go').disabled=now.length<SIZE
+ // What went wrong was about the code before.
+ if(old)say0()
  return grew
 }
 function setCode(text){code.value=text;paint()}
@@ -92,7 +95,7 @@ async function connect(list){
  box.classList.remove('busy')
  if(r.error){
   buzz('bad');void box.offsetWidth;box.classList.add('wrong');pairing=false
-  const again=el('button','','Try again');again.type='button';again.onclick=()=>connect(list)
+  const again=el('button','','Try again');again.type='button';again.onclick=()=>connect(list||[address])
   line(note('no','cross',WRONG[r.error]),...r.error==='offline'&&$('manual').hidden?[again]:[])
   if(list)look();$('go').disabled=false
   // The whole code is wrong, so the next key starts a new one.
@@ -116,7 +119,8 @@ async function fill(text){for(let n=1;n<=text.length;n++){setCode(text.slice(0,n
 // A link can come from anywhere, so it only fills the code in. The person connects.
 async function opened(){
  const got=read((await call('opened')).text)
- if(!got||paired||pairing)return
+ if(!got||pairing)return
+ if(paired)return BuffetUI.toast('Already paired. Unpair in Settings first',true)
  found=[{name:`Connect to ${got.list[0]}`,address:got.list[0]}];pick0=null;looking++;$('manual').hidden=true
  await fill(got.code)
  const b=el('button','main','Connect');b.type='button';b.onclick=()=>connect(got.list);line(b)

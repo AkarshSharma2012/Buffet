@@ -4,21 +4,24 @@ import {AnimatePresence, motion} from 'motion/react'
 import {AtSign, ChevronLeft, CircleAlert, FolderOpen, GitMerge, Layers, ListPlus, MessagesSquare, Minus, Plus, Swords, Terminal, UserPlus} from 'lucide-react'
 import {BottomSheet} from '@/components/motion/bottom-sheet'
 import {Switch} from '@/components/motion/switch'
+import {cn} from '@/lib/utils'
 import {Act, Big, EASE, Face, Field, Group, Grow, Mark, Row, Segments, cap, doing, nice, orb} from './parts'
 import {Prose} from './prose'
 import {about as status} from './tasks'
-import {buzz, call, change, deeper, offer, openChat, poll, run, s, say, set, shallower, sheet, show, shut, stop, toast, useApp, write, type Any} from './store'
+import {asked, buzz, call, change, deeper, offer, openChat, poll, run, s, say, set, shallower, sheet, show, shut, stop, toast, useApp, write, type Any} from './store'
 
 const icon = (Icon: Any) => <Icon className="size-[22px] shrink-0" strokeWidth={1.75} />
 const plain = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 /* An agent */
-function Agent({id}: Any) {
+function Agent({id, fresh}: Any) {
  const {base, views} = useApp('base', 'views'), a = base?.agents.find((x: Any) => x.id === id), i = views.Map?.agents.find((x: Any) => x.id === id) ?? {}, seen = useRef(false)
  // Closing it closes this too. One that was just added comes with the next answer.
- useEffect(() => {if (a) seen.current = true; else if (seen.current) shut()}, [!a])
+ useEffect(() => {if (a) seen.current = true; else if ((seen.current || !fresh) && s.sheets.at(-1)?.id === id) shut()}, [!a])
  if (!a) return <div className="grid h-60 place-items-center">{orb('connecting', 32)}</div>
  const pick = (title: string, word: string, now: string, more?: Any) => () => deeper({kind: 'pick', title, cmd: `/${word} ${id} `, now, agent: id, ...more}), waiting = /to bring over$/.test(i.text ?? '')
+ // Its chat goes with it.
+ const gone = async (command: string) => {const still = asked(); if (await run(command)) set({pages: s.pages.at(-1)?.id === id ? [] : s.pages, sheets: still() ? [] : s.sheets})}
  return <>
   <div className="flex items-center gap-3.5 px-1 pb-5"><Face a={a} busy={a.busy} state={doing(i.text).orb} size={52} /><div className="min-w-0"><h2 className="truncate text-[20px] leading-6 font-semibold tracking-tight">{[id, a.job].filter(Boolean).join(' ')}</h2>
    <p className="truncate pt-0.5 text-[14.5px] text-muted-foreground">{a.plan}{a.quota == null ? '' : `, ${a.quota}% left`}</p></div></div>
@@ -32,13 +35,13 @@ function Agent({id}: Any) {
   <Group>
    {a.busy && <Act title="Stop" run={() => stop(id)} />}
    {waiting && <Act title="Bring its work over" sub={cap(i.text)} run={() => run(`/bring ${id}`)} />}
-   <Act title="New conversation" sure="Start over with an empty chat?" run={async () => {if (await run('/new', id)) shut()}} />
+   <Act title="New conversation" sure="Start over with an empty chat?" run={async () => {const still = asked(); if (await run('/new', id) && still()) shut()}} />
    <Row title="Older conversations" go onClick={() => deeper({kind: 'pick', title: 'Older conversations', cmd: '/resume ', agent: id, none: 'There are none yet'})} />
    {!a.chief && !a.parent && <Row title="Add a sub agent" go onClick={() => deeper({kind: 'pick', title: 'Model', cmd: '/add ', end: ` ${id}`, search: true, then: 'agent'})} />}
   </Group>
   {!a.chief && <Group>
-   <Act title="Close" sure={a.busy ? `Stop and close ${id}?` : `Close ${id}?`} run={async () => {if (await run(`/close ${id} now`)) {set({pages: []}); shut()}}} />
-   {a.parent && <Act title="Remove for good" sure={waiting ? 'Remove it with the work that was not brought over?' : `Remove ${id} for good?`} run={async () => {if (await run(`/remove ${id}${waiting ? ' now' : ''}`)) set({pages: []})}} />}
+   <Act title="Close" sure={a.busy ? `Stop and close ${id}?` : `Close ${id}?`} run={() => gone(`/close ${id} now`)} />
+   {a.parent && <Act title="Remove for good" sure={waiting ? 'Remove it with the work that was not brought over?' : `Remove ${id} for good?`} run={() => gone(`/remove ${id}${waiting ? ' now' : ''}`)} />}
   </Group>}</>
 }
 
@@ -53,11 +56,12 @@ function Choose({cmd, end = '', now = '', agent, search, none, then}: Any) {
  }, [cmd, find, agent, offline])
  const choose = async (c: Any) => {
   setWait(c.name)
-  const r = await say(c.name + end, agent)
+  const still = asked(), r = await say(c.name + end, agent)
   setWait('')
   toast(r.hint, !r.ok)
-  const added = r.ok && then === 'agent' && /^Added (\S+)/.exec(r.hint)?.[1]
-  if (added) sheet({kind: 'agent', id: added}); else if (r.ok) shallower()
+  if (!r.ok || !still()) return
+  const added = then === 'agent' && /^Added (\S+)/.exec(r.hint)?.[1]
+  if (added) sheet({kind: 'agent', id: added, fresh: true}); else shallower()
  }
  return <>
   {search && <Field value={find} onChange={setFind} label="Search" placeholder="Search" className="mb-4" />}
@@ -90,10 +94,11 @@ function Say({cmd, label, button, text = '', line, empty, agent}: Any) {
  const [value, setValue] = useState(text), [wait, setWait] = useState(false)
  return <form className="grid gap-3" onSubmit={async e => {
   e.preventDefault(); setWait(true)
+  const still = asked()
   // These read one line only.
   const ok = await run((cmd + (line || /^\/(build|post)/.test(cmd) ? plain(value) : value.trim())).trim(), agent === 'Chat' ? undefined : agent)
   setWait(false)
-  if (!ok) return
+  if (!ok || !still()) return
   if (cmd === '/discuss ' && s.base?.room !== undefined) openChat('Chat'); else if (/^\/(merge|race) /.test(cmd)) openChat('Chief'); else if (cmd.startsWith('/job')) shallower(); else shut()
  }}>
   <Field area={!line} value={value} onChange={setValue} label={label} placeholder={label} autoFocus autoCapitalize={line ? 'none' : undefined} />
@@ -107,10 +112,10 @@ function ForWhom() {
 }
 function NewTask() {
  const {form: {text = '', who = '', first = false, split = 'one'}} = useApp('form'), [wait, setWait] = useState(false)
- return <form className="grid gap-3" onSubmit={async e => {
+ return <form className="grid grid-cols-1 gap-3" onSubmit={async e => {
   e.preventDefault(); setWait(true)
-  const ok = await run(split === 'many' ? `/swarm ${text.trim()}` : ['/task', first && 'p1', who && `@${who}`, text.trim()].filter(Boolean).join(' '))
-  setWait(false); if (ok) shut()
+  const still = asked(), ok = await run(split === 'many' ? `/swarm ${text.trim()}` : ['/task', first && 'p1', who && `@${who}`, text.trim()].filter(Boolean).join(' '))
+  setWait(false); if (ok && still()) shut()
  }}>
   <Field area value={text} onChange={(text: string) => fill({text})} label="What needs doing?" placeholder="What needs doing?" autoFocus={!text} />
   <Segments label="How" options={[{id: 'one', name: 'One task'}, {id: 'many', name: 'Split it up'}]} value={split} onChange={(split: string) => fill({split})} />
@@ -129,7 +134,7 @@ function More({children}: {children: ReactNode}) {
 }
 function Task({id}: Any) {
  const {base, views} = useApp('base', 'views'), t = base?.tasks.find((x: Any) => x.id === id), more = views.Tasks?.task?.id === id ? views.Tasks.task : null
- useEffect(() => {if (base && !t) shut()}, [!t])
+ useEffect(() => {if (base && !t && s.sheets.at(-1)?.id === id) shut()}, [!t])
  if (!t) return null
  const is = (...list: string[]) => list.includes(t.status), text = more?.text && plain(more.text) !== plain(t.title) ? more.text : ''
  return <>
@@ -154,9 +159,11 @@ function Who() {
  const {base, only} = useApp('base', 'only'), go = (id: string) => {set({only: id}); shut(); poll()}
  return <Group><Row title="Everyone" checked={!only} onClick={() => go('')} />{base.agents.map((a: Any) => <Row key={a.id} title={a.id} sub={a.job} checked={only === a.id} onClick={() => go(a.id)} />)}</Group>
 }
-const Limit = ({id, now}: Any) => <>
- <p className="px-1 pb-4 text-[15px] leading-[21px] text-muted-foreground">The most tokens {id} may use in a day.</p>
- <Group>{['100k', '200k', '500k', '1m', '5m'].map(n => <Row key={n} title={n.replace('k', ',000').replace('m', ',000,000')} checked={now?.toLowerCase() === n} onClick={async () => {if (await run(`/limit ${id} ${n}`)) shut()}} />)}<Row title="No limit" checked={!now} onClick={async () => {if (await run(`/limit ${id} off`)) shut()}} /></Group></>
+function Limit({id, now, used}: Any) {
+ const choose = async (to: string) => {const still = asked(); if (await run(`/limit ${id} ${to}`) && still()) shut()}
+ return <><p className="px-1 pb-4 text-[15px] leading-[21px] text-muted-foreground">The most tokens {id} may use in a day. Today it used {used}.</p>
+ <Group>{['100k', '200k', '500k', '1m', '5m'].map(n => <Row key={n} title={n.replace('k', ',000').replace('m', ',000,000')} checked={now?.toLowerCase() === n} onClick={() => choose(n)} />)}<Row title="No limit" checked={!now} onClick={() => choose('off')} /></Group></>
+}
 
 /* Settings */
 function Setting({id}: Any) {
@@ -167,7 +174,7 @@ function Setting({id}: Any) {
  const Step = ({by, label, children}: Any) => <button type="button" aria-label={label} disabled={wait} onClick={() => send({by})} className="grid size-14 place-items-center rounded-full bg-card transition-transform active:scale-90">{children}</button>
  return <>
   {o.desc && <p className="px-1 pb-5 text-[15px] leading-[21px] text-muted-foreground">{o.desc}</p>}
-  {o.type === 'choice' ? <Group>{o.options.map((c: string) => <Row key={c} title={nice(c)} checked={o.value === c} onClick={async () => {await send({value: c}); shut()}} />)}</Group>
+  {o.type === 'choice' ? <Group>{o.options.map((c: string) => <Row key={c} title={nice(c)} checked={o.value === c} onClick={async () => {const still = asked(); await send({value: c}); if (still()) shut()}} />)}</Group>
    // Everything keeps its height, so the buttons do not move away while someone taps them.
    : <div className="flex h-20 items-center justify-between gap-3 px-2"><Step by={-1} label="Less"><Minus className="size-6" /></Step>
      <div className="grid min-w-0 justify-items-center"><b aria-live="polite" className="max-w-full truncate text-[28px] leading-9 font-semibold tracking-tight tabular-nums">{nice(o.value)}</b>{o.changed && normal}</div><Step by={1} label="More"><Plus className="size-6" /></Step></div>}
@@ -206,7 +213,7 @@ export function Sheets() {
  before.current = deep
  const {x, more, deep: level} = kept.current ?? {}, kind = x && KINDS[x.kind], title = !x ? '' : x.kind === 'setting' ? views.Settings?.settings.find((o: Any) => o.key === x.id)?.name : kind.title(x)
  return <BottomSheet open={!!deep} onOpenChange={o => {if (!o) shut()}} snapPoints={['auto']} label={title || x?.id || 'Details'}
-  header={(title || level > 1) && <div className="relative flex h-11 items-center justify-center px-12"><h2 className="truncate text-[17px] font-semibold">{title}</h2>{level > 1 && <button type="button" aria-label="Back" onPointerDown={e => e.stopPropagation()} onClick={shallower} className="absolute left-0 grid size-11 place-items-center transition-transform active:scale-90"><ChevronLeft className="size-6" /></button>}</div>}>
+  header={(title || level > 1) && <div className={cn('relative flex h-11 items-center justify-center', level > 1 && 'px-12')}><h2 className="truncate text-[17px] font-semibold">{title}</h2>{level > 1 && <button type="button" aria-label="Back" onPointerDown={e => e.stopPropagation()} onClick={shallower} className="absolute left-0 grid size-11 place-items-center transition-transform active:scale-90"><ChevronLeft className="size-6" /></button>}</div>}>
   {kind && <Grow><AnimatePresence mode="popLayout" initial={false}><Inside key={`${level}${x.kind}${x.id ?? x.cmd ?? ''}`} more={more}><kind.Body {...x} /></Inside></AnimatePresence></Grow>}
  </BottomSheet>
 }

@@ -38,7 +38,7 @@ function blocks(text: string) {
     else break
    }
    k--
-   out.push(<ul key={key++} className="grid grid-cols-1 gap-1.5">{list.map((i, n) => <li key={n} className="flex gap-2.5" style={{marginLeft: i.deep * 18}}><span aria-hidden className="shrink-0 text-muted-foreground tabular-nums">{i.mark || '•'}</span><span dir="auto" className="min-w-0 flex-1">{inline(i.text.replace(/^\[ \] /, '☐ ').replace(/^\[x\] /i, '☑ '))}</span></li>)}</ul>)
+   out.push(<ul key={key++} className="grid grid-cols-1 gap-1.5">{list.map((i, n) => <li key={n} dir="auto" className="flex gap-2.5" style={{marginInlineStart: i.deep * 18}}><span aria-hidden className="shrink-0 text-muted-foreground tabular-nums">{i.mark || '•'}</span><span className="min-w-0 flex-1">{inline(i.text.replace(/^\[ \] /, '☐ ').replace(/^\[x\] /i, '☑ '))}</span></li>)}</ul>)
   }
   else if (l.trim().startsWith('|') && ruled(lines[k + 1])) {
    flush()
@@ -48,7 +48,7 @@ function blocks(text: string) {
    out.push(<div key={key++} ref={still} className="my-1 overflow-x-auto overscroll-x-contain rounded-xl bg-card"><table className="min-w-full text-left text-[14px]"><thead><tr>{rows[0].map((c, n) => <th key={n} className="px-3.5 py-2.5 font-medium whitespace-nowrap text-muted-foreground">{inline(c)}</th>)}</tr></thead>
     <tbody>{rows.slice(1).map((r, n) => <tr key={n} className="border-t border-hair">{r.map((c, m) => <td key={m} dir="auto" className="max-w-64 break-words px-3.5 py-2.5 align-top">{inline(c)}</td>)}</tr>)}</tbody></table></div>)
   }
-  else if (/^\s*> ?/.test(l)) {flush(); const q = []; for (; k < lines.length && /^\s*> ?/.test(lines[k]); k++) q.push(lines[k].replace(/^\s*> ?/, '')); k--; out.push(<blockquote key={key++} dir="auto" className="border-l-2 border-[#4a4a4a] pl-3 text-muted-foreground">{inline(q.join('\n'))}</blockquote>)}
+  else if (/^\s*> ?/.test(l)) {flush(); const q = []; for (; k < lines.length && /^\s*> ?/.test(lines[k]); k++) q.push(lines[k].replace(/^\s*> ?/, '')); k--; out.push(<blockquote key={key++} dir="auto" className="border-s-2 border-[#4a4a4a] ps-3 text-muted-foreground">{inline(q.join('\n'))}</blockquote>)}
   else para.push(l)
  }
  flush()
