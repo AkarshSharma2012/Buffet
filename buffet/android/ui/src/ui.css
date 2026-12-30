@@ -32,5 +32,13 @@
  &:active{background-color:var(--raised);transition-duration:0s}
 }
 @utility tab{&:not([hidden]){animation:fade .18s}}
+/* The light that sweeps over what an agent does. The window and the text in it move against each other. */
+@utility shimmer{
+ mask-image:linear-gradient(105deg,#0000 30%,#000 50%,#0000 70%);animation:sweeping var(--sweep) linear infinite;will-change:transform;
+ &>*{animation:staying var(--sweep) linear infinite;will-change:transform}
+ @media(prefers-reduced-motion:reduce){display:none}
+}
+@keyframes sweeping{0%{transform:translateX(-80%)}100%{transform:translateX(80%)}}
+@keyframes staying{0%{transform:translateX(80%)}100%{transform:translateX(-80%)}}
 /* Lets the list run out of sight behind the tab bar. */
 @utility fade{background:linear-gradient(#0000,#000 78%)}

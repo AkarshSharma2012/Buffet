@@ -1,8 +1,8 @@
 // The pieces every screen is made of.
 import {createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react'
-import {motion, useScroll, useTransform} from 'motion/react'
+import {motion, useReducedMotion, useScroll, useTransform} from 'motion/react'
 import {Check, ChevronLeft, ChevronRight, CircleAlert, Pause} from 'lucide-react'
-import {ThinkingOrb} from 'thinking-orbs'
+import {MODE_FRAMES, paintFrame, resolvePreset} from 'thinking-orbs/engine'
 import {Button} from '@/components/motion/button/base'
 import {Tabs, TabsList, TabsTrigger} from '@/components/motion/tabs'
 import {TextShimmer} from '@/components/motion/text-shimmer'
@@ -16,7 +16,30 @@ export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' :
 export const nice = (text: string) => text === 'xhigh' ? 'Extra high' : cap(text)
 // What moves on a screen rests while something else covers it, so the phone stays cool.
 export const Awake = createContext(true)
-function Orb({state, size}: {state: Any, size: 20 | 32 | 64}) {return <ThinkingOrb state={state} size={size} paused={!useContext(Awake)} theme="dark" aria-hidden />}
+// The shapes come from thinking-orbs. Its own component draws each orb 60 times a second, and four of them kept a phone busy all
+// the time. Here one clock turns them all, 15 times a second, and only those that can be seen.
+const turning = new Set<() => void>()
+let clock = 0
+function turn(draw: () => void) {
+ turning.add(draw)
+ clock ||= window.setInterval(() => {if (!document.hidden) turning.forEach(d => d())}, 1000 / 15)
+ return () => {turning.delete(draw); if (!turning.size) {clearInterval(clock); clock = 0}}
+}
+function Orb({state, size}: {state: Any, size: 20 | 32 | 64}) {
+ const awake = useContext(Awake), calm = useReducedMotion(), canvas = useRef<HTMLCanvasElement>(null)
+ useEffect(() => {
+  const c = canvas.current, sharp = Math.min(2, devicePixelRatio), pen = c.getContext('2d'), {mode, speed, opts} = resolvePreset(state, size)
+  c.width = c.height = Math.round(size * sharp); pen.scale(sharp, sharp)
+  const draw = (t = performance.now() / 1000 * speed) => {pen.clearRect(0, 0, size, size); paintFrame(pen, MODE_FRAMES[mode](size, t, opts), true)}
+  draw(calm ? .6 : undefined)
+  if (!awake || calm) return
+  let rest: (() => void) | undefined
+  const seen = new IntersectionObserver(all => {rest?.(); rest = all.at(-1).isIntersecting ? turn(() => draw()) : undefined})
+  seen.observe(c)
+  return () => {seen.disconnect(); rest?.()}
+ }, [state, size, awake, calm])
+ return <canvas ref={canvas} aria-hidden className="block" style={{width: size, height: size}} />
+}
 export const orb = (state: Any, size: 20 | 32 | 64 = 20) => <Orb state={state} size={size} />
 export const Shimmer = ({children}: {children: ReactNode}) => useContext(Awake) ? <TextShimmer className="block min-w-0 truncate">{children}</TextShimmer> : <span className="block min-w-0 truncate">{children}</span>
 
@@ -49,23 +72,25 @@ export function did(steps: {text: string}[]) {
 
 /* Marks */
 export const Diamond = ({className}: Any) => <i className={cn('block size-[11px] rotate-45 rounded-[2px] border-2 border-current', className)} />
+// Circles with text in them grow with the phone's text size. main.tsx measures it.
+export const grown = (size: number) => `calc(${size}px*var(--text,1))`
 export function Face({a, busy, state, size = 40}: Any) {
- return <span className="grid shrink-0 place-items-center rounded-full bg-raised font-mono font-semibold tracking-tight" style={{width: size, height: size, fontSize: Math.round(size * (a?.id.length > 3 ? .29 : .33))}}>
+ return <span className="grid shrink-0 place-items-center rounded-full bg-raised font-mono font-semibold tracking-tight whitespace-nowrap" style={{width: grown(size), height: grown(size), fontSize: Math.round(size * (a?.id.length > 3 ? .29 : .33))}}>
   {busy ? orb(state, size > 34 ? 32 : 20) : a?.chief ? <Diamond /> : a?.id}
  </span>
 }
 export function Ring({pct = 0, size = 22, width = 2.5, label, children}: Any) {
- const r = (size - width) / 2, round = 2 * Math.PI * r, full = Math.max(0, Math.min(100, pct)) / 100
- return <span className="relative grid shrink-0 place-items-center" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} style={{width: size, height: size}}>
-  <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" fill="none" strokeWidth={width}>
+ const calm = useReducedMotion(), r = (size - width) / 2, round = 2 * Math.PI * r, full = Math.max(0, Math.min(100, pct)) / 100, side = children ? `min(100%,${grown(size)})` : size
+ return <span className="relative grid shrink-0 place-items-center" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} style={{width: side, aspectRatio: 1}}>
+  <svg viewBox={`0 0 ${size} ${size}`} className="size-full -rotate-90" fill="none" strokeWidth={width}>
    <circle cx={size / 2} cy={size / 2} r={r} stroke="var(--track)" />
-   {full > 0 && <motion.circle cx={size / 2} cy={size / 2} r={r} stroke="#fff" strokeLinecap="round" strokeDasharray={round} initial={{strokeDashoffset: round}} animate={{strokeDashoffset: round * (1 - full)}} transition={{duration: .9, ease: EASE}} />}
+   {full > 0 && <motion.circle cx={size / 2} cy={size / 2} r={r} stroke="#fff" strokeLinecap="round" strokeDasharray={round} initial={{strokeDashoffset: round}} animate={{strokeDashoffset: round * (1 - full)}} transition={{duration: calm ? 0 : .9, ease: EASE}} />}
   </svg>
   {children && <span className="absolute">{children}</span>}
  </span>
 }
 export const Bar = ({pct, label, className}: Any) => <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className={cn('h-1 overflow-hidden rounded-full bg-track', className)}>
- <motion.div className="h-full rounded-full bg-white" initial={{width: 0}} animate={{width: `${Math.max(0, Math.min(100, pct))}%`}} transition={{duration: .8, ease: EASE}} /></div>
+ <motion.div className="h-full rounded-full bg-white" initial={{width: 0}} animate={{width: `${Math.max(0, Math.min(100, pct))}%`}} transition={{duration: useReducedMotion() ? 0 : .8, ease: EASE}} /></div>
 export function Mark({t}: {t: Any}) {
  if (t.status === 'running') return <Ring pct={Math.max(4, t.pct || 0)} label={`${t.pct || 0}% done`} />
  return <span role="img" aria-label={t.status} className={cn('grid size-[22px] shrink-0 place-items-center rounded-full', t.status === 'failed' ? 'bg-white text-black' : t.status === 'done' ? 'bg-track text-foreground' : 'border-[1.5px] border-[#5a5a5a] text-muted-foreground')}>
@@ -78,7 +103,7 @@ export const Round = ({label, children, onClick, solid, className}: Any) => <but
 export const Big = ({children, className, ...more}: Any) => <Button ripple className={cn('h-12 w-full rounded-[14px] text-[16px] font-semibold', className)} {...more}>{children}</Button>
 export function Segments({options, value, onChange, label, className}: Any) {
  return <Tabs value={value} onValueChange={onChange} variant="segment" className={className}><TabsList aria-label={label} wrapperClassName="w-full" className="grid w-full auto-cols-fr grid-flow-col rounded-[11px] bg-card p-[3px]">
-  {options.map((o: Any) => <TabsTrigger key={o.id ?? o} value={o.id ?? o} className="h-9 w-full rounded-[8px] px-2 py-0 text-[14px] font-medium" indicatorClassName="rounded-[8px]! bg-track!" labelClassName="text-foreground">{o.name ?? o}</TabsTrigger>)}
+  {options.map((o: Any) => <TabsTrigger key={o.id ?? o} value={o.id ?? o} className="h-9 w-full rounded-[8px] px-2 py-0 text-[14px] font-medium after:absolute after:inset-x-0 after:-inset-y-1" indicatorClassName="rounded-[8px]! bg-track!" labelClassName="text-foreground">{o.name ?? o}</TabsTrigger>)}
  </TabsList></Tabs>
 }
 
@@ -88,13 +113,15 @@ export const Group = ({title, side, note, children, className}: Any) => <section
  <div className="rows overflow-hidden rounded-2xl bg-card">{children}</div>
  {note && <p className="px-4 pt-2 text-[12.5px] leading-[17px] text-faint">{note}</p>}
 </section>
-export function Row({icon, title, sub, side, go, checked, lines, inset, onClick, onHold, className, children, ...more}: Any) {
+// With `toggle` the whole row works the switch in it.
+export function Row({icon, title, sub, side, go, checked, lines, inset, toggle, onClick, onHold, className, children, ...more}: Any) {
  const body = <>{icon}
-  <span className="min-w-0 flex-1"><span className={cn('block text-[16px] leading-[21px]', lines ? 'line-clamp-2' : 'truncate')}>{title}</span>{sub && <span className={cn('mt-0.5 block text-[13.5px] leading-[18px] text-muted-foreground', lines ? 'line-clamp-2' : 'truncate')}>{sub}</span>}</span>
+  <span className="min-w-0 flex-1"><span dir="auto" className={cn('block text-left text-[16px] leading-[21px]', lines ? 'line-clamp-2' : 'truncate')}>{title}</span>{sub && <span dir="auto" className={cn('mt-0.5 block text-left text-[13.5px] leading-[18px] text-muted-foreground', lines ? 'line-clamp-2' : 'truncate')}>{sub}</span>}</span>
   {side != null && side !== '' && <span className="max-w-[55%] shrink-0 truncate text-[15px] text-muted-foreground tabular-nums">{side}</span>}
   {checked && <Check aria-label="Chosen" className="size-5 shrink-0" strokeWidth={2.25} />}
   {go && <ChevronRight aria-hidden className="-mr-1.5 -ml-1 size-[18px] shrink-0 text-[#6a6a6a]" />}{children}</>
- const look = cn('relative flex min-h-[50px] w-full items-center gap-3 px-4 py-2.5 text-left', onClick && 'press', className), style = {'--inset': inset ?? (icon ? '50px' : undefined)} as CSSProperties
+ const look = cn('relative flex min-h-[50px] w-full items-center gap-3 px-4 py-2.5 text-left', (onClick || toggle) && 'press', className), style = {'--inset': inset ?? (icon ? '50px' : undefined)} as CSSProperties
+ if (toggle) return <label className={look} style={style} {...more}>{body}</label>
  return onClick ? <button type="button" onClick={onClick} onContextMenu={onHold && (e => {e.preventDefault(); buzz('key'); onHold()})} className={look} style={style} {...more}>{body}</button> : <div className={look} style={style} {...more}>{body}</div>
 }
 // A row that does something at once, and shows that it is on it. `sure` asks for a second tap first.
@@ -117,7 +144,12 @@ export const Reconnecting = () => <Shimmer>Reconnecting</Shimmer>
 export function Screen({title, sub, actions, behind, onBack, children}: Any) {
  const {offline} = useApp('offline'), box = useRef<HTMLElement>(null), {scrollY} = useScroll({container: box}), small = useTransform(scrollY, [34, 54], [0, 1]), big = useTransform(scrollY, [0, 46], [1, 0])
  return <div className="absolute inset-0 bg-black">
-  <main ref={box} className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-28">
+  <header className="pointer-events-none absolute inset-x-0 top-0 z-10 h-12">
+   <motion.div style={{opacity: small}} className="absolute inset-0 grid place-items-center border-b border-hair bg-black px-28"><b aria-hidden className="max-w-full truncate text-[16px] font-semibold">{offline ? <Reconnecting /> : title}</b></motion.div>
+   {onBack && <Back onClick={onBack} />}
+   <div className="pointer-events-auto absolute top-0.5 right-1.5 flex">{actions}</div>
+  </header>
+  <main ref={box} className="absolute inset-0 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-28">
    <div className="relative">
     {behind}
     <motion.div style={{opacity: big}} className="relative px-1 pt-[52px] pb-5">
@@ -127,11 +159,6 @@ export function Screen({title, sub, actions, behind, onBack, children}: Any) {
    </div>
    <div>{children}</div>
   </main>
-  <header className="pointer-events-none absolute inset-x-0 top-0 z-10 h-12">
-   <motion.div style={{opacity: small}} className="absolute inset-0 grid place-items-center border-b border-hair bg-black px-28"><b aria-hidden className="max-w-full truncate text-[16px] font-semibold">{offline ? <Reconnecting /> : title}</b></motion.div>
-   {onBack && <Back onClick={onBack} />}
-   <div className="pointer-events-auto absolute top-0.5 right-1.5 flex">{actions}</div>
-  </header>
  </div>
 }
 export const Back = ({onClick}: Any) => <button type="button" aria-label="Back" onClick={onClick} className="pointer-events-auto absolute top-0.5 left-1 grid size-11 place-items-center transition-transform active:scale-90"><ChevronLeft className="size-7" strokeWidth={2} /></button>

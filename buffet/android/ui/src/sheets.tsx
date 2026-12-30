@@ -3,7 +3,6 @@ import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'reac
 import {AnimatePresence, motion} from 'motion/react'
 import {AtSign, ChevronLeft, CircleAlert, FolderOpen, GitMerge, Layers, ListPlus, MessagesSquare, Minus, Plus, Swords, Terminal, UserPlus} from 'lucide-react'
 import {BottomSheet} from '@/components/motion/bottom-sheet'
-import {HoldActionButton} from '@/components/motion/hold-action-button'
 import {Switch} from '@/components/motion/switch'
 import {Act, Big, EASE, Face, Field, Group, Grow, Mark, Row, Segments, cap, doing, nice, orb} from './parts'
 import {Prose} from './prose'
@@ -15,10 +14,10 @@ const plain = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 /* An agent */
 function Agent({id}: Any) {
- const {base, views} = useApp('base', 'views'), a = base?.agents.find((x: Any) => x.id === id), i = views.Map?.agents.find((x: Any) => x.id === id) ?? {}
- // Closing it closes this too.
- useEffect(() => {if (base && !a) shut()}, [!a])
- if (!a) return null
+ const {base, views} = useApp('base', 'views'), a = base?.agents.find((x: Any) => x.id === id), i = views.Map?.agents.find((x: Any) => x.id === id) ?? {}, seen = useRef(false)
+ // Closing it closes this too. One that was just added comes with the next answer.
+ useEffect(() => {if (a) seen.current = true; else if (seen.current) shut()}, [!a])
+ if (!a) return <div className="grid h-60 place-items-center">{orb('connecting', 32)}</div>
  const pick = (title: string, word: string, now: string, more?: Any) => () => deeper({kind: 'pick', title, cmd: `/${word} ${id} `, now, agent: id, ...more}), waiting = /to bring over$/.test(i.text ?? '')
  return <>
   <div className="flex items-center gap-3.5 px-1 pb-5"><Face a={a} busy={a.busy} state={doing(i.text).orb} size={52} /><div className="min-w-0"><h2 className="truncate text-[20px] leading-6 font-semibold tracking-tight">{[id, a.job].filter(Boolean).join(' ')}</h2>
@@ -46,7 +45,12 @@ function Agent({id}: Any) {
 /* A list to choose from: the same choices as Buffet's own prompt line */
 function Choose({cmd, end = '', now = '', agent, search, none, then}: Any) {
  const {offline} = useApp('offline'), [list, setList] = useState<Any[] | null>(null), [find, setFind] = useState(''), [wait, setWait] = useState(''), last = useRef(0)
- useEffect(() => {const mine = ++last.current; offer(cmd + find, agent).then(l => {if (mine === last.current && l) setList(l)})}, [cmd, find, agent, offline])
+ useEffect(() => {
+  const mine = ++last.current; let timer: Any
+  const ask = () => {offer(cmd + find, agent).then(l => {if (mine !== last.current) return; if (l) setList(l); else timer = setTimeout(ask, 2000)})}
+  ask()
+  return () => {last.current++; clearTimeout(timer)}
+ }, [cmd, find, agent, offline])
  const choose = async (c: Any) => {
   setWait(c.name)
   const r = await say(c.name + end, agent)
@@ -110,7 +114,7 @@ function NewTask() {
  }}>
   <Field area value={text} onChange={(text: string) => fill({text})} label="What needs doing?" placeholder="What needs doing?" autoFocus />
   <Segments label="How" options={[{id: 'one', name: 'One task'}, {id: 'many', name: 'Split it up'}]} value={split} onChange={(split: string) => fill({split})} />
-  {split === 'one' ? <Group className="mt-0!"><Row title="Who" side={who || 'Whoever is free'} go onClick={() => deeper({kind: 'whom'})} /><Row title="Do it first"><Switch checked={first} ariaLabel="Do it first" onCheckedChange={(first: boolean) => fill({first})} /></Row></Group>
+  {split === 'one' ? <Group className="mt-0!"><Row title="Who" side={who || 'Whoever is free'} go onClick={() => deeper({kind: 'whom'})} /><Row title="Do it first" toggle><Switch checked={first} ariaLabel="Do it first" onCheckedChange={(first: boolean) => fill({first})} /></Row></Group>
    : <p className="px-1 text-[14px] leading-5 text-muted-foreground">The Chief splits the goal, and extra agents work on the parts at the same time.</p>}
   <Big type="submit" disabled={wait || !text.trim()}>{wait ? orb('working') : split === 'one' ? 'Add task' : 'Start'}</Big></form>
 }
@@ -129,9 +133,9 @@ function Task({id}: Any) {
  if (!t) return null
  const is = (...list: string[]) => list.includes(t.status), text = more?.text && plain(more.text) !== plain(t.title) ? more.text : ''
  return <>
-  <div className="flex gap-3 px-1 pb-4"><span className="pt-0.5"><Mark t={t} /></span><div className="min-w-0"><h2 className="text-[18px] leading-6 font-semibold break-words">{t.title}</h2><p className="pt-1 text-[14.5px] text-muted-foreground">{[id, is('failed') ? t.agent : status(t, views.Tasks?.waits), more?.took && `took ${more.took}`].filter(Boolean).join(', ')}</p></div></div>
-  {is('failed') && t.note && <p className="mb-3 flex gap-2.5 rounded-2xl bg-card px-4 py-3 text-[14.5px] leading-5 break-words"><CircleAlert className="mt-px size-[18px] shrink-0" /><span className="min-w-0">{cap(t.note)}</span></p>}
-  {(text || more?.result) && <More><div className="grid gap-4 px-4 py-3.5">{text && <Prose text={text} />}{more.result && <div>{text && <p className="pb-1.5 text-[13px] text-faint">Result</p>}<Prose text={more.result} /></div>}</div></More>}
+  <div className="flex gap-3 px-1 pb-4"><span className="pt-0.5"><Mark t={t} /></span><div className="min-w-0"><h2 dir="auto" className="text-left text-[18px] leading-6 font-semibold">{t.title}</h2><p className="pt-1 text-[14.5px] text-muted-foreground">{[id, is('failed') ? t.agent : status(t, views.Tasks?.waits), more?.took && `took ${more.took}`].filter(Boolean).join(', ')}</p></div></div>
+  {is('failed') && t.note && <p className="mb-3 flex gap-2.5 rounded-2xl bg-card px-4 py-3 text-[14.5px] leading-5"><CircleAlert className="mt-px size-[18px] shrink-0" /><span className="min-w-0">{cap(t.note)}</span></p>}
+  {(text || more?.result) && <More><div className="grid grid-cols-1 gap-4 px-4 py-3.5">{text && <Prose text={text} />}{more.result && <div>{text && <p className="pb-1.5 text-[13px] text-faint">Result</p>}<Prose text={more.result} /></div>}</div></More>}
   {more?.why && <p className="-mt-1 px-1 pb-5 text-[13px] leading-[18px] text-faint">{cap(more.why)}</p>}
   <Group>
    {is('paused') && <Act title="Continue" run={() => run(`/go ${id}`)} />}
@@ -159,38 +163,50 @@ function Setting({id}: Any) {
  const {views} = useApp('views'), o = views.Settings?.settings.find((x: Any) => x.key === id), [wait, setWait] = useState(false)
  if (!o) return null
  const send = async (value: Any) => {setWait(true); await change(o.key, value); setWait(false)}
+ const normal = <button type="button" disabled={wait} onClick={() => send({value: 'reset'})} className="min-h-11 px-3 text-[14.5px] text-muted-foreground underline underline-offset-4">Back to normal</button>
  const Step = ({by, label, children}: Any) => <button type="button" aria-label={label} disabled={wait} onClick={() => send({by})} className="grid size-14 place-items-center rounded-full bg-card transition-transform active:scale-90">{children}</button>
  return <>
   {o.desc && <p className="px-1 pb-5 text-[15px] leading-[21px] text-muted-foreground">{o.desc}</p>}
   {o.type === 'choice' ? <Group>{o.options.map((c: string) => <Row key={c} title={nice(c)} checked={o.value === c} onClick={async () => {await send({value: c}); shut()}} />)}</Group>
-   : <div className="flex items-center justify-between gap-3 px-2 pb-3"><Step by={-1} label="Less"><Minus className="size-6" /></Step><b aria-live="polite" className="truncate text-[28px] font-semibold tracking-tight tabular-nums">{nice(o.value)}</b><Step by={1} label="More"><Plus className="size-6" /></Step></div>}
-  {o.changed && <Group className="mt-4"><Act title="Back to normal" run={() => send({value: 'reset'})} /></Group>}</>
+   // Everything keeps its height, so the buttons do not move away while someone taps them.
+   : <div className="flex h-20 items-center justify-between gap-3 px-2"><Step by={-1} label="Less"><Minus className="size-6" /></Step>
+     <div className="grid min-w-0 justify-items-center"><b aria-live="polite" className="max-w-full truncate text-[28px] leading-9 font-semibold tracking-tight tabular-nums">{nice(o.value)}</b>{o.changed && normal}</div><Step by={1} label="More"><Plus className="size-6" /></Step></div>}
+  {o.type === 'choice' && o.changed && <div className="grid pt-2">{normal}</div>}</>
 }
-const unpair = async (name: string) => {const r = await call('forget'); shut(); show(r); if (r.told === false) toast(`On the computer, remove ${name || 'this phone'} too: /phone remove ${name || 'NAME'}`, true)}
+const unpair = async (name: string, gone?: boolean) => {const r = await call('forget'); shut(); show(r); if (r.told === false && !gone) toast(`On the computer, remove ${name || 'this phone'} too: /phone remove ${name || 'NAME'}`, true)}
 function Computer() {
  const {about} = useApp('about'), [address, setAddress] = useState(about.address)
  return <>
   <form className="grid gap-3" onSubmit={async e => {e.preventDefault(); const r = await call('address', {address: address.trim()}); shut(); buzz('good'); show(r); toast('Saved')}}>
    <label className="grid gap-2 text-[13.5px] text-muted-foreground"><span className="px-1">Address on your network</span><Field value={address} onChange={setAddress} label="Address" inputMode="decimal" /></label>
    {address.trim() !== about.address && <Big type="submit" disabled={!address.trim()}>Save</Big>}</form>
-  <HoldActionButton id="forget" type="horizontal" holdDuration={1100} holdingLabel="Keep holding" completeLabel="Unpaired" className="mt-6 h-12 w-full rounded-[14px] border-0 bg-card" fillClassName="bg-white" labelClassName="text-[16px] font-semibold text-white mix-blend-difference" onHoldComplete={() => unpair(about.name)}>Hold to unpair</HoldActionButton></>
+  <Group className="mt-6!"><Act title="Unpair" sure="Unpair this phone?" run={() => unpair(about.name)} /></Group></>
 }
 const Removed = () => {const {about} = useApp('about'); return <>
  <p className="px-1 pb-5 text-[15px] leading-[21px] text-muted-foreground">{about.computer || 'Your computer'} no longer lets this phone in. Pair it again to go on.</p>
- <Big onClick={() => unpair(about.name)}>Pair again</Big></>}
+ <Big onClick={() => unpair(about.name, true)}>Pair again</Big></>}
 
 const KINDS: Record<string, {title: (x: Any) => string, Body: (x: Any) => ReactNode}> = {
  agent: {title: () => '', Body: Agent}, pick: {title: x => x.title, Body: Choose}, new: {title: () => 'New', Body: New}, say: {title: x => x.title, Body: Say}, 'task+': {title: () => 'New task', Body: NewTask}, whom: {title: () => 'Who', Body: ForWhom}, task: {title: () => '', Body: Task},
  chart: {title: () => 'Graph', Body: Chart}, who: {title: () => 'Whose', Body: Who}, limit: {title: x => `Limit for ${x.id}`, Body: Limit}, setting: {title: () => '', Body: Setting}, computer: {title: () => 'Computer', Body: Computer}, removed: {title: () => 'Not paired any more', Body: Removed}
 }
+// The focus goes along to the next step of a sheet, unless a field in it already took it.
+function Inside({more, children, ref}: {more: boolean, children: ReactNode, ref?: Any}) {
+ const box = useRef<HTMLDivElement>(null)
+ useEffect(() => {if (!box.current.contains(document.activeElement)) box.current.focus({preventScroll: true})}, [])
+ return <motion.div ref={e => {box.current = e; if (typeof ref === 'function') ref(e); else if (ref) ref.current = e}} tabIndex={-1} initial={{opacity: 0, x: more ? 32 : -32}} animate={{opacity: 1, x: 0}} exit={{opacity: 0}} transition={{duration: .26, ease: EASE}} className="w-full outline-none">{children}</motion.div>
+}
 export function Sheets() {
- const {sheets, views} = useApp('sheets', 'views'), kept = useRef<Any>(null), before = useRef(0), deep = sheets.length
+ const {sheets, views} = useApp('sheets', 'views'), kept = useRef<Any>(null), before = useRef(0), from = useRef<HTMLElement>(null), deep = sheets.length
+ // What opened the first one gets the focus back in the end, but not a field, which would bring the keyboard.
+ if (deep && !before.current) from.current = document.activeElement as HTMLElement
+ useEffect(() => {const at = document.activeElement; if (!deep && from.current?.matches('button') && (at === document.body || at.closest('.sheet'))) from.current.focus({preventScroll: true})}, [!deep])
  // It keeps showing what it had while it slides away.
  if (deep) kept.current = {x: sheets.at(-1), deep, more: deep >= before.current}
  before.current = deep
  const {x, more, deep: level} = kept.current ?? {}, kind = x && KINDS[x.kind], title = !x ? '' : x.kind === 'setting' ? views.Settings?.settings.find((o: Any) => o.key === x.id)?.name : kind.title(x)
  return <BottomSheet open={!!deep} onOpenChange={o => {if (!o) shut()}} snapPoints={['auto']} label={title || x?.id || 'Details'}
   header={(title || level > 1) && <div className="relative flex h-11 items-center justify-center px-12"><h2 className="truncate text-[17px] font-semibold">{title}</h2>{level > 1 && <button type="button" aria-label="Back" onPointerDown={e => e.stopPropagation()} onClick={shallower} className="absolute left-0 grid size-11 place-items-center transition-transform active:scale-90"><ChevronLeft className="size-6" /></button>}</div>}>
-  {kind && <Grow><AnimatePresence mode="popLayout" initial={false}><motion.div key={`${level}${x.kind}${x.id ?? x.cmd ?? ''}`} initial={{opacity: 0, x: more ? 32 : -32}} animate={{opacity: 1, x: 0}} exit={{opacity: 0}} transition={{duration: .26, ease: EASE}} className="w-full"><kind.Body {...x} /></motion.div></AnimatePresence></Grow>}
+  {kind && <Grow><AnimatePresence mode="popLayout" initial={false}><Inside key={`${level}${x.kind}${x.id ?? x.cmd ?? ''}`} more={more}><kind.Body {...x} /></Inside></AnimatePresence></Grow>}
  </BottomSheet>
 }

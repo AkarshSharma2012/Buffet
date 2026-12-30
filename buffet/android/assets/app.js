@@ -54,7 +54,8 @@ code.addEventListener('blur',()=>box.classList.remove('focus'))
 // The line under the boxes: what the app is doing, or what went wrong.
 const orb=state=>{const e=el('i');BuffetUI.orb(e,state);return e}
 const note=(cls,mark,text)=>{const s=el('span',cls);s.append(icon(mark),text);return s}
-function line(...nodes){$('where').replaceChildren(...nodes)}
+// The keyboard may cover it.
+function line(...nodes){$('where').replaceChildren(...nodes);if(nodes.length)$('where').scrollIntoView({block:'nearest'})}
 function say0(){
  if(pairing||box.classList.contains('wrong'))return
  if(found.length)line(...found.map(f=>{const b=el('button');b.type='button';b.setAttribute('aria-pressed',f===pick0);if(f===pick0)b.append(el('i','lamp'));b.append(f.name||f.address);b.onclick=()=>{pick0=f;say0();if(typed.length===SIZE)connect()};return b}))
