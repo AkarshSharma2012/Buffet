@@ -73,7 +73,7 @@ export function newCloud({relay,changed,open=(url,key)=>new WebSocket(url,{heade
    let id
    try{
     const ask=JSON.parse(data);id=ask.id
-    const res=await fetch(`http://127.0.0.1:${port}/buffet`,{method:'POST',body:String(ask.body)})
+    const res=await fetch(`http://127.0.0.1:${port}/buffet`,{method:'POST',headers:{connection:'close'},body:String(ask.body)})
     mine.send(JSON.stringify({id,status:res.status,text:await res.text()}))
    }catch{if(id)try{mine.send(JSON.stringify({id,status:403,text:''}))}catch{}}
   })

@@ -50,8 +50,9 @@ export async function find(host){
   return (await own.resolve4(host))[0]
  }catch(error){
   if(error.code==='ENOTFOUND'&&error.hostname===host)throw error
-  // A network that lets nobody ask other name servers.
-  return (await dns.promises.lookup(host,{family:4})).address
+  // A network that lets nobody ask other name servers. With no network at all, Windows and macOS say of every name that it does not exist.
+  try{return (await dns.promises.lookup(host,{family:4})).address}
+  catch(gone){await dns.promises.lookup('api.trycloudflare.com').catch(()=>{throw Error('offline')});throw gone}
  }
 }
 // Whether Buffet is what answers at the end of the tunnel.

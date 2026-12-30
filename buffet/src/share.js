@@ -42,6 +42,8 @@ export function sharing(home,config,env=process.env){
  return code
  }
  if(op==='add'){
+ // The relay gives a code out once, so a missing vault key has to show before that.
+ seal(env.BUFFET_VAULT,null)
  const grant=open(arg,await post(config.relay,{op:'take',id:digest(arg)}))
  const data=seal(env.BUFFET_VAULT,grant)
  await post(config.broker,{auth:grant.token,op:'activate',device:digest(env.BUFFET_VAULT).slice(0,10)})
