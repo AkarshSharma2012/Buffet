@@ -145,5 +145,10 @@ test('the phone counts every task on the board, like the list under it',async t=
 })
 test('an answer that begins with a sign of Buffet is not taken for one of its lines in the list of agents',async t=>{
  const {panels,look}=await buffet(t), last=async()=>(await look(null,{view:'Map'})).view.agents.find(a=>a.id==='A1').last
- for(const [line,shown] of [[' ❯ npm test runs them',' ❯ npm test runs them'],['❯ run them','❯ run them'],['  All green','All green'],['✗ bash failed','✗ bash failed']]){panels.get('A1').lines=[line];assert.equal(await last(),shown)}
+ for(const [line,shown] of [[' ❯ npm test runs them',' ❯ npm test runs them'],['❯ run them','❯ run them'],['  All green','All green'],['✗ bash failed','✗ bash failed'],['```\n✗ 2 tests failed\n```',' ✗ 2 tests failed']]){panels.get('A1').lines=[line];assert.equal(await last(),shown)}
+})
+test('a task that needs someone is on the phone however many were done after it, and 100% means that nothing is left',async t=>{
+ const {board,look}=await buffet(t)
+ Object.assign(addTask(board,{title:'broken'}),{status:'failed',started:1,ended:2});for(let k=0;k<70;k++)Object.assign(addTask(board,{title:`done ${k}`}),{status:'done',started:1,ended:2})
+ addTask(board,{title:'next'});const {tasks,progress}=await look(null);assert.deepEqual([tasks.length,tasks[0].id,tasks[0].status,tasks.at(-1).id],[61,'E1','failed','E72']);assert.deepEqual([progress.done,progress.total,progress.pct],[70,72,97])
 })

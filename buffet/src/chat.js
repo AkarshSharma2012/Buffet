@@ -157,7 +157,8 @@ async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcod
    // To the engine 2 means the limit for the day, and jcode also ends with 2 when it does not know an option.
    resolve({code:code===2?1:code})
   }
-  proc.on('close',finish)
+  // Without a code something else ended it, such as a computer that ran out of memory.
+  proc.on('close',code=>finish(code??1))
   proc.on('error',()=>{panel.lines.push('\u2717 Could not start jcode. Is it installed and on PATH?');missing=true;finish(1)})
  })
 }

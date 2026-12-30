@@ -90,9 +90,10 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
    // Left out while the tunnel has no address yet, so the phone keeps the one it has and can look for the new one.
    away:away.address?.()??(away.url()||(load().anywhere?undefined:'')),
    project:path.basename(process.cwd()),hint:queue.status??'',paused:!!board.paused,
-   progress:all.total?{done:over,total:board.tasks.length,pct:Math.round((over+partly)/board.tasks.length*100),left:all.ms>0&&!board.paused?span(all.ms):''}:null,
+   progress:all.total?{done:over,total:board.tasks.length,pct:Math.floor((over+partly)/board.tasks.length*100),left:all.ms>0&&!board.paused?span(all.ms):''}:null,
    agents:agents.map(p=>({id:p.id,chief:!!p.chief,parent:p.parent??null,provider:p.provider,plan:usageName(p.provider),model:runsOn(p),job:p.job??'',busy:busy(p)||!!p.syncing,task:p.task??'',quota:p.quota??null,effort:p.effort??'auto'})),
-   tasks:board.tasks.slice(-60).map(t=>({id:t.id,title:t.title,status:t.status,agent:t.agent??'',priority:t.priority,note:t.note??'',pct:t.status==='running'?Math.round(taskNow(app,t.id)?.pct??0):null})),
+   // What is still open always comes along, and of what is done the newest.
+   tasks:board.tasks.filter((t,k,all)=>t.status!=='done'||k>=all.length-60).map(t=>({id:t.id,title:t.title,status:t.status,agent:t.agent??'',priority:t.priority,note:t.note??'',pct:t.status==='running'?Math.round(taskNow(app,t.id)?.pct??0):null})),
    // Posts are never taken away, so the app can tell from the count how many are new.
    room:newest?{id:'Chat',talking:!!room.talking,speaker:room.speaker??'',last:oneLine(`${newest.from}: ${newest.text}`),count:room.posts.length}:null,
    // The app sends null while no chat is open, which keeps the answer small.

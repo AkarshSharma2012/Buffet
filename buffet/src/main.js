@@ -209,7 +209,7 @@ function submit(line,{focus,by}={}){
   const older=/^\/resume(?: (\S+))?$/.exec(line)
   if(older){
     if(!agent)return fail('Every agent is closed. /open all brings them back')
-    if(!older[1])return hint(chats.any(agent)?'Type /resume and a space to pick an older chat':`There are no older chats for ${agent.id}`)
+    if(!older[1])return hint(chats.any(agent,new Set(open().filter(o=>o!==agent).map(o=>o.session)))?'Type /resume and a space to pick an older chat':`There are no older chats for ${agent.id}`)
     if(busy(agent))return fail(`${agent.id} is working. Stop it first`)
     writeState()
     const chat=chats.resume(agent,older[1])
@@ -360,7 +360,8 @@ function submit(line,{focus,by}={}){
       chief.clear();const side=control.stopSide()
       if(stopAgent(panels,agent)||side)return say('Stopped the Chief. Tasks on the board go on. /pause holds them')
       const running=board.tasks.filter(t=>t.status==='running').map(t=>t.id)
-      if(running.length&&!room.talking&&!active)return say(`The Chief is not doing anything. ${running.join(', ')} still running: /pause ${running[0]} stops it`)
+      if(stopping&&!running.length)return fail('The Chief is not doing anything')
+      if(running.length&&(stopping||!room.talking&&!active))return say(`The Chief is not doing anything. ${running.join(', ')} still running: /pause ${running[0]} stops it`)
     }
     if(agent&&!stopping&&room.speaker!==agent.id&&stopAgent(panels,agent))return say(`Stopped ${agent.id}`)
     if(stopRoom(panels,room))return say('Stopped the team chat')
