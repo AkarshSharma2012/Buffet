@@ -427,7 +427,7 @@ if(process.stdin.isTTY && process.stdout.isTTY){
  for(const p of panels.values())if(p.provider&&ownFolder(p))waiting(p.id).then(left=>{p.waiting=left.length}).catch(()=>{})
  engine.pump()
  phones.resume()
- setInterval(engine.pump,60000).unref()
+ setInterval(engine.pump,5000).unref()
  // Wait for each check to end before the next, so a slow connection cannot stack them up. A new setting counts within a second.
  const every=(key,run)=>{
   let at=-Infinity, on=false

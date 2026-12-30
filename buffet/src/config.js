@@ -39,7 +39,7 @@ function addUp(disk,was,mine){
  for(const id of Object.keys(was))if(!(id in mine))delete out[id]
  for(const [id,now] of Object.entries(mine)){
   const there=disk[id], before=was[id]?.day===now.day?was[id]:{}
-  out[id]=there?.day!==now.day?now:Object.fromEntries(Object.entries(now).map(([k,n])=>[k,typeof n==='number'?n+(there[k]??0)-(before[k]??0):n]))
+  out[id]=there?.day>now.day?there:there?.day!==now.day?now:Object.fromEntries(Object.entries(now).map(([k,n])=>[k,typeof n==='number'?n+(there[k]??0)-(before[k]??0):n]))
  }
  return out
 }

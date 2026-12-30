@@ -57,12 +57,13 @@ export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()
    if(over())return 2
   }
   if(p.carry&&!p.session)text=p.carry+text
-  delete p.carry
   // Windows cannot start a program with more than about 32,000 characters, and quotes count twice.
   const long=t=>t.length+(t.match(/["\\]/g)?.length??0)>29000, whole=text
   for(let n=20000;long(text)&&n>0;n-=2000)text=`${whole.slice(0,n)}\n(cut short)\n${whole.slice(-n*.4)}`
   // Asked after every model request. Saving then keeps the count for the day right when Buffet closes in the middle of a turn.
   const code=await turn(p,text,{...opts,full:p=>{save();return get('limitStops')?limitHit(p,config):null}})
+  // Without a session nobody has read it yet.
+  if(p.session)delete p.carry
   save()
   return code
  }
@@ -81,7 +82,7 @@ export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()
    if(file)p.lines.push(`■ Its unfinished work on ${t.id} was set aside in ${file}`)
    p.waiting=0
   }catch(error){record(p.id,'fail',`Could not set its work on ${t.id} aside: ${error?.message}`)}
-  finally{unlock(p)}
+  finally{unlock(p);engine.pump()}
  }
  const unlock=engine.unlock=p=>{delete p.locked;if(p.queued?.length)message(panels,p,'',engine.send).catch(()=>{})}
  // How many tasks can really run at once: each agent does one at a time.
@@ -103,15 +104,17 @@ ${t.text}`.trim()
   // Waiting for the speed limit is not work, so the progress and what Buffet learns leave it out.
   p.onWait=ms=>{t.started+=ms;if(t.bestOf!=null)t.bestOf+=ms}
   record(p.id,'task',`${t.id} ${t.title} (${why})`)
-  const from=p.lines.length, before=p.today?.day===today()?{...p.today}:{tokensIn:0,tokensOut:0}, provider=p.provider
-  let code
+  const from=p.lines.length, mine=(p.run??0)+1, before=p.today?.day===today()?{...p.today}:{tokensIn:0,tokensOut:0}, provider=p.provider
+  let code, reason
   try{
    code=await talk(panels,p,prompt(t),engine.send,{show:`❯ ${t.id}: ${t.title}`,by:'Board'})
+   // Stopped while its files were copied. Only work that arrived counts as finished.
+   if(p.run!==mine&&(code!==0||p.waiting))code=-1
    // The work clashed with someone else's. The next turn gets both versions, so let it settle that once.
    if(code===0&&p.waiting&&ownFolder(p))code=await talk(panels,p,`Your changes for ${t.id} clash with newer ones in the main folder. Sort that out so both sides' intent is kept, then report.`,engine.send,{show:`❯ ${t.id}: sort out the clash`,by:'Board'})
    // Doing the whole task again would not settle that.
-   if(code===0&&p.waiting&&ownFolder(p)){code=1;t.tries=TRIES;t.note=`its files still clash with the main folder. They are safe with ${p.id}`}
-  }catch(error){code=1;t.note=String(error?.message??error).slice(0,120)}
+   if(code===0&&p.waiting&&ownFolder(p)){code=1;t.tries=TRIES;reason=`its files still clash with the main folder. They are safe with ${p.id}`}
+  }catch(error){code=1;reason=String(error?.message??error).slice(0,120)}
   const report=[said(p.lines.slice(from+1)),p.outcome].filter(Boolean).join('\n')
   delete p.tasked;delete p.task;delete p.onTool;delete p.onWait
   t.ended=Date.now();t.result=report.slice(-8000)
@@ -120,11 +123,12 @@ ${t.text}`.trim()
   if(!board.tasks.includes(t)){}
   else if(code===0){delete t.moving;delete t.held;t.status='done';p.reported=true;if(t.steps)t.steps.done=t.steps.total}
   else if(t.moving!==undefined){const to=t.moving;delete t.moving;t.status=t.halt?'paused':'waiting';t.tries=0;moveTask(board,t.id,to)}
-  else if(code===-1)t.status='paused'
+  // A stop is no try either.
+  else if(code===-1){t.status='paused';t.tries--}
   // At the limit for the day. It goes on when there is room again, and this was no try.
   else if(code===2){t.status='waiting';t.tries--}
   else{
-   t.note??=failure(p.lines.slice(from))??'it ended with an error'
+   t.note=reason??failure(p.lines.slice(from))??'it ended with an error'
    t.status=t.tries<TRIES&&!t.pinned?'waiting':'failed'
    if(t.status==='failed')notify(`${t.id} failed`)
   }
@@ -156,7 +160,9 @@ ${t.text}`.trim()
    const ctx={...context(),busy:p=>busy(p)||p.waiting>0&&t.held!==p.id}
    const pick=(!t.pinned&&panels.has(t.held)&&choose({...t,pinned:true,agent:t.held},panels,ctx))||choose(t,panels,ctx)
    // Say why a task you gave to one agent does not start. Otherwise it looks like nothing happens.
-   const mine=!pick&&t.pinned&&panels.get(t.agent), other=mine&&board.tasks.find(o=>o.held===mine.id&&o.status!=='done')
+   const mine=!pick&&t.pinned&&panels.get(t.agent), other=mine&&board.tasks.find(o=>o.held===mine.id&&!['done','failed'].includes(o.status))
+   // That one goes to someone else, so its files leave now. Two swapped tasks would wait for each other for good.
+   if(other?.pinned&&other.agent!==mine.id&&!busy(mine))engine.release(other)
    const idle=!pick&&!mine&&![...panels.values()].some(p=>p.provider&&!p.chief&&!p.closed&&busy(p))
    t.note=!pick&&teamFull()?'team limit for today reached':mine?.waiting>0&&t.held!==mine.id?other?`after ${other.id} on ${mine.id}`:`needs /bring ${mine.id}`
     :mine&&overLimit(mine,config)?`${mine.id} is at its limit`:mine?.quota===0?`${mine.id} is out of usage`:idle?'no agent can take it':undefined
@@ -165,7 +171,10 @@ ${t.text}`.trim()
  }
  // A goal is over when none of its tasks can still run. Then whoever planned it hears the results.
  function settle(){
-  const stuck=t=>t.status==='waiting'&&t.after.some(id=>{const d=findTask(board,id);return d&&(d.status==='failed'||stuck(d))})
+  const known=new Map(), look=t=>t.status==='waiting'&&t.after.some(id=>{const d=findTask(board,id);return d&&(d.status==='failed'||stuck(d))})
+  const stuck=t=>{if(!known.has(t))known.set(t,look(t));return known.get(t)}
+  // After /drop or /retry a goal that was over can go on. How it ends is news once more.
+  for(const t of board.tasks)if(t.told&&t.status==='waiting'&&!stuck(t))for(const o of board.tasks)if(o.swarm===t.swarm)delete o.told
   for(const goal of new Set(board.tasks.filter(t=>t.swarm&&!t.told).map(t=>t.swarm))){
    const mine=board.tasks.filter(t=>t.swarm===goal)
    if(mine.some(t=>['running','paused'].includes(t.status)||t.status==='waiting'&&!stuck(t)))continue
@@ -176,8 +185,10 @@ ${t.text}`.trim()
  }
  // Extra agents leave when their goal or race is over, also one from before a restart. With work left they show up instead.
  async function sweep(){
-  for(const p of [...panels.values()].filter(p=>p.temp&&p.tucked&&!busy(p)&&!board.tasks.some(t=>t.swarm===p.temp&&!t.told))){
-   p.locked=true
+  const gone=[...panels.values()].filter(p=>p.temp&&p.tucked&&!busy(p)&&!board.tasks.some(t=>t.swarm===p.temp&&!t.told))
+  // Removing them takes a while, and none may get new work meanwhile.
+  for(const p of gone)p.locked=true
+  for(const p of gone){
    try{await p.ending;if(!(await waiting(p.id)).length){await removeFolder(p.id);engine.forget(p.id);save();continue}}catch{}
    delete p.tucked;unlock(p);save()
   }

@@ -70,8 +70,10 @@ export function newControl(app){
    if(!to)return fail('Say who should do it, such as /move E3 A1, or /move E3 auto')
    const p=/^(auto|any)$/i.test(to)?null:worker(to)
    if(p?.closed)return fail(`${p.id} is closed. /open ${p.id} first`)
-   if(p&&t.status==='running'&&t.agent===p.id){t.pinned=true;return hint(`${p.id} is already working on ${t.id}`)}
+   if(p&&t.status==='running'&&t.agent===p.id&&!t.halt&&t.moving===undefined){t.pinned=true;return hint(`${p.id} is already working on ${t.id}`)}
    engine.move(t,p?.id??null)
+   // One that has failed starts over there. Otherwise nothing would happen.
+   if(t.status==='failed')list.retry(t.id)
    record('You','info',`${t.id} to ${p?.id??'whoever is free'}`)
    return done(p?`${t.id} goes to ${p.id}${busy(p)?', when it is free':''}`:`Buffet picks who does ${t.id}`)
   },

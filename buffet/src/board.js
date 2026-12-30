@@ -46,10 +46,11 @@ export function newBoard(saved,now=Date.now()){
   const id=typeof s?.id==='string'&&/^E[1-9]\d{0,8}$/.test(s.id)?s.id:null, title=flat(s?.title,TITLE), text=body(s?.text)||title
   if(!id||!title||byId.has(id)||text.length>TEXT||!STATUSES.includes(s.status))continue
   // Its agent process ended with the last session, so the work starts over.
-  const status=s.status==='running'?'waiting':s.status, agent=agentOf(s.agent), pinned=!!agent&&s.pinned===true, steps=s.steps, guess=s.guess
+  // A pause or a move that was still waiting for the agent to stop counts all the same.
+  const status=s.status==='running'?s.halt===true?'paused':'waiting':s.status, to=s.status==='running'&&s.moving!==undefined, agent=agentOf(to?s.moving:s.agent), pinned=!!agent&&(to||s.pinned===true), steps=s.steps, guess=s.guess
   const task={id,title,text,priority:clampPriority(s.priority),size:pickOf(SIZES,s.size,'medium'),kind:pickOf(KINDS,s.kind,'other'),after:[],status,
    ...agent&&(pinned||status!=='waiting')&&{agent},...pinned&&{pinned},...s.told===true&&{told:true},...agentOf(s.held)&&{held:agentOf(s.held)},
-   added:isTime(s.added)?s.added:now,tries:Number.isSafeInteger(s.tries)&&s.tries>0?s.tries:0}
+   added:isTime(s.added)?s.added:now,tries:Number.isSafeInteger(s.tries)&&s.tries>0?s.tries-(s.status==='running'):0}
   for(const [key,most] of [['swarm',20],['note',500],...task.agent?[['why',200]]:[]]){const v=flat(s[key],most);if(v)task[key]=v}
   if(body(s.result))task.result=body(s.result).slice(0,TEXT)
   if(['done','failed'].includes(status)){
