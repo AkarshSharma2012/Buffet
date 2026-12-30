@@ -6,6 +6,7 @@ import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {parsePlan} from './board.js'
 import {parseCommands} from './chief.js'
+import {own} from './chat.js'
 const KEEP=400, OLD=60, SETUP='[Buffet setup, not written by the user]'
 const read=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))}catch{return undefined}}
 const write=(file,data)=>{fs.writeFileSync(file+'.new',data,{mode:0o600});fs.renameSync(file+'.new',file)}
@@ -30,7 +31,7 @@ export function fromSession(s){
   if(m.role==='user'){const t=typed(texts(m));if(t)lines.push(`❯ ${t}`)}
   else for(const b of typeof m.content==='string'?[{type:'text',text:m.content}]:m.content??[]){
    if(b.type==='tool_use')lines.push(`⚙ ${b.name}`)
-   else if(b.type==='text'){const t=parseCommands(parsePlan(b.text).rest).rest;if(t)lines.push(t)}
+   else if(b.type==='text'){const t=parseCommands(parsePlan(b.text).rest).rest;if(t)lines.push(own(t))}
   }
  }
  const title=firstAsk(lines)
@@ -39,7 +40,7 @@ export function fromSession(s){
 export function openChats(home,project,sessions=path.join(process.env.JCODE_HOME||path.join(os.homedir(),'.jcode'),'sessions')){
  const dir=path.join(home,'chats'), last=path.join(dir,`open-${createHash('sha256').update(project).digest('hex').slice(0,10)}.json`)
  const file=session=>path.join(dir,session+'.json'), wrote=new Map(), titles=new Map()
- let known, older
+ let known
  fs.mkdirSync(dir,{recursive:true,mode:0o700})
  const load=session=>{if(!/^[\w-]+$/.test(session))return;const c=read(file(session));if(valid(c)){titles.set(session,c.title);return c}}
  function save(panels){
@@ -49,14 +50,14 @@ export function openChats(home,project,sessions=path.join(process.env.JCODE_HOME
    open[p.id]=p.session
    const lines=p.lines.slice(-KEEP)
    if(!titles.get(p.session))titles.set(p.session,firstAsk(lines))
-   const chat={session:p.session,agent:p.id,provider:p.provider,project,at:p.at,briefed:p.briefed,title:titles.get(p.session),lines}, text=JSON.stringify(chat)
+   const chat={session:p.session,agent:p.id,provider:p.provider,project,at:p.at,briefed:p.briefed,actual:p.actual,title:titles.get(p.session),lines}, text=JSON.stringify(chat)
    if(wrote.get(p.session)===text)continue
    try{write(file(p.session),JSON.stringify({...chat,updated:Date.now()}));wrote.set(p.session,text);known=null}catch{}
   }
   const text=JSON.stringify(open)
   if(wrote.get(last)!==text)try{write(last,text);wrote.set(last,text)}catch{}
  }
- const put=(p,c)=>{p.session=c.session;p.lines=[...c.lines];p.at=c.at;p.briefed=c.briefed;delete p.seen;delete p.carry}
+ const put=(p,c)=>{p.session=c.session;p.lines=[...c.lines];p.at=c.at;p.briefed=c.briefed;delete p.seen;delete p.carry;p.actual=typeof c.actual==='string'?c.actual:undefined}
  // Bring back what was open in this folder last time. Returns how many chats.
  function restore(panels){
   let n=0
@@ -66,22 +67,41 @@ export function openChats(home,project,sessions=path.join(process.env.JCODE_HOME
   }
   return n
  }
+ // The sessions jcode saved can number in the thousands, so they are read a file at a time while the user does other things.
+ const older=[], begins=`"title":"${SETUP}`
+ let names, next=0
+ const more=()=>{
+  if(!names){
+   names=[]
+   try{names=fs.readdirSync(sessions).filter(f=>/^session_\w+\.json$/.test(f)).map(f=>({f:path.join(sessions,f),at:+(/_(\d{13})_/.exec(f)?.[1]??0)})).sort((a,b)=>b.at-a.at).map(n=>n.f)}catch{}
+  }
+  return next<names.length&&older.length<OLD
+ }
+ const keep=text=>{try{const c=fromSession(JSON.parse(text));if(valid(c)){older.push(c);known=null}}catch{}}
+ async function warm(){
+  while(more()){
+   const at=next;let text
+   try{
+    const fd=await fs.promises.open(names[at])
+    try{const {buffer,bytesRead}=await fd.read(Buffer.alloc(700),0,700,0);if(buffer.toString('utf8',0,bytesRead).includes(begins))text=await fs.promises.readFile(names[at],'utf8')}finally{await fd.close()}
+   }catch{}
+   if(next!==at)return // finish() went past this one
+   next++;if(text)keep(text)
+  }
+ }
+ // Read the rest now, for an answer that needs all of them.
+ function finish(){
+  const head=Buffer.alloc(700)
+  while(more()){
+   const f=names[next++]
+   try{
+    const fd=fs.openSync(f,'r');let n
+    try{n=fs.readSync(fd,head,0,700,0)}finally{fs.closeSync(fd)}
+    if(head.toString('utf8',0,n).includes(begins))keep(fs.readFileSync(f,'utf8'))
+   }catch{}
+  }
+ }
  function list(){
-  older??=(()=>{
-   let names=[]
-   try{names=fs.readdirSync(sessions).filter(f=>/^session_\w+\.json$/.test(f)).map(f=>({f:path.join(sessions,f),at:+(/_(\d{13})_/.exec(f)?.[1]??0)})).sort((a,b)=>b.at-a.at)}catch{}
-   const found=[], head=Buffer.alloc(700)
-   for(const {f} of names){
-    if(found.length>=OLD)break
-    try{
-     const fd=fs.openSync(f,'r');let n
-     try{n=fs.readSync(fd,head,0,700,0)}finally{fs.closeSync(fd)}
-     if(!head.toString('utf8',0,n).includes(`"title":"${SETUP}`))continue
-     const c=fromSession(read(f));if(valid(c))found.push(c)
-    }catch{}
-   }
-   return found
-  })()
   if(!known){
    let mine=[]
    try{mine=fs.readdirSync(dir).filter(f=>f.endsWith('.json')&&!f.startsWith('open-')).map(f=>load(f.slice(0,-5))).filter(c=>c?.title)}catch{}
@@ -93,20 +113,24 @@ export function openChats(home,project,sessions=path.join(process.env.JCODE_HOME
  // The Chief opens the Chief's chats, and the other agents each other's.
  const fits=(p,c)=>(c.agent==='Chief')===!!p.chief
  const forAgent=p=>list().filter(c=>fits(p,c)&&c.session!==p.session)
+ const any=(p,held=new Set())=>{const left=()=>forAgent(p).some(c=>!held.has(c.session));return left()||(finish(),left())}
  // Returns the chat, or a text that says why not.
  function resume(p,name){
-  const c=forAgent(p).find(c=>[nameOf(c.session),c.session].includes(name.toLowerCase()))
+  const find=()=>forAgent(p).find(c=>[nameOf(c.session),c.session].includes(name.toLowerCase()))
+  let c=find()
+  if(!c){finish();c=find()}
   if(!c)return `No older chat called ${name}. Type /resume and a space to see them`
   if(c.provider!==p.provider)return `That chat ran on ${c.provider==='claude'?'Claude':c.provider==='openai'?'Codex':c.provider}. Move ${p.id} there first with /model, then try again`
+  const actual=p.actual
   put(p,c)
   const same=c.project===project
   // The Chief only steers, so its conversation can go on in another folder. The others work in theirs, so they start fresh with the end of the chat to read.
   if(p.chief)p.at=project
   else if(!same||c.agent!==p.id){
-   delete p.session;delete p.briefed;delete p.at
-   p.carry=`[The end of an earlier conversation the user picked up again, for reference only:]\n${c.lines.filter(l=>!/^[⚙✗■→←] ?/u.test(l)).join('\n').slice(-8000)}\n[End of the earlier conversation]\n\n`
+   delete p.session;delete p.briefed;delete p.at;p.actual=actual
+   p.carry=`[The end of an earlier conversation the user picked up again, for reference only:]\n${c.lines.filter(l=>!/^[⚙✗■→←] ?.*$/u.test(l)).join('\n').slice(-8000)}\n[End of the earlier conversation]\n\n`
   }
   return {...c,same}
  }
- return {save,restore,resume,forAgent}
+ return {save,restore,resume,forAgent,any,warm}
 }

@@ -3,11 +3,12 @@ import {createHash} from 'node:crypto'
 import {createServer} from 'node:http'
 import {existsSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
 import {isRelay,newCloud,setUp} from '../src/cloud.js'
 import {newPhones} from '../src/phone.js'
 import {newBoard} from '../src/board.js'
 import {newForecast} from '../src/forecast.js'
-const temp=()=>mkdtempSync(os.tmpdir()+'/buffet-cloud-'), wait=ms=>new Promise(done=>setTimeout(done,ms))
+const temp=()=>mkdtempSync(path.join(os.tmpdir(),'buffet-cloud-')), wait=ms=>new Promise(done=>setTimeout(done,ms))
 const until=async(what,why)=>{for(let k=0;k<400;k++){if(what())return;await wait(5)}assert.fail(why)}
 const url='https://buffet-0a0a0a0a.someone.workers.dev', relay={url,key:'ab'.repeat(32),name:'buffet-0a0a0a0a'}
 for(const bad of [undefined,{},{...relay,url:'https://evil.example'},{...relay,url:url+'.evil.example'},{...relay,key:'x'},{...relay,name:'a & b'}])assert.ok(!isRelay(bad))

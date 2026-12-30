@@ -3,6 +3,7 @@
 import {setTimeout as delay} from 'node:timers/promises'
 import {busy,said,subsOf,usageName} from './team.js'
 import {parsePlan} from './board.js'
+import {own} from './chat.js'
 import {overall,span} from './forecast.js'
 import {strength} from './router.js'
 import {runsOn} from './models.js'
@@ -12,6 +13,8 @@ const COMMANDS=/```commands[^\S\n]*\n([\s\S]*?)```/g, MOST=20
 const times=n=>`${n} time${n===1?'':'s'}`
 // What the Chief may run. Everything else stays with the user: deleting, publishing, repos, keys, limits and pooling.
 const MAY=/^\/(add|model|effort|speed|job|open|close|stop|bring|ask|all|discuss|task|move|swap|priority|pause|go|retry|slots|merge|race|swarm)(\s|$)/
+// These would end its own turn halfway.
+const SELF=/^\/(stop|close)(\s+chief\b.*)?\s*$/i
 // Settings that hold the agents back. An agent may make them stricter when the user asks, and never looser.
 const LESS=['speedTeam','speedAgent','teamDaily','agentDaily','keyDaily','chiefAuto'], USER=['speedWindow','lowPlan','warnAt'], ONLY={limitStops:'on',speedAction:'stop',speedCounts:'both',pool:'off'}
 function maySet(line){
@@ -24,7 +27,7 @@ function maySet(line){
  set(key,String(was))
  return !wrong&&size(now)<=size(was)
 }
-export const allowed=line=>/^\/set\s/.test(line)?maySet(line):MAY.test(line)&&!/^\/(add|model)\b.*\b(api|openrouter|ollama)\b/i.test(line)
+export const allowed=line=>/^\/set\s/.test(line)?maySet(line):MAY.test(line)&&!SELF.test(line)&&!/^\/(add|model)\b.*\b(api|openrouter|ollama)\b/i.test(line)
 export function parseCommands(text){
  const lines=[...text.matchAll(COMMANDS)].flatMap(m=>m[1].split('\n')).map(l=>l.trim()).filter(Boolean)
  return {run:lines.filter(allowed).slice(0,MOST),refused:[...lines.filter(l=>!allowed(l)),...lines.filter(allowed).slice(MOST)],rest:text.replace(COMMANDS,'').trim()}
@@ -97,7 +100,8 @@ export function newChief(app){
    if(code!==0){app.news?.unshift(...kept);if(show==null)app.later(text)}
    if(code!==0||chief.run!==run)return
    const answer=said(chief.lines.slice(from+(show==null?0:1))), {items,errors,rest}=parsePlan(answer), cmd=parseCommands(rest)
-   for(let k=from;k<chief.lines.length;k++)chief.lines[k]=parseCommands(parsePlan(chief.lines[k]).rest).rest
+   // Only in what the Chief said. Buffet's own lines stay as they are.
+   for(let k=from;k<chief.lines.length;k++){const l=chief.lines[k];if(own(l)===l)chief.lines[k]=own(parseCommands(parsePlan(l).rest).rest)}
    if(cmd.rest)record('Chief','reply',cmd.rest)
    const back=[...errors]
    if(items.length&&auto&&auto>=get('chiefAuto'))chief.lines.push(`■ The Chief planned more work, but it already went on ${times(auto)} by itself. Send a message to let it continue`)

@@ -6,15 +6,18 @@ function answer(id,text){const done=waiting.get(id);waiting.delete(id);if(done)d
 const buzz=kind=>Native.buzz(kind), rest=ms=>new Promise(done=>setTimeout(done,ms))
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 const icon=name=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg'),u=document.createElementNS('http://www.w3.org/2000/svg','use');u.setAttribute('href',`#i-${name}`);s.append(u);return s}
-// Every button answers the finger, before anything else happens.
-document.addEventListener('pointerdown',e=>{if(e.target.closest('button:not(:disabled)'))buzz('tap')},{passive:true})
+// Every button answers the finger, before anything else happens. In the lists of the app a touch can also be the start
+// of scrolling, so there it waits for the tap.
+const feel=e=>{const b=e.target.closest('button:not(:disabled)');if(b&&!!b.closest('#pair,#scanner')===(e.type==='pointerdown'))buzz('tap')}
+document.addEventListener('pointerdown',feel,{passive:true});document.addEventListener('click',feel,true)
 
 let paired=false
 function show(about){
  paired=about.paired
  $('pair').hidden=paired;$('app').hidden=!paired
  $('address').value=about.address
- if(paired)BuffetUI.open(about,{call,buzz,show});else{BuffetUI.close();$('pair').className='';box.classList.remove('wrong');setCode('');look();opened()}
+ if(paired)BuffetUI.open(about,{call,buzz,show});else{BuffetUI.close();$('pair').className='';box.classList.remove('wrong');setCode('');look()}
+ opened()
 }
 
 /* Pairing. The real input is invisible on top of the boxes, so typing, pasting and any keyboard work as usual. */
@@ -23,8 +26,9 @@ for(let n=0;n<SIZE;n++){if(n===SIZE/2)$('cells').append(el('i'));const c=el('div
 const tidy=text=>text.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,SIZE)
 let typed='', pairing=false, found=[], pick0=null, looking=0
 function paint(){
- const now=tidy(code.value)
- if(now!==typed){buzz('key');box.classList.remove('wrong')}
+ const now=tidy(code.value), old=now!==typed&&box.classList.contains('wrong')
+ if(now!==typed)buzz('key')
+ if(old)box.classList.remove('wrong')
  cells.forEach((c,n)=>{
   const ch=now[n]||'', was=typed[n]||''
   c.classList.toggle('next',n===now.length)
@@ -36,6 +40,8 @@ function paint(){
  typed=now
  $('lights').style.opacity=now.length/SIZE
  $('go').disabled=now.length<SIZE
+ // What went wrong was about the code before.
+ if(old)say0()
  return grew
 }
 function setCode(text){code.value=text;paint()}
@@ -52,7 +58,8 @@ code.addEventListener('blur',()=>box.classList.remove('focus'))
 // The line under the boxes: what the app is doing, or what went wrong.
 const orb=state=>{const e=el('i');BuffetUI.orb(e,state);return e}
 const note=(cls,mark,text)=>{const s=el('span',cls);s.append(icon(mark),text);return s}
-function line(...nodes){$('where').replaceChildren(...nodes)}
+// The keyboard may cover it.
+function line(...nodes){$('where').replaceChildren(...nodes);if(nodes.length)$('where').scrollIntoView({block:'nearest'})}
 function say0(){
  if(pairing||box.classList.contains('wrong'))return
  if(found.length)line(...found.map(f=>{const b=el('button');b.type='button';b.setAttribute('aria-pressed',f===pick0);if(f===pick0)b.append(el('i','lamp'));b.append(f.name||f.address);b.onclick=()=>{pick0=f;say0();if(typed.length===SIZE)connect()};return b}))
@@ -84,12 +91,13 @@ async function connect(list){
  const address=list?list[0]:$('manual').hidden?pick0&&pick0.address:$('address').value.trim()
  if(pairing||typed.length<SIZE)return
  if(!address){if(!$('manual').hidden)$('address').focus();return}
+ const who=pick0&&pick0.name
  pairing=true;$('go').disabled=true;box.classList.remove('wrong');box.classList.add('busy');line(orb('connecting'),el('span','','Connecting'))
  const [r]=await Promise.all([tryAll(list||[address]),rest(700)])
  box.classList.remove('busy')
  if(r.error){
   buzz('bad');void box.offsetWidth;box.classList.add('wrong');pairing=false
-  const again=el('button','','Try again');again.type='button';again.onclick=()=>connect(list)
+  const again=el('button','','Try again');again.type='button';again.onclick=()=>connect(list||(pick0&&pick0.name===who?undefined:[address]))
   line(note('no','cross',WRONG[r.error]),...r.error==='offline'&&$('manual').hidden?[again]:[])
   if(list)look();$('go').disabled=false
   // The whole code is wrong, so the next key starts a new one.
@@ -113,7 +121,8 @@ async function fill(text){for(let n=1;n<=text.length;n++){setCode(text.slice(0,n
 // A link can come from anywhere, so it only fills the code in. The person connects.
 async function opened(){
  const got=read((await call('opened')).text)
- if(!got||paired||pairing)return
+ if(!got||pairing)return
+ if(paired)return BuffetUI.toast('Already paired. Unpair in Settings first',true)
  found=[{name:`Connect to ${got.list[0]}`,address:got.list[0]}];pick0=null;looking++;$('manual').hidden=true
  await fill(got.code)
  const b=el('button','main','Connect');b.type='button';b.onclick=()=>connect(got.list);line(b)

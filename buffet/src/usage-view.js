@@ -42,6 +42,9 @@ const whole=n=>Number.isFinite(n)&&n>0?Math.round(n):0
 const today=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 const plural=(n,name)=>`${n} ${name}${n===1?'':'s'}`
 
+// After very short tasks a guess can be many times too long, and a number like 6425% helps nobody.
+export const guessText=a=>`Guesses are usually ${a.typicalError>1?'more than 100':Math.round(a.typicalError*100)}% off`
+
 function overallRows({state,board,slots},wide,now){
  const o=overall(board,state,slots,now), a=accuracy(state), rows=[], stuck=o.stuck?`${plural(o.stuck,'task')} failed, paused or held up, so not in the time left`:''
  if(!o.total)rows.push([['No tasks yet',color.dim]])
@@ -50,7 +53,7 @@ function overallRows({state,board,slots},wide,now){
   if(o.ms>0)rows.push([[`~${span(o.ms)} left${board.paused?' once resumed':''}`,''],[`  between ${span(o.low)} and ${span(o.high)}`,color.dim]])
  }
  if(stuck)rows.push([['! ',color.warn],[stuck,color.warn]])
- rows.push([[a?`Guesses are usually ${Math.round(a.typicalError*100)}% off, from the last ${a.samples} tasks`:'Time left is a rough guess until 3 tasks have finished',color.dim]])
+ rows.push([[a?`${guessText(a)}, from the last ${a.samples} tasks`:'Time left is a rough guess until 3 tasks have finished',color.dim]])
  return rows
 }
 export function pace(r,now){
