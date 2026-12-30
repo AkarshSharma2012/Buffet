@@ -165,13 +165,15 @@ public final class Link {
         if (!got.has("box")) throw new Other("not Buffet");
         out = !home;
         return got;
-      } catch (Other e) {
+      } catch (Refused e) {
+        // Another computer's Buffet can have the home address by now, so this only counts when the other way fails too.
         last = e;
+      } catch (Other e) {
+        if (last == null) last = e;
       } catch (IOException e) {
-        if (e instanceof Refused) throw e;
         // The message may have arrived, and only its answer got lost.
         if (!harmless) { out = home; throw e; }
-        last = e;
+        if (last == null) last = e;
       }
     }
     // The address of a relay of one's own never changes, so there is nothing to look up.
@@ -201,7 +203,8 @@ public final class Link {
         for (String line : read(c).split("\n")) {
           try {
             JSONObject note = unseal(key, "away|" + id, new JSONObject(line).optString("message"));
-            if (note.getLong("at") > newest && note.getString("url").matches(TUNNEL)) {
+            // Not the one that just failed: a computer whose clock was ahead has given an old address the newest time.
+            if (note.getLong("at") > newest && note.getString("url").matches(TUNNEL) && !note.getString("url").equals(away)) {
               newest = note.getLong("at");
               best = note.getString("url");
             }

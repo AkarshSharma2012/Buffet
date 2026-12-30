@@ -57,8 +57,10 @@ export function addresses(all=os.networkInterfaces()){
 export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now,window=()=>({cols:process.stdout.columns,rows:process.stdout.rows}),away:quickly,cloud,setup=setUp}){
  const {panels,board,forecast,engine}=app, queue=panels.get('Queue'), file=path.join(home,'phones.json')
  // Another Buffet window may add or remove a phone, so the file is read each time.
- const load=()=>{try{const s=JSON.parse(fs.readFileSync(file,'utf8'));return {on:s.on===true,anywhere:s.anywhere===true,relay:isRelay(s.relay)?s.relay:undefined,phones:(Array.isArray(s.phones)?s.phones:[]).filter(p=>typeof p?.id==='string'&&typeof p.name==='string'&&/^[\w+/]{43}=$/.test(p.key))}}catch{return {on:false,anywhere:false,phones:[]}}}
- const store=s=>{fs.writeFileSync(file+'.new',JSON.stringify(s),{mode:0o600});fs.renameSync(file+'.new',file)}
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8').replace(/^\ufeff/,''))
+ const load=()=>{try{const s=read();return {on:s.on===true,anywhere:s.anywhere===true,relay:isRelay(s.relay)?s.relay:undefined,phones:(Array.isArray(s.phones)?s.phones:[]).filter(p=>typeof p?.id==='string'&&typeof p.name==='string'&&/^[\w+/]{43}=$/.test(p.key))}}catch{return {on:false,anywhere:false,phones:[]}}}
+ // A file with a typo in it is kept beside the new one, because it holds the keys of all phones.
+ const store=s=>{try{read()}catch(e){if(e instanceof SyntaxError)fs.renameSync(file,path.join(home,`phones.broken-${Date.now()}.json`))}fs.writeFileSync(file+'.new',JSON.stringify(s),{mode:0o600});fs.renameSync(file+'.new',file)}
  // `session` and a number that only goes up make a recorded message worthless when it is sent again.
  const session=randomBytes(16).toString('base64'), last=new Map()
  let server, pairing, finder, door, shown, told=''
@@ -71,14 +73,15 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  }
  // The relay in the user's own Cloudflare account when there is one, or else a tunnel that needs no account.
  const quick=newAway({home,phones:()=>load().phones,changed,...quickly}), own=newCloud({relay:()=>load().relay,changed,...cloud})
- let away=quick, settingUp=''
+ let away=quick, settingUp='', stay=false
  const cut=text=>text.length>LONG?`${text.slice(0,LONG)}\n(cut short)`:text
  function state({agent,have,view,range,only}){
   const agents=[...panels.values()].filter(p=>p.provider&&!p.closed), on=agents.find(p=>p.id===agent)??agents[0], all=overall(board,forecast,engine.lanes())
   const out={
    // What the app checks before it offers views, suggestions and settings.
    views:true,view:view?phoneView(app,String(view),{range,only},now()):undefined,
-   away:away.address?.()??away.url(),
+   // Left out while the tunnel has no address yet, so the phone keeps the one it has and can look for the new one.
+   away:away.address?.()??(away.url()||(load().anywhere?undefined:'')),
    project:path.basename(process.cwd()),hint:queue.status??'',paused:!!board.paused,
    progress:all.total?{done:all.done,total:all.total,pct:Math.round(all.pct),left:all.ms>0&&!board.paused?span(all.ms):''}:null,
    agents:agents.map(p=>({id:p.id,chief:!!p.chief,parent:p.parent??null,provider:p.provider,plan:usageName(p.provider),model:runsOn(p),job:p.job??'',busy:busy(p)||!!p.syncing,task:p.task??'',quota:p.quota??null,effort:p.effort??'auto'})),
@@ -120,7 +123,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   const {name}=unseal(mine.key,`pair|${pub}`,box), met=meet(mine.key,pub)
   // One code lets in one phone.
   pairing=null
-  const saved=load(), taken=new Set(saved.phones.map(p=>p.name.toLowerCase())), base=String(name??'').replace(/[^\w .-]/g,'').trim().slice(0,30)||'Phone'
+  const saved=load(), taken=new Set(saved.phones.map(p=>p.name.toLowerCase())), base=String(name??'').replace(/[^\w .-]/g,'').trim().slice(0,30).trim()||'Phone'
   let label=base
   for(let n=2;taken.has(label.toLowerCase());n++)label=`${base} ${n}`
   const phone={id:randomBytes(8).toString('hex'),name:label,key:randomBytes(32).toString('base64'),added:now()}
@@ -135,7 +138,8 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   if(typeof box!=='string')throw Error()
   // A new phone has to be on the same network, so nobody on the internet can try codes.
   if(!far&&asks===2&&typeof pub==='string')return pair({pub,box})
-  const saved=load(), phone=saved.on&&saved.phones.find(p=>p.id===id)
+  // Another window may have typed /phone wifi while this one holds the tunnel.
+  const saved=load(), phone=saved.on&&(!far||saved.anywhere)&&saved.phones.find(p=>p.id===id)
   if(!phone)throw Error('unknown phone')
   const key=Buffer.from(phone.key,'base64'), ask=unseal(key,`ask|${id}`,box)
   // The answer names the question it belongs to, so an old answer cannot be passed off as a new one.
@@ -169,6 +173,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   return made
  }
  async function reach(){
+  told=''
   if(!door){
    const mine=door=serve(true)
    try{await new Promise((done,fail)=>mine.once('error',fail).listen(0,'127.0.0.1',done))}catch(error){door=null;throw error}
@@ -217,9 +222,11 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  function connect(){
   if(settingUp)return app.fail(settingUp)
   const tell=text=>{settingUp=text;if(queue.help===shown)draw();if(text)app.hint(text)}
-  tell('Setting up Cloudflare')
+  stay=false;tell('Setting up Cloudflare')
   setup(home,load().relay,{tell}).then(async relay=>{
    store({...load(),relay});tell('')
+   // /phone off or /phone wifi typed meanwhile still counts.
+   if(stay)return app.hint('Your Cloudflare relay is ready. /phone anywhere uses it')
    // A new relay takes over from the tunnel or from the older one at once.
    away.stop();await run('anywhere')
   }).catch(error=>{tell('');app.fail(`Cloudflare is not set up: ${error.message}`)})
@@ -230,6 +237,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  }
  async function run(text){
   const [,word,name]=/^(\S*)\s*(.*)$/.exec(text), what=word.toLowerCase(), saved=load()
+  if(['off','wifi','anywhere'].includes(what))stay=what!=='anywhere'
   if(what==='off'){await stop();store({...saved,on:false});draw();return app.hint('Phones can no longer connect. /phone turns it on again')}
   if(what==='remove'){
    const phone=saved.phones.find(p=>p.name.toLowerCase()===name.toLowerCase())
