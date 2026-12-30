@@ -1,20 +1,21 @@
 // The moving backgrounds, drawn with tiny pixel characters in white and grey: shooting stars while pairing, and smoke and a
 // sun behind the app. Worked out on a grid of characters, 12 times a second. They stop only while the app is not on screen.
-const RAMP = ' .:-=+x*%#@', W = 4, H = 6, FPS = 12
+const RAMP = ' .:-=+x*%#@', SOFT = ' ..::+x*%#@', W = 4, H = 6, FPS = 12
 // Each character is 3 by 5 dots, one number per row.
 const DOTS: Record<string, number[]> = {'.': [0, 0, 0, 0, 2], ':': [0, 2, 0, 2, 0], '-': [0, 0, 7, 0, 0], '=': [0, 7, 0, 7, 0], '+': [0, 2, 7, 2, 0], x: [0, 5, 2, 5, 0], '*': [5, 2, 7, 2, 5], '%': [5, 1, 2, 4, 5], '#': [5, 7, 5, 7, 5], '@': [7, 5, 7, 5, 7]}
-const GLYPHS = [...RAMP].map(c => (DOTS[c] ?? []).flatMap((row, y) => [4, 2, 1].flatMap((bit, x) => row & bit ? [[x, y]] : [])))
+const [GLYPHS, MIST] = [RAMP, SOFT].map(ramp => [...ramp].map(c => (DOTS[c] ?? []).flatMap((row, y) => [4, 2, 1].flatMap((bit, x) => row & bit ? [[x, y]] : []))))
 type Star = {x: number, y: number, vx: number, vy: number, tail: number}
 type Loop = {at: number, wide: number, high: number, age: number, life: number}
 const pick = (a: number, b: number) => a + Math.random() * (b - a)
 
 /* A grid of characters on a canvas. `frame` lights it up, once for every tick. */
-function grid(canvas: HTMLCanvasElement, room: () => [number, number], frame: (g: Any, dt: number) => void, still: (g: Any) => void) {
- const pen = canvas.getContext('2d'), calm = matchMedia('(prefers-reduced-motion: reduce)'), g: Any = {cols: 0, rows: 0, t: 0, light: null, grain: null, ink: 0, add(x: number, y: number, v: number) {x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < g.cols && y < g.rows && v > g.light[y * g.cols + x]) g.light[y * g.cols + x] = v}}
+function grid(canvas: HTMLCanvasElement, room: () => [number, number], frame: (g: Any, dt: number) => void, still: (g: Any) => void, fine = false) {
+ const pen = canvas.getContext('2d'), calm = matchMedia('(prefers-reduced-motion: reduce)'), g: Any = {cols: 0, rows: 0, t: 0, light: null, grain: null, ink: 0, unit: 1, add(x: number, y: number, v: number) {x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < g.cols && y < g.rows && v > g.light[y * g.cols + x]) g.light[y * g.cols + x] = v}}
  let image: ImageData, dots: Uint32Array, timer = 0, on = false
  function size() {
   // Whole screen pixels per dot, so the characters stay sharp.
-  const dot = Math.max(1, Math.round(1.5 * devicePixelRatio)) / devicePixelRatio, [wide, high] = room()
+  const dot = Math.max(1, Math.round((fine ? 1.2 : 1.5) * devicePixelRatio)) / devicePixelRatio, [wide, high] = room()
+  g.unit = 6 / (dot * W)
   g.cols = Math.max(1, Math.ceil(wide / dot / W)); g.rows = Math.max(1, Math.ceil(high / dot / H))
   canvas.width = g.cols * W; canvas.height = g.rows * H
   canvas.style.width = `${canvas.width * dot}px`; canvas.style.height = `${canvas.height * dot}px`
@@ -27,7 +28,7 @@ function grid(canvas: HTMLCanvasElement, room: () => [number, number], frame: (g
   const {light, grain, cols, rows, t} = g
   for (let y = 0, at = 0; y < rows; y++) for (let x = 0; x < cols; x++, at++) if (light[at] > 0) {
    // A little grain keeps the shades from forming stripes.
-   const v = Math.min(1, light[at] + (light[at] < .17 ? 0 : 1) * (grain[(at + (t * 3 | 0) * 37) % grain.length] - .5) * .14), glyph = GLYPHS[Math.max(0, Math.round(v * 10))]
+   const v = Math.min(1, light[at] + (light[at] < .17 ? 0 : 1) * (grain[(at + (t * 3 | 0) * 37) % grain.length] - .5) * .14), glyph = (g.ink ? MIST : GLYPHS)[Math.max(0, Math.round(v * 10))]
    if (!glyph.length) continue
    const c = Math.round(g.ink ? (20 + 235 * v ** 1.7) * g.ink : 70 + 185 * v), ink = 0xff000000 | c << 16 | c << 8 | c, from = y * H * canvas.width + x * W
    for (const [a, b] of glyph) dots[from + b * canvas.width + a] = ink
@@ -71,7 +72,7 @@ export function night(canvas: HTMLCanvasElement) {
    More agents at work means more flares. Pages with a lot to read get a darker one. */
 export type Place = 'agents' | 'tasks' | 'activity' | 'usage' | 'page'
 const SUNS: Record<Place, (cols: number, rows: number, line: (px: number) => number) => [x: number, y: number, r: number]> = {
- agents: (c, _, line) => [c - 13, line(134), 9.5], tasks: (c, _, line) => [c - 7, line(74), 6.5], activity: (c, r) => [c - 5, r * .62, 13], usage: (c, r) => [c * .5, r - 1, 17], page: (c, r) => [c * .72, r + 9, 15]
+ agents: (c, _, line) => [c * .8, line(134), 9.5], tasks: (c, _, line) => [c * .87, line(78), 6.5], activity: (c, _, line) => [c * .84, line(112), 8], usage: (c, r) => [c * .5, r, 17], page: (c, r) => [c * .72, r + 12, 15]
 }
 export function space(canvas: HTMLCanvasElement) {
  let busy = 0, place: Place = 'agents', loops: Loop[] = [], stars: Star[] = [], wait = 2, heat = .35, ink = 1, at: number[] | null = null
@@ -83,20 +84,21 @@ export function space(canvas: HTMLCanvasElement) {
   const to = SUNS[place](cols, rows, px => px * text / high * rows)
   at = at ? at.map((v, k) => v + (to[k] - v) * ease) : [...to]
   heat += ((busy ? 1 : .35) - heat) * Math.min(1, dt * 1.5); ink += ((place === 'page' ? .34 : 1) - ink) * Math.min(1, dt * 7); g.ink = ink
-  const [cx, cy, R] = at, reach = 3.2, top = 126 * text / high * rows * 1.5
+  const [cx, cy] = at, u = g.unit, R = at[2] * u, reach = 3.2, top = 126 * text / high * rows * 1.5
   // Heights count 1.5 because characters are taller than wide.
   for (let y = 0, n = 0; y < rows; y++) {
-   const h = y * 1.5, bend = 1.9 * Math.sin(h * .031 + t * .17) + .8 * Math.sin(h * .083 - t * .23), dy = (y - cy) * 1.5
+   const h = y * 1.5 / u, bend = 1.9 * Math.sin(h * .031 + t * .17) + .8 * Math.sin(h * .083 - t * .23), dy = (y - cy) * 1.5
    // The title and the line under it are on the left, above the sun's middle.
-   const free = y < cy ? cols * .5 : -9, soft = h < top ? .55 : 1
+   const free = y < cy ? cols * .5 : -9, soft = h * u < top ? .55 : 1
    for (let x = 0; x < cols; x++, n++) {
-    const smoke = Math.sin(x * .055 + bend + t * .21) + Math.sin(h * .052 - x * .034 - t * .29 + bend * .6) + .5 * Math.sin(x * .13 + h * .09 + t * .4)
+    const w = x / u, smoke = Math.sin(w * .055 + bend + t * .21) + Math.sin(h * .052 - w * .034 - t * .29 + bend * .6) + .5 * Math.sin(w * .13 + h * .09 + t * .4)
     let v = smoke > .15 ? Math.min(.46, (smoke - .15) * .24) * soft : 0
     const dx = x - cx, d = Math.hypot(dx, dy) / R
     if (d < reach) {
      const a = Math.atan2(dy, dx), near = Math.min(1, Math.max(0, (x - free) / 7))
-     const churn = Math.sin(x * .55 + t * .7) * Math.sin(y * .8 - t * .5) + Math.sin((x + y) * .31 + t * .4), rays = 1 + .5 * Math.sin(a * 9 + t * .35) + .35 * Math.sin(a * 23 - t * .6)
-     const shine = (d < 1 ? .66 + .17 * churn + .25 * d ** 8 : (.5 + .3 * heat) * Math.exp((1 - d) * (4.6 - 1.4 * heat)) * rays) * near
+     // On the ball the grain turns with it, and gets narrower towards the edge.
+     const lon = d < 1 ? Math.atan2(dx / R, Math.sqrt(1 - d * d)) * 4 + t * .35 : 0, lat = dy / R * 4, churn = d < 1 ? Math.sin(lon * 1.7 + 1.3 * Math.sin(lat * 1.4 + t * .2)) * Math.sin(lat * 2.1 - t * .25 + Math.sin(lon)) + .5 * Math.sin(lon * 3.1 - lat * 2.3 + t * .5) : 0, rays = 1 + .5 * Math.sin(a * 9 + t * .35) + .35 * Math.sin(a * 23 - t * .6)
+     const shine = (d < 1 ? .6 + .27 * churn + .3 * d ** 6 : (.5 + .3 * heat) * Math.exp((1 - d) * (4.6 - 1.4 * heat)) * rays) * near
      v = d < 1 ? Math.max(shine, v * (1 - near)) : Math.max(v, shine)
     }
     light[n] = v
@@ -112,8 +114,8 @@ export function space(canvas: HTMLCanvasElement) {
     for (let s = 0; s < 2; s++) {const x = cx + Math.cos(a) * (r - s * 1.1), y = cy + Math.sin(a) * (r - s * 1.1) / 1.5; g.add(x, y, v * (1 - s * .3) * Math.min(1, Math.max(0, (x - cols * .5 + (y < cy ? 0 : 99)) / 7)))}
    }
   }
-  if ((wait -= dt) < 0) {wait = pick(3, 8); const v = pick(26, 40); stars.push({x: -2, y: rows * pick(.02, .8), vx: v, vy: v * pick(.06, .22), tail: pick(12, 26)})}
+  if ((wait -= dt) < 0) {wait = pick(3, 8); const v = pick(26, 40) * u; stars.push({x: -2, y: rows * pick(.02, .8), vx: v, vy: v * pick(.06, .22), tail: pick(14, 30) * u})}
   stars = shoot(g, stars, dt)
- }, () => {loops = [{at: -1.9, wide: .3, high: .7, age: 2, life: 9}]; stars = []; wait = 99; heat = 1; ink = place === 'page' ? .34 : 1; at = null})
+ }, () => {loops = [{at: -1.9, wide: .3, high: .7, age: 2, life: 9}]; stars = []; wait = 99; heat = 1; ink = place === 'page' ? .34 : 1; at = null}, true)
  return {run(on: boolean) {g.go(on)}, look(where: Place, working: number) {const moved = where !== place; place = where; busy = working; if (moved) g.still()}}
 }
