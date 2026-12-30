@@ -10,7 +10,9 @@ const strip=text=>text.replace(/\x1b\[[0-9;]*m/g,'')
 // Runs Cloudflare's own command line tool. The arguments are fixed words, so the shell Windows needs for npx is safe.
 const wrangler=(args,cwd,env)=>new Promise((done,fail)=>{
  let out=''
- const child=spawn('npx',['--yes',WRANGLER,...args],{cwd,env,shell:process.platform==='win32',windowsHide:true,stdio:['ignore','pipe','pipe']})
+ const all=['--yes',WRANGLER,...args], options={cwd,env,windowsHide:true,stdio:['ignore','pipe','pipe']}
+ // One line of text there, because Node prints a warning over the screen when a shell gets a list.
+ const child=process.platform==='win32'?spawn(['npx',...all].join(' '),{...options,shell:true}):spawn('npx',all,options)
  const timer=setTimeout(()=>child.kill(),600000)
  for(const s of [child.stdout,child.stderr])s.on('data',d=>{out=(out+d).slice(-50000)})
  child.on('error',fail);child.on('close',code=>{clearTimeout(timer);done({ok:code===0,out:strip(out)})})
@@ -32,7 +34,7 @@ export async function setUp(home,old,{tell=()=>{},run=wrangler,worker=new URL('.
   if(!known){
    tell('Click Allow in the browser')
    const {ok}=await go('login','--scopes','account:read','user:read','workers_scripts:write')
-   if(!ok)throw Error('Cloudflare was not allowed in the browser')
+   if(!ok)throw Error('nobody clicked Allow within two minutes. Type /phone cloudflare to open the page again')
   }
   try{
    tell('Setting up the relay in your account')
