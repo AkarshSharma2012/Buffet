@@ -1,6 +1,6 @@
 // Buffet's own control over who works on what and whose usage it spends. jcode only runs the single turns.
 // Tasks wait on the board. The engine gives each to the best free agent, follows it, and learns how long work takes.
-import {addSub,busy,message,said,stopAgent,subsOf,talk,usageName} from './team.js'
+import {addSub,busy,failure,message,said,stopAgent,subsOf,talk,usageName} from './team.js'
 import {addPlan,moveTask,findTask,ready,readSteps,removeTask} from './board.js'
 import {guess,learn,runway} from './forecast.js'
 import {choose,poolMove,strength} from './router.js'
@@ -124,7 +124,7 @@ ${t.text}`.trim()
   // At the limit for the day. It goes on when there is room again, and this was no try.
   else if(code===2){t.status='waiting';t.tries--}
   else{
-   t.note??=p.lines.findLast(l=>l.startsWith('✗'))?.slice(2)??'it ended with an error'
+   t.note??=failure(p.lines.slice(from))??'it ended with an error'
    t.status=t.tries<TRIES&&!t.pinned?'waiting':'failed'
    if(t.status==='failed')notify(`${t.id} failed`)
   }

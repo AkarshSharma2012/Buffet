@@ -71,11 +71,13 @@ function validateCI(required){
 }
 export function ciState({check_runs:r,total_count},s,required=[]){
  validateCI(required)
- if(r.some(c=>c.conclusion&&c.conclusion!=='success')||['failure','error'].includes(s.state))return 'failed'
- if(total_count!==r.length||r.some(c=>c.status!=='completed'||c.conclusion!=='success')||s.total_count!==s.statuses.length||s.total_count&&s.state!=='success')return 'pending'
- const passed=new Set([...r.map(c=>`check:${c.name}`),...s.statuses.filter(c=>c.state==='success').map(c=>`status:${c.context}`)])
+ // GitHub lets a skipped or neutral check pass. It proves nothing either, so it never counts as a success here.
+ const real=r.filter(c=>!['skipped','neutral'].includes(c.conclusion))
+ if(real.some(c=>c.conclusion&&c.conclusion!=='success')||['failure','error'].includes(s.state))return 'failed'
+ if(total_count!==r.length||real.some(c=>c.status!=='completed'||c.conclusion!=='success')||s.total_count!==s.statuses.length||s.total_count&&s.state!=='success')return 'pending'
+ const passed=new Set([...real.map(c=>`check:${c.name}`),...s.statuses.filter(c=>c.state==='success').map(c=>`status:${c.context}`)])
  if(required.some(name=>!passed.has(name)))return 'pending'
- return r.length||s.total_count?'passed':'absent'
+ return real.length||s.total_count?'passed':'absent'
 }
 export function github(repo,signal,required=[]){
  validateCI(required)

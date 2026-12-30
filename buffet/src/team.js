@@ -27,6 +27,7 @@ export function settings(saved){
 }
 export function addSub(panels,parent,provider,id,saved={}){
  if(!panels.get(parent)?.provider||panels.get(parent).parent||panels.get(parent).chief)throw Error('a sub agent works for an orchestrator, such as A1 or B1')
+ if(panels.get(parent).closed)throw Error(`${parent} is closed. /open ${parent} first`)
  if(!['claude','openai'].includes(provider)&&!Object.hasOwn(KEY_PROVIDERS,provider))throw Error('choose claude or codex')
  // One that comes back after a restart has an id. It stays when the limit is lower now.
  const most=id?16:get('subs'), fresh=id?{}:{...get('newEffort')!=='auto'&&{effort:get('newEffort')},...get('newFolder')==='shared'&&{folder:'shared'}}
@@ -81,6 +82,8 @@ export function parseTasks(text,subs){
  return {tasks,errors}
 }
 export const said=lines=>lines.filter(l=>!/^[⚙✗■❯→←] ?/u.test(l)).join('\n').trim()
+// Why a turn failed. An error jcode explained tells more than a command that failed or the line about its exit code.
+export const failure=lines=>{const bad=lines.filter(l=>l.startsWith('✗'));return (bad.findLast(l=>!/^✗ (jcode exited|\S+ failed$)/.test(l))??bad.at(-1))?.slice(2)}
 const short=text=>{const line=text.replace(/\s+/g,' ');return line.length>90?line.slice(0,89)+'…':line}
 async function runTask(panels,parent,{sub,task,label},send,live){
  // A turn in the team chat is short, so wait for it.
@@ -102,7 +105,7 @@ ${TALK}
 
 ${task}`),{show:`❯ ${parent.id}: ${task.replace(/\s+/g,' ')}`})
  if(code===0)collect(panels,sub,from,send)
- const report=said(sub.lines.slice(from+1)), why=sub.lines.slice(from).findLast(l=>l.startsWith('\u2717'))?.slice(2)
+ const report=said(sub.lines.slice(from+1)), why=failure(sub.lines.slice(from))
  sub.reported=code===0
  record(sub.id,'report',report||'Finished without a report')
  const files=sub.outcome?`\n[Buffet: ${sub.outcome}]`:''

@@ -16,7 +16,7 @@ Tell the Chief what you want. It splits the job into tasks, hands them to Claude
 
 ## Get started
 
-You need [Node 24+](https://nodejs.org), [Git](https://git-scm.com), the [GitHub CLI](https://cli.github.com), [jcode](https://github.com/1jehuang/jcode#installation), and your own Claude or OpenAI login.
+You need [Node 24+](https://nodejs.org), [Git 2.40+](https://git-scm.com), the [GitHub CLI](https://cli.github.com), [jcode](https://github.com/1jehuang/jcode#installation), and your own Claude or OpenAI login.
 
 ```sh
 jcode login --provider claude    # or: --provider openai

@@ -12,6 +12,8 @@ const COMMANDS=/```commands[^\S\n]*\n([\s\S]*?)```/g, MOST=20
 const times=n=>`${n} time${n===1?'':'s'}`
 // What the Chief may run. Everything else stays with the user: deleting, publishing, repos, keys, limits and pooling.
 const MAY=/^\/(add|model|effort|speed|job|open|close|stop|bring|ask|all|discuss|task|move|swap|priority|pause|go|retry|slots|merge|race|swarm)(\s|$)/
+// These would end its own turn halfway.
+const SELF=/^\/(stop|close)(\s+chief\b.*)?\s*$/i
 // Settings that hold the agents back. An agent may make them stricter when the user asks, and never looser.
 const LESS=['speedTeam','speedAgent','teamDaily','agentDaily','keyDaily','chiefAuto'], USER=['speedWindow','lowPlan','warnAt'], ONLY={limitStops:'on',speedAction:'stop',speedCounts:'both',pool:'off'}
 function maySet(line){
@@ -24,7 +26,7 @@ function maySet(line){
  set(key,String(was))
  return !wrong&&size(now)<=size(was)
 }
-export const allowed=line=>/^\/set\s/.test(line)?maySet(line):MAY.test(line)&&!/^\/(add|model)\b.*\b(api|openrouter|ollama)\b/i.test(line)
+export const allowed=line=>/^\/set\s/.test(line)?maySet(line):MAY.test(line)&&!SELF.test(line)&&!/^\/(add|model)\b.*\b(api|openrouter|ollama)\b/i.test(line)
 export function parseCommands(text){
  const lines=[...text.matchAll(COMMANDS)].flatMap(m=>m[1].split('\n')).map(l=>l.trim()).filter(Boolean)
  return {run:lines.filter(allowed).slice(0,MOST),refused:[...lines.filter(l=>!allowed(l)),...lines.filter(allowed).slice(MOST)],rest:text.replace(COMMANDS,'').trim()}
