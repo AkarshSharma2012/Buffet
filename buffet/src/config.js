@@ -16,6 +16,7 @@ export function loadConfig(file){
  }
  for(const [k,v] of Object.entries(first()))config[k]??=v
  if(typeof config.repo!=='string')config.repo=''
+ for(const k of ['settings','limits'])if(config[k]!=null&&(typeof config[k]!=='object'||Array.isArray(config[k])))delete config[k]
  config.accounts=Array.isArray(config.accounts)?config.accounts.filter(a=>typeof a?.id==='string'&&typeof a.provider==='string'):[]
  if(!config.accounts.length)config.accounts=first().accounts
  return {config,trouble}

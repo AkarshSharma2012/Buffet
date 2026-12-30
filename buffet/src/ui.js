@@ -146,7 +146,10 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  // Fill the panel with rows. Chats and logs stay at the newest line, other lists start at the top.
  const place=(list,tail)=>{
- const space=Math.max(0,H-2-rows.length), max=Math.max(0,list.length-space), off=Math.min(max,scroll.get(b.id)??0)
+ const space=Math.max(0,H-2-rows.length), max=Math.max(0,list.length-space), was=scroll.get(b.id)??0
+ // New lines at the end must not move what someone scrolled back to read.
+ const off=Math.max(0,Math.min(max,was&&tail?was+max-(p.deep??max):was))
+ p.deep=max
  if(off)scroll.set(b.id,off);else scroll.delete(b.id)
  const from=tail?max-off:off
  rows.push(...(space?list.slice(from,from+space):[]))
@@ -248,8 +251,8 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(count<1)return
  // Scroll so the selection stays visible, and start descriptions after the longest arguments.
  const top=Math.max(0,pick-count+1)
- const col=Math.min(w>>1,Math.max(...options.map(c=>6+c.name.length+c.args.length)))
- const W=Math.min(w-1,col+4+Math.max(...options.map(c=>size(c.desc)))), y=h-4-count
+ const long=Math.max(...options.map(c=>size(c.desc))), col=Math.min(Math.max(w>>1,w-5-long),Math.max(...options.map(c=>6+c.name.length+c.args.length)))
+ const W=Math.min(w-1,col+4+long), y=h-4-count
  s.box(0,y,W,count+2,color.brand)
  s.put(2,y,fit(' Commands ',W-4),`1;${color.brand}`)
  const place=` ${pick+1} of ${options.length} `
@@ -260,7 +263,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  options.slice(top,top+count).forEach((c,k)=>{
  const row=y+1+k, sel=top+k===pick, on=sgr=>sel?`${sgr};${color.pick}`:sgr
  if(sel){s.fill(1,row,W-2,color.pick);s.put(1,row,'▌',on(color.brand))}
- s.put(3,row,c.name,on(`1;${color.brand}`))
+ s.put(3,row,fit(c.name,col-4),on(`1;${color.brand}`))
  s.put(4+c.name.length,row,fit(c.args,col-5-c.name.length),on(sel?color.bright:color.dim))
  s.put(col,row,fit(c.desc,W-col-2),on(sel?color.bright:''))
  })
@@ -313,7 +316,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.fill(0,h-1,w,color.strip)
  s.put(1,h-1,'❯',`1;${tint(panels.get(target))};${color.strip}`)
  // Keep the end of a long message in view, next to the cursor.
- let typed=clean(masked)
+ let typed=clean(masked.slice(-2*w))
  while(size(typed)>w-5)typed=[...typed].slice(1).join('')
  const placeholder=panels.get(target)?.room?'Message the whole team, or @B1 to ask one agent':target?`Message ${target} ${runsOn(panels.get(target))}, or type / for commands`:'Type / for commands'
  s.put(3,h-1,typed||fit(placeholder,w-4),`${typed?color.bright:color.dim};${color.strip}`)

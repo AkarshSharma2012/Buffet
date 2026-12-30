@@ -196,7 +196,7 @@ export function newControl(app){
    if(!name)return fail(`Pick a provider: /addkey ${Object.keys(KEY_PROVIDERS).slice(0,6).join(', ')} and more`)
    const {bin,args}=loginCommand(name), typed=[bin,...args].join(' ')
    // jcode asks for the key in its own window and stores it. Buffet never sees it.
-   if(process.platform!=='win32')return hint(`Run this in another terminal, then type /keys: ${typed}`)
+   if(process.platform!=='win32')return hint(`Run ${typed} in another terminal, then type /keys`)
    spawn('cmd.exe',['/d','/c','start','Add a key','cmd','/k',bin,...args],{stdio:'ignore',windowsHide:false}).on('error',()=>hint(`Run this in another terminal: ${typed}`))
    return hint(`Paste your ${KEY_PROVIDERS[name].label} key in the window that opened. Then type /keys here`)
   },
