@@ -246,3 +246,17 @@ test('a plan where every step names all earlier ones does not freeze the screen'
  const s=setup(never), steps=[...Array(26).keys()];s.engine.plan(steps.map(k=>({ref:`s${k}`,title:`Step ${k}`,task:'x',after:steps.slice(0,k).map(n=>`s${n}`)})));s.engine.pump()
  s.engine.plan([{title:'Next goal',task:'y',after:['E26']}]);const at=performance.now();s.engine.pump();assert.ok(performance.now()-at<500)
 })
+test('jcode that ends with code 2 has failed. To Buffet that number means the limit for the day',async()=>{
+ const p={id:'B1',provider:'claude',model:'claude-opus-5-6',lines:[]}, proc=Object.assign(new EventEmitter(),{stdout:new EventEmitter(),kill(){}})
+ const over=chat(p,'hi',{spawnFn:()=>proc,cwd:'.'});await nap(5);proc.emit('close',2);assert.equal(await over,1)
+ // The board gives up after a few tries instead of starting it forever.
+ let turns=0;const s=setup(()=>{turns++;return 1});s.engine.plan([{title:'tidy',task:'x'}]);s.engine.pump();await wait(()=>{s.engine.pump();return s.t('E1').status==='failed'},'it never gave up');assert.ok(turns<5,`${turns} turns`)
+})
+test('a task that was held or moved while it ran has no end and no result yet',async()=>{
+ const s=setup(p=>{p.lines.push('half of it');return never()});s.engine.plan([{title:'tidy',task:'x'}]);s.engine.pump();await wait(()=>s.t('E1').status==='running','it did not start');await nap(20)
+ s.cmd('/pause E1');await wait(()=>s.t('E1').status==='paused','it was not held');const {ended,result}=s.t('E1');assert.deepEqual([ended,result],[undefined,undefined])
+})
+test('what the Chief said keeps its place in the chat, also when it begins with one of the signs of Buffet',async()=>{
+ const s=setup(p=>{parseEvent(p,JSON.stringify({type:'text_delta',text:'→ first the tests\n```commands\n/go\n```'}));p.reply=null;return 0});s.chief.tell('What comes first?')
+ await wait(()=>s.log.length&&!s.p('Chief').proc&&s.p('Chief').lines.some(l=>/first the tests$/.test(l)),'no answer');assert.deepEqual(s.p('Chief').lines.filter(l=>/first the tests/.test(l)),[' → first the tests'])
+})

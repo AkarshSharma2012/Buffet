@@ -29,7 +29,7 @@ export function settings(saved){
   ...typeof saved.job==='string'&&saved.job.trim()&&{job:saved.job.trim().slice(0,60)}}
 }
 export function addSub(panels,parent,provider,id,saved={}){
- if(!panels.get(parent)?.provider||panels.get(parent).parent||panels.get(parent).chief)throw Error('a sub agent works for an orchestrator, such as A1 or B1')
+ if(!panels.get(parent)?.provider||panels.get(parent).parent||panels.get(parent).chief||panels.get(parent).tasked==='Review')throw Error('a sub agent works for an orchestrator, such as A1 or B1')
  if(panels.get(parent).closed)throw Error(`${parent} is closed. /open ${parent} first`)
  if(!['claude','openai'].includes(provider)&&!Object.hasOwn(KEY_PROVIDERS,provider))throw Error('choose claude or codex')
  // One that comes back after a restart has an id. It stays when the limit is lower now.

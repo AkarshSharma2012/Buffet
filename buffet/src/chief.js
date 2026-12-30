@@ -3,6 +3,7 @@
 import {setTimeout as delay} from 'node:timers/promises'
 import {busy,said,subsOf,usageName} from './team.js'
 import {parsePlan} from './board.js'
+import {own} from './chat.js'
 import {overall,span} from './forecast.js'
 import {strength} from './router.js'
 import {runsOn} from './models.js'
@@ -99,7 +100,8 @@ export function newChief(app){
    if(code!==0){app.news?.unshift(...kept);if(show==null)app.later(text)}
    if(code!==0||chief.run!==run)return
    const answer=said(chief.lines.slice(from+(show==null?0:1))), {items,errors,rest}=parsePlan(answer), cmd=parseCommands(rest)
-   for(let k=from;k<chief.lines.length;k++)chief.lines[k]=parseCommands(parsePlan(chief.lines[k]).rest).rest
+   // Only in what the Chief said. Buffet's own lines stay as they are.
+   for(let k=from;k<chief.lines.length;k++){const l=chief.lines[k];if(own(l)===l)chief.lines[k]=own(parseCommands(parsePlan(l).rest).rest)}
    if(cmd.rest)record('Chief','reply',cmd.rest)
    const back=[...errors]
    if(items.length&&auto&&auto>=get('chiefAuto'))chief.lines.push(`■ The Chief planned more work, but it already went on ${times(auto)} by itself. Send a message to let it continue`)

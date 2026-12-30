@@ -53,13 +53,13 @@ function measure(panel,event){
  // `run_usage` covers the whole turn and `usage` only its last request.
  else if(event.type==='done'){panel.timed=false;settle(panel,amounts(event.run_usage??event.usage),panel.spent??none)}
 }
+// Buffet's own lines begin with these signs. An answer that does gets a space in front, or it would count as one of them.
+export const own=text=>/^[❯⚙✗■→←]/u.test(text)?` ${text}`:text
 export function parseEvent(panel,raw){
  let event
  try{event=JSON.parse(raw)}catch{return}
  if(!event)return
  measure(panel,event)
- // Buffet's own lines begin with these signs. An answer that does gets a space in front, or it would count as one of them.
- const own=text=>/^[❯⚙✗■→←]/u.test(text)?` ${text}`:text
  const reply=()=>{
   if(panel.reply==null){panel.lines.push('');panel.reply=panel.lines.length-1}
   return panel.reply
@@ -154,7 +154,8 @@ async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcod
    const k=n=>n>=1000?`${Math.round(n/1000)}k`:String(n), used=panel.spent, t=usedToday(panel)
    t.tasks++;t.ms+=whole(Date.now()-panel.started)
    record(panel.id,code?'fail':'done',`${code?`Failed with code ${code}`:'Finished'} in ${Math.round((Date.now()-panel.started)/1000)}s${used?`, ${k(used.in)} tokens in and ${k(used.out)} out`:''}`)
-   resolve({code})
+   // To the engine 2 means the limit for the day, and jcode also ends with 2 when it does not know an option.
+   resolve({code:code===2?1:code})
   }
   proc.on('close',finish)
   proc.on('error',()=>{panel.lines.push('\u2717 Could not start jcode. Is it installed and on PATH?');missing=true;finish(1)})

@@ -346,7 +346,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  let pending='',paste=false
  function receive(chunk){
  if(chunk.includes('\x03')){
- line=pending='';paste=false;submit('/stop',{focus:chatTarget()});draw();return
+ line=pending=note='';paste=false;submit('/stop',{focus:chatTarget()});draw();return
  }
  pending+=chunk
  while(pending){
