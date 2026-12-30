@@ -86,14 +86,15 @@ export async function converse(panels,room,list,turns,send=work){
 export function discuss(panels,room,text,send=work){
  post(room,'You',text)
  const named=mentions(panels,text), list=named.length?named:members(panels).filter(p=>p.quota!==0&&!p.chief&&!p.tucked)
- if(room.talking){room.next=list;return Promise.resolve('queued')}
+ if(room.talking){room.next=[...new Set([...room.next??[],...list])];return Promise.resolve('queued')}
  return converse(panels,room,list,list.length*rounds(list),send)
 }
 export function stopRoom(panels,room){
  if(!room.talking)return false
  room.run++;room.talking=false;delete room.next
  const speaker=panels.get(room.speaker)
- if(speaker)stopAgent(panels,speaker)
+ // Messages from the user wait there too, and they still count.
+ if(speaker){const next=speaker.queued;stopAgent(panels,speaker);speaker.queued=next}
  return true
 }
 export function roomRows(panels,room,width){

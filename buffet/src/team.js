@@ -8,7 +8,8 @@ import {record} from './log.js'
 import {EFFORTS,SPEEDS,runsOn,validModel} from './models.js'
 import {collect,withNews} from './room.js'
 import {get} from './settings.js'
-const BLOCK=/```delegate[^\S\n]*\n([\s\S]*?)```/g
+// The block ends at a fence that starts or ends its line. One inside a task's own text does neither, because JSON writes a line break as \n.
+const BLOCK=/```delegate[^\S\n]*\n([\s\S]*?)(?:^[^\S\n]*```|```[^\S\n]*$)/gm
 const aliases={claude:'claude',anthropic:'claude',codex:'openai',openai:'openai',gpt:'openai'}
 export const providerOf=word=>Object.hasOwn(aliases,String(word).toLowerCase())?aliases[String(word).toLowerCase()]:undefined
 export const usageName=provider=>provider==='openai'?'Codex':provider==='claude'?'Claude':KEY_PROVIDERS[provider]?.label??provider
@@ -81,7 +82,7 @@ export function parseTasks(text,subs){
  }
  return {tasks,errors}
 }
-export const said=lines=>lines.filter(l=>!/^[⚙✗■❯→←] ?/u.test(l)).join('\n').trim()
+export const said=lines=>lines.filter(l=>!/^(?:❯|[⚙✗■→←] ?.*$)/u.test(l)).join('\n').trim()
 // Why a turn failed. An error jcode explained tells more than a command that failed or the line about its exit code.
 export const failure=lines=>{const bad=lines.filter(l=>l.startsWith('✗'));return (bad.findLast(l=>!/^✗ (jcode exited|\S+ failed$)/.test(l))??bad.at(-1))?.slice(2)}
 const short=text=>{const line=text.replace(/\s+/g,' ');return line.length>90?line.slice(0,89)+'…':line}
@@ -119,19 +120,20 @@ ${task}`),{show:`❯ ${parent.id}: ${task.replace(/\s+/g,' ')}`})
 export async function talk(panels,panel,text,send=work,{show=`❯ ${text}`,by='You'}={}){
  const run=panel.run=(panel.run??0)+1
  let prompt=text
- // Moving to another plan starts a new conversation, so do that before choosing what to send.
- send.before?.(panel)
  if(by==='You')record('You','user',`to ${panel.id}: ${text}`)
  for(const s of subsOf(panels,panel.id))s.reported=false
  for(let round=0;;round++){
+ // Moving to another plan starts a new conversation, so do that before choosing what to send.
+ send.before?.(panel)
  const subs=panel.parent?[]:subsOf(panels,panel.id), roster=JSON.stringify([panel.job,get('handout'),...subs.map(s=>[s.id,s.provider,s.job,runsOn(s),ownFolder(s)])])
  const setup=!panel.parent&&panel.briefed!==roster
  const from=panel.lines.length
  await panel.ending
  if(panel.run!==run)return -1
+ const seen=panel.seen
  prompt=withNews(panels,panel,prompt)
  const code=await send(panel,setup?`${brief(panel,subs)}\n\n${prompt}`:prompt,{show})
- if(code!==0)return code
+ if(code!==0){panel.seen=seen;return code}
  // A sub agent that is stopped after its turn has finished all the same.
  if(panel.run!==run)return panel.parent?0:-1
  collect(panels,panel,from,send)
