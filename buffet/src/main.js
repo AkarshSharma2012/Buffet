@@ -27,7 +27,7 @@ import {drain,restoreQueue,switchQueue} from './queue.js'
 import {sharing} from './share.js'
 import {localKey} from './github.js'
 config.share=sharing(home,config)
-import {undo} from './undo.js'
+import {receipt,undo} from './undo.js'
 import {paid} from './router.js'
 import {addSub,busy,closePanel,findPanel,message,openPanel,providerOf,restoreSubs,settings,stopAgent,subsOf,usageName} from './team.js'
 import {discuss,newRoom,stopRoom} from './room.js'
@@ -60,7 +60,7 @@ for(const id of Array.isArray(config.closed)?config.closed:[])if(panels.has(id))
 import {COMMANDS,aim} from './commands.js'
 import {endAll} from './chat.js'
 let active
-process.on('exit',()=>{endAll([...panels.values(),...control.helpers].map(p=>p.proc??p.closing));writeState();if(writing||unsaved)saveConfig()})
+process.on('exit',()=>{active?.abort();endAll([...panels.values(),...control.helpers].map(p=>p.proc??p.closing));writeState();if(writing||unsaved)saveConfig()})
 const say=text=>{queue.lines.push(text);queue.status=text}
 // Builds and reviews write to queue.lines, so everything there also reaches the log.
 queue.lines.push=(...texts)=>{for(const text of texts)record('Buffet','info',text);return Array.prototype.push.apply(queue.lines,texts)}
@@ -164,11 +164,13 @@ function close(panel,sure){
 }
 // Returns text to put on the prompt line when there is a next step, such as choosing an effort.
 function submit(line,{focus,by}={}){
+  // Back on the prompt line, so what was typed is not lost. A click on Chief opens it, and Enter then sends this.
+  if(!line.startsWith('/')&&!open().length){fail('Every agent is closed. /open all brings them back');return line}
   if(panels.get(focus)?.room&&!line.startsWith('/'))return talkToTeam(line)
   if(panels.get(focus)?.room&&line==='/stop'&&room.talking){stopRoom(panels,room);return say('Stopped the team chat')}
   const agent=panels.get(focus)?.provider?panels.get(focus):open()[0]
   if(!line.startsWith('/')){
-    if(!agent)return fail('Every agent is closed. /open all brings them back')
+    if(agent.tasked==='Review')return fail(`${agent.id} only shows a review. Write to another agent`)
     if(agent.chief){chief.tell(line);return hint(chief.queue.length?'The Chief is busy. Your message is next in line. Ctrl-C stops it':'')}
     hint(busy(agent)?`${agent.id} is busy. Your message is next in line. Ctrl-C stops it`:'')
     message(panels,agent,line,send).catch(()=>say(`${agent.id} could not take that message`))
@@ -338,6 +340,8 @@ function submit(line,{focus,by}={}){
   }
   const stopping=/^\/stop (\S+)$/.exec(line)
   if(stopping&&panels.get(findPanel(panels,stopping[1]))?.room)return stopRoom(panels,room)?say('Stopped the team chat'):fail('The team chat is quiet')
+  // The panel of a review only shows it. The review itself is part of the build.
+  if(active&&(stopping?panels.get(findPanel(panels,stopping[1])):line==='/stop'&&agent)?.tasked==='Review'){active.abort();return say('Stopping build...')}
   if(stopping&&panels.get(findPanel(panels,stopping[1]))?.provider!=null){
     const p=panels.get(findPanel(panels,stopping[1]))
     if(!p.chief)return stopAgent(panels,p)?say(`Stopped ${p.id}`):fail(`${p.id} is not doing anything`)
@@ -349,9 +353,10 @@ function submit(line,{focus,by}={}){
       chief.clear();const side=control.stopSide()
       if(stopAgent(panels,agent)||side)return say('Stopped the Chief. Tasks on the board go on. /pause holds them')
       const running=board.tasks.filter(t=>t.status==='running').map(t=>t.id)
-      if(running.length)return say(`The Chief is not doing anything. ${running.join(', ')} still running: /pause ${running[0]} stops it`)
+      if(running.length&&!room.talking)return say(`The Chief is not doing anything. ${running.join(', ')} still running: /pause ${running[0]} stops it`)
     }
-    if(agent&&stopAgent(panels,agent))return say(`Stopped ${agent.id}`)
+    if(agent&&!stopping&&room.speaker!==agent.id&&stopAgent(panels,agent))return say(`Stopped ${agent.id}`)
+    if(stopRoom(panels,room))return say('Stopped the team chat')
     if(active){active.abort();return say('Stopping build...')}
     return say('Nothing is running')
   }
@@ -377,12 +382,17 @@ function submit(line,{focus,by}={}){
     else message(panels,agent,text,send).catch(()=>say(`${agent.id} could not take that message`))
     return hint(`${agent.id} is using the ${skill.name} skill`)
   }
-  if(!resume&&!revert&&!post&&!remote&&!build)return fail(known?`Use it like this: ${known.name} ${known.args}`:`Unknown command ${line.split(' ')[0]}. Type / to see commands`)
+  if(!resume&&!revert&&!post&&!remote&&!build){
+    fail(known?`Use it like this: ${known.name} ${known.args}`:`Unknown command ${line.split(' ')[0]}. Type / to see commands`)
+    // Back on the prompt line, because it may be a long message that starts with a path.
+    return line
+  }
   if(active)return say('A build is running. /stop cancels it')
   // The list says how many builds may still start, so without it none can.
   if(queue.blocked&&!revert)return fail('Builds are off, because the list of waiting pull requests could not be read')
   if(!config.repo)return say('Set a repo first: /repo OWNER/NAME')
   if(resume&&!queue.reviews?.size)return say('No reviews to resume in this session')
+  if(revert&&!fs.existsSync(receipt(home,config.repo,revert[1])))return fail(`Buffet did not merge #${revert[1]} on this computer, so it cannot undo it`)
   // Builds need every account, so bring closed ones back.
   for(const a of config.accounts)if(panels.get(a.id).closed)openPanel(panels,panels.get(a.id))
   active=new AbortController()
