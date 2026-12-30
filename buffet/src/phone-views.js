@@ -21,8 +21,8 @@ export const oneLine=text=>text.replace(/\s+/g,' ').trim().slice(0,160).replace(
 function lastSaid({lines}){
  for(const l of lines.slice(-150).reverse()){
   const row=/^[⚙→←].*$/.test(l)?'':String(l).split('\n').find(r=>r.trim()&&!/^\s*```/.test(r))
-  // An answer that begins with such a sign has a space in front, and it is still no mark here.
-  if(row)return /^\s/.test(l)?own(oneLine(row)):oneLine(row)
+  // Only the first sign of a line is a mark. One further on belongs to the answer, so it gets a space here too.
+  if(row)return own(l)===l?own(oneLine(row)):oneLine(row)
  }
  return ''
 }

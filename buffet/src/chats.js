@@ -113,7 +113,7 @@ export function openChats(home,project,sessions=path.join(process.env.JCODE_HOME
  // The Chief opens the Chief's chats, and the other agents each other's.
  const fits=(p,c)=>(c.agent==='Chief')===!!p.chief
  const forAgent=p=>list().filter(c=>fits(p,c)&&c.session!==p.session)
- const any=p=>{if(!forAgent(p).length)finish();return forAgent(p).length>0}
+ const any=(p,held=new Set())=>{const left=()=>forAgent(p).some(c=>!held.has(c.session));return left()||(finish(),left())}
  // Returns the chat, or a text that says why not.
  function resume(p,name){
   const find=()=>forAgent(p).find(c=>[nameOf(c.session),c.session].includes(name.toLowerCase()))

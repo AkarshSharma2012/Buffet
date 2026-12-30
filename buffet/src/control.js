@@ -63,7 +63,7 @@ export function newControl(app){
    }
    rest=rest.trim()
    if(!rest)return fail('Say what to do, such as /task p1 large Fix the login page')
-   const t=addTask(board,{title:rest.length>60?rest.slice(0,59)+'…':rest,text:rest,...opts})
+   const t=addTask(board,{title:rest.length>60?rest.slice(0,59).replace(/(?<=^[^]{30,})\s+\S*$/,'')+'…':rest,text:rest,...opts})
    return done(`Added ${t.id}. ${board.paused?'The board is paused. /go starts it':opts.agent?`${opts.agent} does it${busy(panels.get(opts.agent))?' when it is free':''}`:'Buffet gives it to the best free agent'}`)
   },
   move:text=>{

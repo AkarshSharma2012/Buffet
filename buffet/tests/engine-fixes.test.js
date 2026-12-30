@@ -247,8 +247,10 @@ test('a plan where every step names all earlier ones does not freeze the screen'
  s.engine.plan([{title:'Next goal',task:'y',after:['E26']}]);const at=performance.now();s.engine.pump();assert.ok(performance.now()-at<500)
 })
 test('jcode that ends with code 2 has failed. To Buffet that number means the limit for the day',async()=>{
- const p={id:'B1',provider:'claude',model:'claude-opus-5-6',lines:[]}, proc=Object.assign(new EventEmitter(),{stdout:new EventEmitter(),kill(){}})
- const over=chat(p,'hi',{spawnFn:()=>proc,cwd:'.'});await nap(5);proc.emit('close',2);assert.equal(await over,1)
+ const p={id:'B1',provider:'claude',model:'claude-opus-5-6',lines:[]}, ends=async code=>{const proc=Object.assign(new EventEmitter(),{stdout:new EventEmitter(),kill(){}}), over=chat(p,'hi',{spawnFn:()=>proc,cwd:'.'});await nap(5);proc.emit('close',code);return over}
+ assert.equal(await ends(2),1)
+ // Something else ended it halfway, so there is no code. That is no answer either.
+ assert.equal(await ends(null),1);assert.match(p.lines.at(-1),/^✗ /);assert.equal(await ends(0),0)
  // The board gives up after a few tries instead of starting it forever.
  let turns=0;const s=setup(()=>{turns++;return 1});s.engine.plan([{title:'tidy',task:'x'}]);s.engine.pump();await wait(()=>{s.engine.pump();return s.t('E1').status==='failed'},'it never gave up');assert.ok(turns<5,`${turns} turns`)
 })
@@ -259,4 +261,8 @@ test('a task that was held or moved while it ran has no end and no result yet',a
 test('what the Chief said keeps its place in the chat, also when it begins with one of the signs of Buffet',async()=>{
  const s=setup(p=>{parseEvent(p,JSON.stringify({type:'text_delta',text:'→ first the tests\n```commands\n/go\n```'}));p.reply=null;return 0});s.chief.tell('What comes first?')
  await wait(()=>s.log.length&&!s.p('Chief').proc&&s.p('Chief').lines.some(l=>/first the tests$/.test(l)),'no answer');assert.deepEqual(s.p('Chief').lines.filter(l=>/first the tests/.test(l)),[' → first the tests'])
+})
+test('the short title of a long task ends with a whole word',()=>{
+ const s=setup(never);s.cmd('/task Write a note about the new login page and why the old one had to go last week');assert.equal(s.t('E1').title,'Write a note about the new login page and why the old one…')
+ s.cmd(`/task Read https://example.com/${'x'.repeat(80)}`);assert.equal(s.t('E2').title.length,60)
 })
