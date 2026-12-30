@@ -112,7 +112,7 @@ function NewTask() {
   const ok = await run(split === 'many' ? `/swarm ${text.trim()}` : ['/task', first && 'p1', who && `@${who}`, text.trim()].filter(Boolean).join(' '))
   setWait(false); if (ok) shut()
  }}>
-  <Field area value={text} onChange={(text: string) => fill({text})} label="What needs doing?" placeholder="What needs doing?" autoFocus />
+  <Field area value={text} onChange={(text: string) => fill({text})} label="What needs doing?" placeholder="What needs doing?" autoFocus={!text} />
   <Segments label="How" options={[{id: 'one', name: 'One task'}, {id: 'many', name: 'Split it up'}]} value={split} onChange={(split: string) => fill({split})} />
   {split === 'one' ? <Group className="mt-0!"><Row title="Who" side={who || 'Whoever is free'} go onClick={() => deeper({kind: 'whom'})} /><Row title="Do it first" toggle><Switch checked={first} ariaLabel="Do it first" onCheckedChange={(first: boolean) => fill({first})} /></Row></Group>
    : <p className="px-1 text-[14px] leading-5 text-muted-foreground">The Chief splits the goal, and extra agents work on the parts at the same time.</p>}
