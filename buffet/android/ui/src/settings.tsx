@@ -1,0 +1,26 @@
+// The phone's own connection, and Buffet's settings on the computer.
+import {useEffect, useState} from 'react'
+import {Monitor} from 'lucide-react'
+import {Switch} from '@/components/motion/switch'
+import {Empty, Group, Row, Screen, Wait, nice} from './parts'
+import {back, change, sheet, useApp, type Any} from './store'
+
+export const VERSION = '1.7'
+// How the computer's own screen looks matters least on a phone.
+const LAST = ['Graphs', 'Screen']
+function Toggle({o}: Any) {
+ // Shows the change at once. The next answer from the computer has the last word.
+ const [mine, setMine] = useState<boolean | null>(null)
+ useEffect(() => setMine(null), [o.on])
+ return <Switch checked={mine ?? o.on} ariaLabel={o.name} onCheckedChange={(c: boolean) => {setMine(c); change(o.key, {value: c ? 'on' : 'off'}).then(ok => {if (!ok) setMine(null)})}} />
+}
+export function Settings() {
+ const {views, about, offline, base} = useApp('views', 'about', 'offline', 'base'), v = views.Settings, groups = [...new Set<string>(v?.settings.map((o: Any) => o.group) ?? [])].sort((a, b) => LAST.indexOf(a) - LAST.indexOf(b))
+ return <Screen title="Settings" onBack={back}>
+  <Group title="Computer"><Row icon={<Monitor className="size-[22px]" strokeWidth={1.75} />} title={about.computer || 'My computer'} sub={offline ? 'Not connected' : 'Connected'} go onClick={() => sheet({kind: offline === 'refused' ? 'removed' : 'computer'})} /></Group>
+  {v ? groups.map(g => <Group key={g} title={LAST.includes(g) ? `${g} on the computer` : g}>{v.settings.filter((o: Any) => o.group === g).map((o: Any) => o.type === 'switch'
+   ? <Row key={o.key} lines title={o.name} sub={o.desc}><Toggle o={o} /></Row>
+   : <Row key={o.key} title={o.name} side={<span className={o.changed ? 'text-foreground' : ''}>{nice(o.value)}</span>} go onClick={() => sheet({kind: 'setting', id: o.key})} />)}</Group>) : base && !base.views ? <Empty title="Update Buffet on your computer" /> : <div className="mt-7"><Wait rows={6} /></div>}
+  <p className="pt-8 text-center text-[13px] text-faint">Buffet Remote {VERSION}</p>
+ </Screen>
+}
