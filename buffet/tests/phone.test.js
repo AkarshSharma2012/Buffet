@@ -83,6 +83,9 @@ assert.deepEqual((await c.ask({op:'state',view:'constructor'})).view,{name:'cons
  await c.ask({op:'set',key:'slots',by:-1});assert.equal(await slots(),'4')
  for(const wrong of [{key:'slots',value:'lots'},{key:'nothing',by:1},{key:'__proto__',value:1}])assert.equal((await c.ask({op:'set',...wrong})).failed,true)
  assert.equal(await slots(),'4');await c.ask({op:'set',key:'slots',value:'reset'});assert.equal(await slots(),was)}
+// A phone says which alerts it wants, and that is kept.
+assert.deepEqual(await c.ask({op:'alerts',calls:true,updates:'x'}),{calls:true,updates:false})
+assert.deepEqual(JSON.parse(readFileSync(home+'/phones.json')).phones[0].alerts,{calls:true,updates:false})
 for(const bad of ['','{}','null','{"id":"x","box":"AAAA"}',{id:mine.id,box:'AAAA'},{...old,box:old.box.slice(0,-8)+'AAAAAAA='},'x'.repeat(300000)])assert.notEqual(await raw(phones,bad).then(r=>r.status,()=>0),200)
 assert.equal((await fetch(`http://127.0.0.1:${phones.port()}/buffet`)).status,403)
 await phones.stop()
