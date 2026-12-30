@@ -129,8 +129,10 @@ function Composer({id, busy, focus, model}: {id: string, busy: boolean, focus: b
   return () => {live = false}
  }, [text, id])
  const send = (what = text) => {if (!what.trim()) return; draft(id, ''); setIdeas([]); back.current = -1; say(id, what)}
- function take(c: Any) {
-  if (c.put) draft(id, text.replace(/@[^\s@]*$/, c.put))
+ function take(c: Any, enter = false) {
+  // Enter after a whole command runs it when nothing has to follow, as in the terminal version.
+  if (enter && !c.put && c.name === text.trim().toLowerCase() && /^\[/.test(c.args ?? '')) send(c.name)
+  else if (c.put) draft(id, text.replace(/@[^\s@]*$/, c.put))
   else if (c.run || !c.args) send(c.name)
   else draft(id, `${c.name} `)
   t.current?.focus()
@@ -149,7 +151,7 @@ function Composer({id, busy, focus, model}: {id: string, busy: boolean, focus: b
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {e.preventDefault(); return setAt((at + (e.key === 'ArrowDown' ? 1 : ideas.length - 1)) % ideas.length)}
       if (e.key === 'Tab') {e.preventDefault(); const c = ideas[at]; return c.put ? take(c) : draft(id, c.name + (c.args ? ' ' : ''))}
       if (e.key === 'Escape') {e.preventDefault(); return setIdeas([])}
-      if (e.key === 'Enter' && !e.shiftKey && (ideas[at].put || at || !text.trim().includes(' ') || ideas[at].run && ideas[at].name.toLowerCase().startsWith(text.trim().toLowerCase()))) {e.preventDefault(); return take(ideas[at])}
+      if (e.key === 'Enter' && !e.shiftKey && (ideas[at].put || at || !text.trim().includes(' ') || ideas[at].run && ideas[at].name.toLowerCase().startsWith(text.trim().toLowerCase()))) {e.preventDefault(); return take(ideas[at], true)}
      }
      if (e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); send()}
      // The arrow up in an empty field brings back what you wrote before.
