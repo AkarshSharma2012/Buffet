@@ -10,7 +10,7 @@ function Log({v}: Any) {
  // The computer also notes that something came from this phone, right before what it was.
  const list = useMemo(() => v.events.filter((e: Any) => !(e.id === 'You' && /^from [^:]+$/.test(e.text))).reverse(), [v])
  if (!list.length) return <Empty title="Nothing yet" />
- return <ol className="grid gap-px">{list.map((e: Any, k: number) => {
+ return <ol className="glass grid gap-px rounded-[20px] bg-card px-4 py-2">{list.map((e: Any, k: number) => {
   const Icon = ICON[e.kind] ?? Info, bad = e.kind === 'fail', minute = e.t.slice(0, 5)
   return <li key={v.events.length - k} className="flex gap-3 py-2 text-[15px] leading-[21px]">
    <Icon aria-hidden className={cn('mt-0.5 size-[17px] shrink-0 text-faint', bad && 'text-foreground')} strokeWidth={bad ? 2.25 : 1.75} />

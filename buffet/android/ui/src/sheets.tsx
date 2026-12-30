@@ -130,8 +130,8 @@ function NewTask() {
 function More({children}: {children: ReactNode}) {
  const inner = useRef<HTMLDivElement>(null), [open, setOpen] = useState(false), [long, setLong] = useState(false)
  useLayoutEffect(() => setLong(inner.current.offsetHeight > 250), [children])
- return <div className="relative mb-3 overflow-hidden rounded-2xl bg-card" style={long && !open ? {maxHeight: 216} : undefined}><div ref={inner}>{children}</div>
-  {long && !open && <button type="button" onClick={() => setOpen(true)} className="absolute inset-x-0 bottom-0 flex h-20 items-end justify-center bg-linear-to-t from-card from-45% to-transparent pb-2.5 text-[14.5px] font-semibold">Show all</button>}</div>
+ return <div className="relative mb-3 overflow-hidden rounded-2xl bg-card" style={long && !open ? {maxHeight: 216} : undefined}><div className={cn(long && !open && '[mask-image:linear-gradient(#000_110px,#0000_172px)]')}><div ref={inner}>{children}</div></div>
+  {long && !open && <button type="button" onClick={() => setOpen(true)} className="absolute inset-x-0 bottom-0 flex h-20 items-end justify-center pb-2.5 text-[14.5px] font-semibold">Show all</button>}</div>
 }
 function Task({id}: Any) {
  const {base, views} = useApp('base', 'views'), t = base?.tasks.find((x: Any) => x.id === id), more = views.Tasks?.task?.id === id ? views.Tasks.task : null

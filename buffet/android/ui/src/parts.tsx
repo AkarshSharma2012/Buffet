@@ -83,15 +83,15 @@ export function Face({a, busy, state, size = 40}: Any) {
 export function Ring({pct = 0, size = 22, width = 2.5, label, children}: Any) {
  const calm = useReducedMotion(), r = (size - width) / 2, round = 2 * Math.PI * r, full = Math.max(0, Math.min(100, pct)) / 100, side = children ? `min(100%,${grown(size)})` : size
  return <span className="relative grid shrink-0 place-items-center" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} style={{width: side, aspectRatio: 1}}>
-  <svg viewBox={`0 0 ${size} ${size}`} className="size-full -rotate-90" fill="none" strokeWidth={width}>
+  <svg viewBox={`0 0 ${size} ${size}`} className="size-full -rotate-90 overflow-visible" fill="none" strokeWidth={width}>
    <circle cx={size / 2} cy={size / 2} r={r} stroke="var(--track)" />
-   {full > 0 && <motion.circle cx={size / 2} cy={size / 2} r={r} stroke="#fff" strokeLinecap="round" strokeDasharray={round} initial={{strokeDashoffset: round}} animate={{strokeDashoffset: round * (1 - full)}} transition={{duration: calm ? 0 : .9, ease: EASE}} />}
+   {full > 0 && <motion.circle cx={size / 2} cy={size / 2} r={r} stroke="#fff" style={{filter: size > 40 ? 'drop-shadow(0 0 5px #fff6)' : undefined}} strokeLinecap="round" strokeDasharray={round} initial={{strokeDashoffset: round}} animate={{strokeDashoffset: round * (1 - full)}} transition={{duration: calm ? 0 : .9, ease: EASE}} />}
   </svg>
   {children && <span className="absolute">{children}</span>}
  </span>
 }
-export const Bar = ({pct, label, className}: Any) => <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className={cn('h-1 overflow-hidden rounded-full bg-track', className)}>
- <motion.div className="h-full rounded-full bg-white" initial={{width: 0}} animate={{width: `${Math.max(0, Math.min(100, pct))}%`}} transition={{duration: useReducedMotion() ? 0 : .8, ease: EASE}} /></div>
+export const Bar = ({pct, label, className}: Any) => <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className={cn('h-1 rounded-full bg-track', className)}>
+ <motion.div className="h-full rounded-full bg-white shadow-[0_0_10px_#fff8]" initial={{width: 0}} animate={{width: `${Math.max(0, Math.min(100, pct))}%`}} transition={{duration: useReducedMotion() ? 0 : .8, ease: EASE}} /></div>
 export function Mark({t}: {t: Any}) {
  if (t.status === 'running') return <span aria-hidden className="shrink-0"><Ring pct={Math.max(4, t.pct || 0)} /></span>
  return <span role="img" aria-label={t.status} className={cn('grid size-[22px] shrink-0 place-items-center rounded-full', t.status === 'failed' ? 'bg-white text-black' : t.status === 'done' ? 'bg-track text-foreground' : 'border-[1.5px] border-[#5a5a5a] text-muted-foreground')}>
@@ -111,7 +111,7 @@ export function Segments({options, value, onChange, label, className}: Any) {
 /* Lists: rows on a card, a hairline between them */
 export const Group = ({title, side, note, children, className}: Any) => <section className={cn('mt-(--gap) first:mt-0', className)}>
  {(title || side) && <div className="flex min-h-5 items-end justify-between gap-3 px-4 pb-2 text-[13.5px] text-muted-foreground ink"><h2 className="min-w-0 truncate font-medium">{title}</h2>{side}</div>}
- <div className="rows overflow-hidden rounded-2xl glass bg-card">{children}</div>
+ <div className="rows overflow-hidden rounded-[20px] glass bg-card">{children}</div>
  {note && <p className="px-4 pt-2 text-[12.5px] leading-[17px] text-faint ink">{note}</p>}
 </section>
 // With `toggle` the whole row works the switch in it.
@@ -140,7 +140,7 @@ export function Act({title, sure, run, icon, sub}: Any) {
 // Without the marks of Markdown, for one line of an answer.
 export const strip = (text: string) => text.replace(/\*\*|`/g, '').replace(/(^|\s)(#{1,6}|[-*>]) (?=\S)/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
 export const Empty = ({title, children}: Any) => <div className="px-8 pt-24 text-center"><p className="text-[17px] font-semibold">{title}</p>{children && <div className="mt-1.5 text-[15px] text-muted-foreground">{children}</div>}</div>
-export const Wait = ({rows = 4}: {rows?: number}) => <div aria-label="Loading" className="rows overflow-hidden rounded-2xl glass bg-card">{Array.from({length: rows}, (_, k) => <div key={k} className="flex h-[66px] items-center gap-3 px-4" style={{'--inset': '68px'} as CSSProperties}><i className="size-10 rounded-full bg-raised" /><span className="grid flex-1 gap-2"><i className="h-3 w-1/3 animate-pulse rounded-full bg-raised" /><i className="h-2.5 w-2/3 animate-pulse rounded-full bg-raised" /></span></div>)}</div>
+export const Wait = ({rows = 4}: {rows?: number}) => <div aria-label="Loading" className="rows overflow-hidden rounded-[20px] glass bg-card">{Array.from({length: rows}, (_, k) => <div key={k} className="flex h-[66px] items-center gap-3 px-4" style={{'--inset': '68px'} as CSSProperties}><i className="size-10 rounded-full bg-raised" /><span className="grid flex-1 gap-2"><i className="h-3 w-1/3 animate-pulse rounded-full bg-raised" /><i className="h-2.5 w-2/3 animate-pulse rounded-full bg-raised" /></span></div>)}</div>
 
 // Takes the place of the line under a title for as long as the computer is out of reach.
 export const Reconnecting = () => <Shimmer>Reconnecting</Shimmer>

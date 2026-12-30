@@ -35,8 +35,10 @@
 }
 @utility tab{&:not([hidden]){animation:enter .22s var(--ease-out)}}
 @keyframes enter{0%{transform:translateY(7px)}}
+/* The cards of a tab arrive one after another. */
+@layer base{.tab:not([hidden]) section{animation:enter .5s var(--ease-out) backwards;&:nth-of-type(2){animation-duration:.62s}&:nth-of-type(n+3){animation-duration:.74s}}}
 /* Frosted glass over the moving sky: its characters melt into soft light. */
-@utility glass{backdrop-filter:blur(9px) saturate(0) brightness(1.4);box-shadow:inset 0 0 0 1px #ffffff12}
+@utility glass{backdrop-filter:blur(9px) saturate(0) brightness(1.4);background-image:linear-gradient(170deg,#ffffff12,#fff0 42%);box-shadow:inset 0 0 0 1px #ffffff0f,inset 0 1px 0 #ffffff24,0 10px 30px -14px #000}
 /* Words that stand on the sky itself. */
 @utility ink{text-shadow:0 0 2px #000,0 0 4px #000,0 0 9px #000}
 /* The light that sweeps over what an agent does. The window and the text in it move against each other. */
