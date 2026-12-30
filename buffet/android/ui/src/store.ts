@@ -13,7 +13,7 @@ const fresh = () => ({
  tab: 'agents' as Tab, pages: [] as Page[], sheets: [] as Sheet[], feed: 'Log', chart: '', range: undefined as string | undefined, only: '',
  base: null as Any, views: {} as Record<string, Any>, chats: {} as Record<string, Chat>, read: {} as Record<string, string>,
  offline: '', about: {} as Any,
- drafts: {} as Record<string, string>, form: {} as Any, ideas: [] as Any[], sent: {} as Record<string, {text: string, done: number}>, sending: ''
+ drafts: {} as Record<string, string>, form: {} as Any, ideas: [] as Any[], sent: {} as Record<string, {text: string, done: number, had: number}>, sending: ''
 })
 export const s = fresh()
 let version = 0, on = false, polling = false, again = false, timer: Any, bridge: Any, told: string | null = null, said = '', asking = 0, refused = 0
@@ -37,7 +37,7 @@ export function close() {on = false; clearTimeout(timer); pill.dismiss()}
 // Buffet also explains keys, clicks and commands, which nobody needs here.
 const KEYS = /\b(Ctrl-|Esc|Enter|F2|[Cc]lick|[Pp]anel)|(^|\s)\/[a-z]/
 export function clean(text = '') {
- const all = text.split(/(?<=[.?!])\s+/), kept = all.filter(t => !KEYS.test(t)), out = (kept.length ? kept : all).join(' ')
+ const all = text.split(/(?<=[.?!])\s+/), kept = all.filter(t => /^Unknown command/.test(t) || !KEYS.test(t)), out = (kept.length ? kept : all).join(' ')
  return out.replace(/^([^.?!]+)\.$/, '$1').trim()
 }
 export function toast(text: string, bad?: boolean) {
@@ -52,7 +52,7 @@ function wants(): Want[] {
  const page = s.pages.at(-1), sheet = s.sheets.at(-1)
  if (page?.kind === 'settings') return [{agent: null, view: 'Settings'}]
  if (page) return [{agent: page.id, view: 'Map'}]
- if (s.tab === 'tasks') return [{agent: null, view: 'Tasks', only: sheet?.kind === 'task' ? sheet.id : undefined}]
+ if (s.tab === 'tasks') return [{agent: null, view: 'Tasks', only: s.sheets.find(x => x.kind === 'task')?.id}]
  if (s.tab === 'activity') return [{agent: null, view: s.feed}]
  if (s.tab === 'usage') return [{agent: null, view: 'Usage'}, {agent: null, view: 'Graphs', range: s.range, only: s.only}]
  return [{agent: null, view: 'Map'}]
@@ -83,12 +83,12 @@ export async function poll() {
 }
 function take(r: Any, began: number) {
  const more: Partial<typeof s> = {}, page = s.pages.at(-1), id = r.chat?.id
- if (r !== s.base) more.base = r
+ if (r !== s.base && !(r.view && !r.chat && s.views[r.view.name] === r.view)) more.base = r
  if (r.view && s.views[r.view.name] !== r.view) more.views = {...s.views, [r.view.name]: r.view}
  if (id && r !== s.base) more.chats = {...s.chats, [id]: keep(s.chats[id], r.chat)}
- // Once the computer has the message, it is in the chat and the copy shown meanwhile can go.
+ // Once the computer has the message, it is in the chat and the copy shown meanwhile can go. The same words may be in there from before.
  const mine = s.sent[id]
- if (mine?.done && began >= mine.done && (arrived(r.chat, mine.text) || began - mine.done > 8000)) {more.sent = {...s.sent}; delete more.sent[id]}
+ if (mine) {const n = copies(r.chat, mine.text); if (n > mine.had || (mine.done && began >= mine.done && (n || began - mine.done > 8000))) {more.sent = {...s.sent}; delete more.sent[id]}}
  // What was there before the app opened, and what is on the screen, counts as read.
  const read: Record<string, string> = {}, seen = (who: string, last: string) => {if (last !== undefined && s.read[who] !== last && (s.read[who] === undefined || page?.id === who)) read[who] = last}
  if (r.view?.name === 'Map') for (const a of r.view.agents) seen(a.id, a.last)
@@ -100,20 +100,28 @@ function take(r: Any, began: number) {
  if (Object.keys(more).length) set(more)
 }
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim()
-const arrived = (chat: Any, text: string) => [...chat.next, ...(chat.lines ?? []).slice(-40).filter((l: string) => l[0] === '❯'), ...(chat.posts ?? []).slice(-20).filter((p: Any) => p.from === 'You').map((p: Any) => p.text)].some(l => flat(l.replace(/^❯\s*/, '')).startsWith(flat(text).slice(0, 80)))
-function keep(old: Chat | undefined, now: Any): Chat {
- const lines: string[] = now.lines ?? []
- return {...now, lines, start: old ? old.start + fell(old.lines, lines) : 0}
+const copies = (chat: Any, text: string) => !chat ? 0 : [...chat.next, ...(chat.lines ?? []).slice(-LINES).filter((l: string) => l[0] === '❯'), ...(chat.posts ?? []).filter((p: Any) => p.from === 'You').map((p: Any) => p.text)].filter(l => flat(l.replace(/^❯\s*/, '')).startsWith(flat(text).slice(0, 80))).length
+// The computer sends the last 150 lines. Older ones that were already here stay, so nothing moves away from someone who reads them.
+export const LINES = 150
+export function keep(old: Chat | undefined, now: Any): Chat {
+ let lines: string[] = now.lines ?? [], start = 0
+ if (old) {
+  const gone = fell(old.lines, lines)
+  start = old.start + gone
+  if (gone && lines.length >= LINES && gone < old.lines.length) {start = old.start; lines = [...old.lines.slice(0, gone), ...lines]}
+  if (lines.length > 600) {start += lines.length - 400; lines = lines.slice(-400)}
+ }
+ return {...now, lines, start}
 }
 // How many lines went off the top since last time. The last one of before may have been growing still.
 export function fell(was: string[], now: string[]) {
- const end = was.length - 1
- for (let k = 0; k <= end; k++) {
-  let at = k
-  while (at < end && at - k < now.length && was[at] === now[at - k]) at++
-  if (at === end && at - k < now.length) return k
+ let best = 0, at = was.length
+ for (let k = 0; k < was.length; k++) {
+  let n = 0
+  while (k + n < was.length && n < now.length && was[k + n] === now[n]) n++
+  if (n > best) {best = n; at = k}
  }
- return was.length
+ return !best && was.length === 1 && now.length ? 0 : at
 }
 function found() {
  refused = 0
@@ -150,19 +158,30 @@ export async function change(key: string, value: Any) {
  await poll()
  return !r.error && !r.failed
 }
-// The same choices as on Buffet's own prompt line. Nothing when the computer cannot be reached.
-export const offer = async (text: string, agent = lead()): Promise<Any[] | undefined> => (await call('suggest', {agent, text})).list
+// The same choices as on Buffet's own prompt line. Nothing when the computer cannot be reached, or when a newer question took its place:
+// they go one at a time and only the newest waits, or on a slow line every key would stand in a queue.
+let looking = false, next: ((go: boolean) => void) | null = null
+export async function offer(text: string, agent = lead()): Promise<Any[] | undefined> {
+ if (looking) {next?.(false); if (!await new Promise<boolean>(go => {next = go})) return undefined}
+ looking = true
+ const r = await call('suggest', {agent, text}), go = next
+ next = null
+ if (go) go(true); else looking = false
+ return r.list
+}
 export const stop = (id: string) => run(id === 'Chief' ? '/stop' : `/stop ${id}`, id)
 export async function submit(id: string, text = s.drafts[id] ?? '') {
  text = text.trim()
  if (!text || s.sending) return
  if (local(text, id)) return
  const command = text.startsWith('/')
- write(id, ''); set({sending: id, ...command ? {} : {sent: {...s.sent, [id]: {text, done: 0}}}})
+ write(id, ''); set({sending: id, ...command ? {} : {sent: {...s.sent, [id]: {text, done: 0, had: copies(s.chats[id], text)}}}})
  const r = await say(text, id)
  if (command || !r.ok) toast(r.hint, !r.ok)
  const sent = {...s.sent}
- if (!r.ok) {delete sent[id]; if (!s.drafts[id]) write(id, text)} else if (sent[id]) sent[id] = {text, done: r.at}
+ // What did not arrive goes back into the field, in front of what was typed since.
+ if (!r.ok) {delete sent[id]; const typed = s.drafts[id]; if (!typed) write(id, text); else if (!command) write(id, `${text}\n${typed}`)}
+ else if (sent[id]) sent[id] = {...sent[id], done: r.at}
  set({sending: '', sent})
  // A new agent still needs an effort and a job, and its sheet has both.
  const added = r.ok && /^\/add /i.test(text) && /^Added (\S+)/.exec(r.hint)?.[1]

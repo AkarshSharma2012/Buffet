@@ -202,7 +202,7 @@ export function BottomSheet({
             >
               {/* Buffet: the whole top drags, not only the handle, and it is wide enough for a thumb. */}
               <div
-                onPointerDown={(event) => dragControls.start(event)}
+                onPointerDown={(event) => {if ((sheetRef.current?.getBoundingClientRect().bottom ?? 0) < innerHeight + 1) dragControls.start(event)}}
                 className={cn("shrink-0 cursor-grab touch-none px-4 pt-2 active:cursor-grabbing", header ? "pb-3" : "pb-4", TOUCH_GESTURE_CONTENT_CLASS)}
               >
                 <div className="mx-auto mb-2 h-[5px] w-9 rounded-full bg-track" />

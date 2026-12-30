@@ -19,7 +19,7 @@ export function Settings() {
  return <Screen title="Settings" onBack={back}>
   <Group title="Computer"><Row icon={<Monitor className="size-[22px]" strokeWidth={1.75} />} title={about.computer || 'My computer'} sub={offline ? 'Not connected' : 'Connected'} go onClick={() => sheet({kind: offline === 'refused' ? 'removed' : 'computer'})} /></Group>
   {v ? groups.map(g => <Group key={g} title={LAST.includes(g) ? `${g} on the computer` : g}>{v.settings.filter((o: Any) => o.group === g).map((o: Any) => o.type === 'switch'
-   ? <Row key={o.key} lines title={o.name} sub={o.desc}><Toggle o={o} /></Row>
+   ? <Row key={o.key} lines title={o.name} sub={o.desc} toggle><Toggle o={o} /></Row>
    : <Row key={o.key} title={o.name} side={<span className={o.changed ? 'text-foreground' : ''}>{nice(o.value)}</span>} go onClick={() => sheet({kind: 'setting', id: o.key})} />)}</Group>) : base && !base.views ? <Empty title="Update Buffet on your computer" /> : <div className="mt-7"><Wait rows={6} /></div>}
   <p className="pt-8 text-center text-[13px] text-faint">Buffet Remote {VERSION}</p>
  </Screen>

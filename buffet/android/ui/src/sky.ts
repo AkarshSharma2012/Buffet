@@ -66,15 +66,15 @@ export function night(canvas: HTMLCanvasElement) {
  return {run(on: boolean) {canvas.hidden = !on; g.go(on)}}
 }
 
-/* The sun over the first card. More agents at work means more flares. */
+/* The sun over the first card. More agents at work means more flares. It makes room for the line that ends at `text`. */
 export function sun(canvas: HTMLCanvasElement) {
- let busy = 0, loops: Loop[] = [], stars: Star[] = [], wait = pick(3, 8), heat = 0
+ let busy = 0, text = 0, loops: Loop[] = [], stars: Star[] = [], wait = pick(3, 8), heat = 0
  const g = grid(canvas, () => [Math.min(innerWidth, 460), canvas.parentElement.offsetHeight || 120], (g, dt) => {
   // The title and the line under it are on the left.
   twinkle(g, 0, (x, y) => x > g.cols * .6 || y < g.rows * .3)
   heat += ((busy ? 1 : .35) - heat) * Math.min(1, dt * 1.5)
   // Heights count 1.5 because characters are taller than wide. Its middle is on the card's edge.
-  const {t, rows, cols} = g, R = 9.5, cx = cols - 13, cy = rows + 1.2, near = (x: number) => Math.min(1, Math.max(0, (x - cols * .5) / 7))
+  const {t, rows, cols} = g, R = 9.5, end = text / canvas.offsetWidth * cols, cx = Math.min(cols - 4, Math.max(cols - 13, end + R)), cy = rows + 1.2, from = Math.max(cols * .5, end - 2), near = (x: number) => Math.min(1, Math.max(0, (x - from) / 7))
   for (let y = 0; y < rows; y++) for (let x = Math.max(0, Math.floor(cx - R * 3.4)); x < cols; x++) {
    const dx = x - cx, dy = (y - cy) * 1.5, d = Math.hypot(dx, dy) / R, a = Math.atan2(dy, dx)
    const churn = Math.sin(x * .55 + t * .7) * Math.sin(y * .8 - t * .5) + Math.sin((x + y) * .31 + t * .4), rays = 1 + .5 * Math.sin(a * 9 + t * .35) + .35 * Math.sin(a * 23 - t * .6)
@@ -93,5 +93,5 @@ export function sun(canvas: HTMLCanvasElement) {
   if ((wait -= dt) < 0) {wait = pick(7, 16); const v = pick(26, 40); stars.push({x: -2, y: rows * pick(.05, .4), vx: v, vy: v * pick(.1, .2), tail: pick(12, 24)})}
   stars = shoot(g, stars, dt)
  }, () => {loops = [{at: -1.9, wide: .3, high: .7, age: 2, life: 9}]; stars = []; wait = 99; heat = 1})
- return {run(on: boolean, n: number) {busy = n; g.go(on)}, stop: g.stop}
+ return {run(on: boolean, n: number, end: number) {busy = n; text = end; g.go(on)}, stop: g.stop}
 }

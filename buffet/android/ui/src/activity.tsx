@@ -14,7 +14,7 @@ function Log({v}: Any) {
   const Icon = ICON[e.kind] ?? Info, bad = e.kind === 'fail', minute = e.t.slice(0, 5)
   return <li key={v.events.length - k} className="flex gap-3 px-1 py-2 text-[15px] leading-[21px]">
    <Icon aria-hidden className={cn('mt-0.5 size-[17px] shrink-0 text-faint', bad && 'text-foreground')} strokeWidth={bad ? 2.25 : 1.75} />
-   <p className={cn('line-clamp-3 min-w-0 flex-1 break-words', bad ? 'text-foreground' : 'text-muted-foreground')}><b className="font-medium text-foreground">{e.id}</b> {e.kind === 'tool' ? doing(e.text).text.replace(/^./, c => c.toLowerCase()) : e.text}</p>
+   <p dir="auto" className={cn('line-clamp-3 min-w-0 flex-1 text-left', bad ? 'text-foreground' : 'text-muted-foreground')}><b className="font-medium text-foreground">{e.id}</b> {e.kind === 'tool' ? doing(e.text).text.replace(/^./, c => c.toLowerCase()) : e.text}</p>
    <time className="shrink-0 pt-px font-mono text-[12px] text-faint tabular-nums">{minute === list[k - 1]?.t.slice(0, 5) ? '' : minute}</time></li>
  })}</ol>
 }
