@@ -16,14 +16,14 @@ import {taskNow} from './live.js'
 import {record} from './log.js'
 import {color} from './render.js'
 import {qrLines} from './qr.js'
-import {phoneView} from './phone-views.js'
+import {oneLine,phoneView} from './phone-views.js'
 import {suggest} from './commands.js'
 import {newAway} from './away.js'
 import {isRelay,newCloud,setUp} from './cloud.js'
 import {set,show,step} from './settings.js'
 export const PORT=8770
 const PAGE='https://akarshsharma2012.github.io/Buffet/', INK='38;5;16;48;5;231'
-const MOST=200000, LINES=150, LONG=6000, VALID=600000, TRIES=50, LATE=60000
+const MOST=200000, LINES=150, POSTS=100, LONG=6000, VALID=600000, TRIES=50, LATE=60000
 // No I, L, O or U, because they look like others. The slow key below makes 8 of them
 // too many to try while a code is valid, and after that knowing one is worth nothing.
 const LETTERS='ABCDEFGHJKMNPQRSTVWXYZ0123456789'
@@ -77,6 +77,8 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  const cut=text=>text.length>LONG?`${text.slice(0,LONG)}\n(cut short)`:text
  function state({agent,have,view,range,only}){
   const agents=[...panels.values()].filter(p=>p.provider&&!p.closed), on=agents.find(p=>p.id===agent)??agents[0], all=overall(board,forecast,engine.lanes())
+  // The team chat is no agent. Agents still write there while its panel is closed.
+  const room=panels.get('Chat'), newest=room?.posts.at(-1)
   const out={
    // What the app checks before it offers views, suggestions and settings.
    views:true,view:view?phoneView(app,String(view),{range,only},now()):undefined,
@@ -86,7 +88,11 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
    progress:all.total?{done:all.done,total:all.total,pct:Math.round(all.pct),left:all.ms>0&&!board.paused?span(all.ms):''}:null,
    agents:agents.map(p=>({id:p.id,chief:!!p.chief,parent:p.parent??null,provider:p.provider,plan:usageName(p.provider),model:runsOn(p),job:p.job??'',busy:busy(p)||!!p.syncing,task:p.task??'',quota:p.quota??null,effort:p.effort??'auto'})),
    tasks:board.tasks.slice(-60).map(t=>({id:t.id,title:t.title,status:t.status,agent:t.agent??'',priority:t.priority,note:t.note??'',pct:t.status==='running'?Math.round(taskNow(app,t.id)?.pct??0):null})),
-   chat:on?{id:on.id,lines:on.lines.slice(-LINES).map(l=>cut(String(l))),next:(on.queued??[]).concat(on.chief?app.chief.queue.map(m=>m.show):[]).filter(m=>typeof m==='string'&&m).map(cut),
+   // Posts are never taken away, so the app can tell from the count how many are new.
+   room:newest?{id:'Chat',talking:!!room.talking,speaker:room.speaker??'',last:oneLine(`${newest.from}: ${newest.text}`),count:room.posts.length}:null,
+   // The app sends null while no chat is open, which keeps the answer small.
+   chat:agent===null?null:agent==='Chat'&&room?{id:'Chat',posts:room.posts.slice(-POSTS).map(({from,text,t})=>({from,text:cut(String(text)),t:new Date(t).toTimeString().slice(0,5)})),next:[],
+    doing:room.talking?room.speaker?`${room.speaker} is writing`:'talking':''}:on?{id:on.id,lines:on.lines.slice(-LINES).map(l=>cut(String(l))),next:(on.queued??[]).concat(on.chief?app.chief.queue.map(m=>m.show):[]).filter(m=>typeof m==='string'&&m).map(cut),
     doing:on.syncing||(on.thinking&&on.proc?'thinking':busy(on)?'working':'')}:null}
   const mark=createHash('sha256').update(JSON.stringify(out)).digest('base64')
   return mark===have?{same:true}:{...out,mark}
@@ -97,11 +103,21 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   text=text.replace(/^\/\S+/,c=>c.toLowerCase())
   if(HERE.test(text))return {hint:`${text.split(' ')[0]} only works on the computer`,failed:true}
   const p=panels.get(agent)
-  if(!p?.provider||p.closed)return {hint:`${agent} is not open any more`,failed:true}
+  let focus=agent
+  // /open is the way back when this agent or all of them are closed, so it needs nobody who is open.
+  if(!/^\/open(\s|$)/.test(text)){
+   if(p?.room){
+    const first=[...panels.values()].find(p=>p.provider&&!p.closed)
+    if(!first)return {hint:'Every agent is closed',failed:true}
+    // Without a name it would stop the Chief when the discussion has just ended.
+    if(text==='/stop')text='/stop Chat'
+    if(text.startsWith('/'))focus=first.id
+   }else if(!p?.provider||p.closed)return {hint:`${agent} is not open any more`,failed:true}
+  }
   record('You','info',`from ${phone.name}`)
   queue.failed=false
   // Commands that take long go on by themselves, and their result shows up as the next hint.
-  await Promise.race([submit(text,{focus:p.id}),new Promise(done=>setTimeout(done,1500).unref())])
+  await Promise.race([submit(text,{focus}),new Promise(done=>setTimeout(done,1500).unref())])
   return {hint:queue.status??'',failed:!!queue.failed}
  }
  // The same choices the prompt offers, without what only works on the computer.
