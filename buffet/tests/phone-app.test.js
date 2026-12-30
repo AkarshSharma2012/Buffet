@@ -125,7 +125,7 @@ test('an older app gets the same as before, with only the new names added',async
  const {look,board,room}=await buffet(t), names=(o,...fresh)=>Object.keys(o).filter(k=>!fresh.includes(k)).join(' ')
  addTask(board,{title:'Fix login'});post(room,'You','hi')
  const old=await look('Chief',{range:'',only:'A1',have:null})
- assert.equal(names(old,'room'),'views away project hint paused progress agents tasks chat mark')
+ assert.equal(names(old,'room','alerts'),'views away project hint paused progress agents tasks chat mark')
  assert.equal(names(old.agents[0]),'id chief parent provider plan model job busy task quota effort');assert.equal(names(old.tasks[0]),'id title status agent priority note pct')
  assert.equal(names(old.chat,'talk','from'),'id lines next doing');assert.deepEqual(old.chat.lines,['❯ hello','Hi there'])
  const {view}=await look('Chief',{view:'Map'});assert.equal(names(view),'name agents');assert.equal(names(view.agents[0],'folder','last'),'id text time active warn effort speed link')
