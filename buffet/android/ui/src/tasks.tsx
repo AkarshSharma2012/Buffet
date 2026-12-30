@@ -11,12 +11,12 @@ const number = (t: Any) => Number(t.id.slice(1))
 export const and = (list: string[]) => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`
 export function about(t: Any, waits: Any) {
  if (t.status === 'running') return `${t.agent}, ${t.pct || 0}%`
- if (t.status === 'failed') return (t.note || '').replace(/^bash /, '').split(': ')[0] || (t.agent ? `Failed on ${t.agent}` : 'Failed')
+ if (t.status === 'failed') return (t.note || '').replace(/^bash /, '').replace(/( failed): [^]*$/, '$1') || (t.agent ? `Failed on ${t.agent}` : 'Failed')
  if (t.status === 'waiting') return waits?.[t.id] ? `After ${and(waits[t.id])}` : cap([t.agent && `For ${t.agent}`, t.priority === 1 && 'first'].filter(Boolean).join(', ')) || t.note
  return t.agent
 }
-const One = ({t, waits}: Any) => <motion.div layout="position" transition={{duration: .3, ease: EASE}} style={{'--inset': '50px'} as Any}>
- <Row lines onClick={() => sheet({kind: 'task', id: t.id})} icon={<span className="self-start"><Mark t={t} /></span>} title={<span className={cn(t.status === 'done' && 'text-muted-foreground')}>{t.title}</span>} sub={about(t, waits)} side={<span className="self-start font-mono text-[12.5px] text-faint">{t.id}</span>} /></motion.div>
+const One = ({t, waits, sub = about(t, waits)}: Any) => <motion.div layout="position" transition={{duration: .3, ease: EASE}} style={{'--inset': '50px'} as Any}>
+ <Row lines onClick={() => sheet({kind: 'task', id: t.id})} icon={<span className={cn(sub && 'self-start')}><Mark t={t} /></span>} title={<span className={cn(t.status === 'done' && 'text-muted-foreground')}>{t.title}</span>} sub={sub} side={<span className="font-mono text-[12.5px] text-faint">{t.id}</span>} /></motion.div>
 export function Tasks() {
  const {base, views} = useApp('base', 'views'), [open, setOpen] = useState(false), tasks: Any[] = base?.tasks ?? [], p = base?.progress, waits = views.Tasks?.waits, done = tasks.filter(t => t.status === 'done').sort((a, b) => number(b) - number(a)), rest = tasks.some(t => t.status !== 'done')
  return <Screen title="Tasks" sub={!base ? '' : !tasks.length ? '' : [`${p?.done ?? done.length} of ${p?.total ?? tasks.length} done`, base.paused ? 'on hold' : p?.left && `about ${p.left} left`].filter(Boolean).join(', ')}

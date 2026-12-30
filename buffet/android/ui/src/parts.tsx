@@ -127,16 +127,18 @@ export function Row({icon, title, sub, side, go, checked, lines, inset, toggle, 
 }
 // A row that does something at once, and shows that it is on it. `sure` asks for a second tap first.
 export function Act({title, sure, run, icon, sub}: Any) {
- const [now, setNow] = useState(''), here = useRef(true), timer = useRef<Any>(null), asked = useRef(0)
+ const [now, setNow] = useState(''), here = useRef(true), timer = useRef<Any>(null), asked = useRef(0), ended = useRef(0)
  useEffect(() => {here.current = true; return () => {here.current = false; clearTimeout(timer.current)}}, [])
  return <Row icon={icon} lines={now === 'ask'} title={now === 'ask' ? sure : title} sub={sub} disabled={now === 'wait'} aria-live="polite" side={now === 'wait' ? orb('working') : now === 'ask' ? 'Tap again' : null} className={cn(now === 'ask' && 'bg-white text-black [&_*]:text-black!')} onClick={async () => {
   // The second tap of a quick double one is not a yes.
-  if (now === 'ask' && performance.now() - asked.current < 700) return
+  if (now === 'ask' && performance.now() - asked.current < 700 || performance.now() - ended.current < 500) return
   clearTimeout(timer.current)
   if (sure && now !== 'ask') {setNow('ask'); asked.current = performance.now(); buzz('key'); timer.current = setTimeout(() => setNow(''), 4000); return}
-  setNow('wait'); await run(); if (here.current) setNow('')
+  setNow('wait'); await run(); ended.current = performance.now(); if (here.current) setNow('')
  }} />
 }
+// Without the marks of Markdown, for one line of an answer.
+export const strip = (text: string) => text.replace(/\*\*|`/g, '').replace(/(^|\s)(#{1,6}|[-*>]) (?=\S)/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
 export const Empty = ({title, children}: Any) => <div className="px-8 pt-24 text-center"><p className="text-[17px] font-semibold">{title}</p>{children && <div className="mt-1.5 text-[15px] text-muted-foreground">{children}</div>}</div>
 export const Wait = ({rows = 4}: {rows?: number}) => <div aria-label="Loading" className="rows overflow-hidden rounded-2xl bg-card">{Array.from({length: rows}, (_, k) => <div key={k} className="flex h-[66px] items-center gap-3 px-4" style={{'--inset': '68px'} as CSSProperties}><i className="size-10 rounded-full bg-raised" /><span className="grid flex-1 gap-2"><i className="h-3 w-1/3 animate-pulse rounded-full bg-raised" /><i className="h-2.5 w-2/3 animate-pulse rounded-full bg-raised" /></span></div>)}</div>
 

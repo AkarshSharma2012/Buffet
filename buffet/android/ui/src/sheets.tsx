@@ -21,7 +21,7 @@ function Agent({id, fresh}: Any) {
  if (!a) return <div className="grid h-60 place-items-center">{orb('connecting', 32)}</div>
  const pick = (title: string, word: string, now: string, more?: Any) => () => deeper({kind: 'pick', title, cmd: `/${word} ${id} `, now, agent: id, ...more}), waiting = /to bring over$/.test(i.text ?? '')
  // Its chat goes with it. An older Buffet does not say that it refused, only why.
- const gone = async (command: string) => {const still = asked(), r = await say(command), ok = r.ok && !/ has work that is not |^Could not /.test(r.hint); toast(r.hint, !ok); if (ok) set({pages: s.pages.at(-1)?.id === id ? [] : s.pages, sheets: still() ? [] : s.sheets})}
+ const gone = async (command: string) => {const still = asked(), r = await say(command), ok = r.ok && !/ has work that is not |^Could not /.test(r.hint); toast(r.hint, !ok); if (ok && !/^Removing /.test(r.hint)) set({pages: s.pages.at(-1)?.id === id ? [] : s.pages, sheets: still() ? [] : s.sheets})}
  return <>
   <div className="flex items-center gap-3.5 px-1 pb-1"><Face a={a} busy={a.busy} state={doing(i.text).orb} size={52} /><div className="min-w-0"><h2 className="truncate text-[20px] leading-6 font-semibold tracking-tight">{[id, a.job].filter(Boolean).join(' ')}</h2>
    <p className="truncate pt-0.5 text-[14.5px] text-muted-foreground">{a.plan}{a.quota == null ? '' : `, ${a.quota}% left`}</p></div></div>
@@ -61,7 +61,7 @@ function Choose({cmd, end = '', now = '', agent, search, none, then}: Any) {
   toast(r.hint, !r.ok)
   if (!r.ok || !still()) return
   const added = then === 'agent' && /^Added (\S+)/.exec(r.hint)?.[1]
-  if (added) sheet({kind: 'agent', id: added, fresh: true}); else if (cmd === '/resume ') shut(); else shallower()
+  if (added) sheet({kind: 'agent', id: added, fresh: true}); else if (/^\/(resume|open) $/.test(cmd)) shut(); else shallower()
  }
  return <>
   {search && <Field value={find} onChange={setFind} label="Search" placeholder="Search" />}
@@ -101,7 +101,7 @@ function Say({cmd, label, button, text = '', line, empty, agent}: Any) {
   if (!ok || !still()) return
   if (cmd === '/discuss ' && s.base?.room !== undefined) openChat('Chat'); else if (/^\/(merge|race) /.test(cmd)) openChat('Chief'); else if (cmd.startsWith('/job')) shallower(); else shut()
  }}>
-  <Field area={!line} value={value} onChange={setValue} label={label} placeholder={label} autoFocus autoCapitalize={line ? 'none' : undefined} />
+  <Field area={!line} value={value} onChange={(v: string) => {setValue(v); const top = s.sheets.at(-1); if (top?.kind === 'say') top.text = v}} label={label} placeholder={label} autoFocus autoCapitalize={line ? 'none' : undefined} />
   <Big type="submit" disabled={wait || (!empty && !value.trim())}>{wait ? orb('working') : button}</Big></form>
 }
 // The form lives in the store, because choosing an agent for it is a sheet of its own.
@@ -117,7 +117,7 @@ function NewTask() {
   const still = asked(), ok = await run(split === 'many' ? `/swarm ${text.trim()}` : ['/task', first && 'p1', who && `@${who}`, text.trim()].filter(Boolean).join(' '))
   setWait(false); if (ok && still()) shut()
  }}>
-  <Field area value={text} onChange={(text: string) => fill({text})} label="What needs doing?" placeholder="What needs doing?" autoFocus={!text} />
+  <Field area value={text} onChange={(text: string) => fill({text})} label="What needs doing?" placeholder="What needs doing?" autoFocus={!text} className="[@media(max-height:520px)]:h-[68px]" />
   <Segments label="How" options={[{id: 'one', name: 'One task'}, {id: 'many', name: 'Split it up'}]} value={split} onChange={(split: string) => fill({split})} />
   {split === 'one' ? <Group className="mt-0!"><Row title="Who" side={who || 'Whoever is free'} disabled={wait} go onClick={() => deeper({kind: 'whom'})} /><Row title="Do it first" toggle><Switch checked={first} ariaLabel="Do it first" onCheckedChange={(first: boolean) => fill({first})} /></Row></Group>
    : <p className="px-1 text-[14px] leading-5 text-muted-foreground">The Chief splits the goal, and extra agents work on the parts at the same time.</p>}
@@ -136,17 +136,16 @@ function Task({id}: Any) {
  const {base, views} = useApp('base', 'views'), t = base?.tasks.find((x: Any) => x.id === id), more = views.Tasks?.task?.id === id ? views.Tasks.task : null
  useEffect(() => {if (base && !t && s.sheets.at(-1)?.id === id) shut()}, [!t])
  if (!t) return null
- const is = (...list: string[]) => list.includes(t.status), text = more?.text && plain(more.text) !== plain(t.title) ? more.text : ''
+ const is = (...list: string[]) => list.includes(t.status), full = plain(more?.text ?? ''), short = full.length < 220 && full.startsWith(t.title.replace(/…$/, '')), text = short ? '' : more?.text ?? ''
  return <>
-  <div className="flex gap-3 px-1 pb-4"><span className="pt-0.5"><Mark t={t} /></span><div className="min-w-0"><h2 dir="auto" className="text-left text-[18px] leading-6 font-semibold">{t.title}</h2><p className="pt-1 text-[14.5px] text-muted-foreground">{[id, is('failed') ? t.agent : status(t, views.Tasks?.waits), more?.took && `took ${more.took}`].filter(Boolean).join(', ')}</p></div></div>
+  <div className="flex gap-3 px-1 pb-4"><span className="pt-0.5"><Mark t={t} /></span><div className="min-w-0"><h2 dir="auto" className="text-left text-[18px] leading-6 font-semibold">{short ? full : t.title}</h2><p className="pt-1 text-[14.5px] text-muted-foreground">{[id, is('failed') ? t.agent : status(t, views.Tasks?.waits), more?.took && `took ${more.took}`].filter(Boolean).join(', ')}</p></div></div>
   {is('failed') && t.note && <p className="mb-3 flex gap-2.5 rounded-2xl bg-card px-4 py-3 text-[14.5px] leading-5"><span className="min-w-0">{t.note.replace(/^bash /, '')}</span></p>}
   {(text || more?.result) && <More><div className="grid grid-cols-1 gap-4 px-4 py-3.5">{text && <Prose text={text} />}{more.result && <div>{text && <p className="pb-1.5 text-[13px] text-faint">Result</p>}<Prose text={more.result} /></div>}</div></More>}
   <Group>
-   {is('paused') && <Act title="Continue" run={() => run(`/go ${id}`)} />}
-   {is('failed', 'done') && <Act title="Run again" run={() => run(`/retry ${id}`)} />}
+   {/* One row, so a second tap on it never lands on something else. */}
+   <Act title={is('paused') ? 'Continue' : is('failed', 'done') ? 'Run again' : 'Hold'} run={() => run(`${is('paused') ? '/go' : is('failed', 'done') ? '/retry' : '/pause'} ${id}`)} />
    {is('waiting', 'paused') && t.priority !== 1 && <Act title="Do it first" run={() => run(`/priority ${id} 1`)} />}
    {!is('done') && <Row title="Assigned to" side={t.agent || 'Nobody yet'} go onClick={() => deeper({kind: 'pick', title: 'Assign to', cmd: `/move ${id} `, now: t.agent})} />}
-   {is('running', 'waiting') && <Act title="Hold" run={() => run(`/pause ${id}`)} />}
    {base.agents.some((a: Any) => a.id === t.agent) && <Row title={`Open ${t.agent}`} go onClick={() => openChat(t.agent)} />}
    {!is('running') && <Act title="Delete task" sure={`Delete ${id}?`} run={() => run(`/drop ${id}`)} />}
   </Group></>

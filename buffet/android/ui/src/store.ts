@@ -176,17 +176,22 @@ export async function offer(text: string, agent = lead()): Promise<Any[] | undef
  return r.list
 }
 // A stop also drops the messages that wait behind the running one. They go back into the field, so nothing that was typed is lost.
+let halting = ''
 export async function stop(id: string) {
- const look = async () => {const {chat} = await call('state', {agent: id}); return chat?.id === id ? chat : null}, had = s.pages.at(-1)?.id === id ? s.chats[id] : await look()
- const ok = await run(id === 'Chief' ? '/stop' : `/stop ${id}`, id), now = had?.next.length ? await look() : null
+ if (halting === id) return false
+ halting = id
+ const look = async () => {const {chat} = await call('state', {agent: id}); return chat?.id === id ? chat : null}, had = s.pages.at(-1)?.id === id && !s.sent[id] && s.chats[id] || await look()
+ const ok = await run(id === 'Chief' ? '/stop' : `/stop ${id}`, id), now = had?.next.length ? await look() ?? (ok && {...had, next: []}) : null
  const dropped = now ? had.next.map((m: string) => m.replace(/^❯\s*/, '')).filter((m: string) => copies(now, m) < copies(had, m)) : []
  if (dropped.length) write(id, [...dropped, s.drafts[id]].filter(Boolean).join('\n'))
+ halting = ''
  return ok
 }
 export async function submit(id: string, text = s.drafts[id] ?? '') {
  text = text.trim()
  if (!text || s.sending) return
  if (local(text, id)) return
+ if (/^\/stop$/i.test(text)) {write(id, ''); stop(id); return}
  const command = text.startsWith('/')
  // How often the same words are in a chat that was not read yet, nobody knows.
  const before = s.sent[id] ?? [], had = s.chats[id] ? copies(s.chats[id], text) + before.filter(m => flat(m.text).startsWith(flat(text).slice(0, 80))).length : Infinity, one = {key: ++count, text, done: 0, had}

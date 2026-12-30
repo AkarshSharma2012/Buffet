@@ -22,6 +22,8 @@ function rows(chat: Chat): Line[] {
   const step = mark === '⚙' ? {text: rest} : mark === '✗' && /^\S+ failed$/.test(rest) && last?.steps ? {text: rest, bad: true} : null
   if (step && last?.steps) {if (step.bad) last.steps[last.steps.length - 1].bad = true; else last.steps.push(step)}
   else if (step) out.push({key, kind: 'steps', text: '', steps: [step]})
+  // A turn in the team chat, not something the person wrote.
+  else if (line === '❯ Team chat') out.push({key, kind: 'notice', text: 'In the team chat'})
   else out.push(KIND[mark] ? {key, kind: KIND[mark], text: rest} : {key, kind: 'text', text: line})
  })
  return out
@@ -51,9 +53,10 @@ export const ChatPage = memo(function ChatPage({id}: {id: string}) {
  // Whose words these are, for those who cannot see on which side they stand.
  const speaker = (r: Line, before?: Line) => r.kind === 'you' ? before?.kind !== 'you' && <h2 className="sr-only">You</h2> : id !== 'Chat' && (!before || before.kind === 'you') && <h2 className="sr-only">{id}</h2>
  const {base, chats, views, sent, offline} = useApp('base', 'chats', 'views', 'sent', 'offline'), room = id === 'Chat', a = room ? null : base?.agents.find((x: Any) => x.id === id), i = views.Map?.agents.find((x: Any) => x.id === id), chat = chats[id], here = !base || room || a, mine = here ? sent[id] : undefined, latest = mine?.at(-1)?.key
- const every = useMemo(() => chat ? rows(chat) : [], [chat]), list = useDeferredValue(every, every.slice(-20)), late = useDeferredValue(mine), busy = room ? !!base?.room?.talking : !!a?.busy, now = here && chat?.doing && doing(room || !i?.active ? chat.doing : i.text)
- // A message leaves the ones on their way in the same moment as it comes into the chat, which is drawn a little later.
- const going = list === every ? mine : late ?? mine
+ const every = useMemo(() => chat ? rows(chat) : [], [chat]), list = useDeferredValue(every, every.slice(-20)), busy = room ? !!base?.room?.talking : !!a?.busy, now = here && chat?.doing && doing(room || !i?.active ? chat.doing : i.text)
+ // The chat is drawn a little later. Until then those on their way and next in line stay too, so a message never goes missing in between.
+ const kept = useRef<Any>(null), {going, line} = list === every || !kept.current ? {going: mine, line: chat?.next ?? []} : kept.current
+ useLayoutEffect(() => {kept.current = {going, line}})
  const box = useRef<HTMLElement>(null), stick = useRef(true), [away, setAway] = useState(false), known = useRef(0)
  // Rows that were there when the chat opened stay still. Only new ones move in.
  const newest = chat ? chat.start + chat.lines.length : 0
@@ -77,10 +80,10 @@ export const ChatPage = memo(function ChatPage({id}: {id: string}) {
      {!chat || (!list.length && every.length) ? <div className="m-auto">{orb('breathing', 64)}</div> : <>
       {chat.lines.length >= LINES && <p className="pb-2 text-center text-[13px] text-faint">Older messages are on your computer</p>}
       {list.map((r, k) => <motion.div key={r.key} initial={chat.posts || r.kind === 'you' || Number(r.key) < known.current ? false : {opacity: 0, y: 10}} animate={{opacity: 1, y: 0}} transition={{duration: .32, ease: EASE}} className="min-w-0">{speaker(r, list[k - 1])}<Item r={r} live={busy && k === list.length - 1} /></motion.div>)}
-      {chat.next.map((m, k) => <You key={`n${k}`} text={m.replace(/^❯\s*/, '')} note="Next in line" />)}
-      {going?.map(m => <You key={m.key} text={m.text} note="Sending" />)}
+      {line.map((m: string, k: number) => <You key={`n${k}`} text={m.replace(/^❯\s*/, '')} note="Next in line" />)}
+      {going?.map((m: Any) => <You key={m.key} text={m.text} note="Sending" />)}
       {now && <div className="flex min-h-6 items-center gap-2.5 text-[14.5px]">{orb(now.orb)}<Shimmer>{now.text}</Shimmer>{i?.time && !room && <span className="shrink-0 text-faint tabular-nums">{i.time}</span>}</div>}
-      {!list.length && !chat.next.length && !going && !now && <div className="m-auto grid justify-items-center gap-4 pb-10 text-center">{!room && <Face a={a ?? {id}} size={64} />}<p className="max-w-60 text-[15px] text-muted-foreground">{room ? 'Say what the team should discuss' : a?.chief ? 'Tell the Chief what you want done. It hands the work out' : 'No messages yet'}</p></div>}
+      {!list.length && !line.length && !going && !now && <div className="m-auto grid justify-items-center gap-4 pb-10 text-center">{!room && <Face a={a ?? {id}} size={64} />}<p className="max-w-60 text-[15px] text-muted-foreground">{room ? 'Say what the team should discuss' : a?.chief ? 'Tell the Chief what you want done. It hands the work out' : 'No messages yet'}</p></div>}
      </>}
     </div>
    </main>
@@ -92,15 +95,15 @@ export const ChatPage = memo(function ChatPage({id}: {id: string}) {
 
 /* The field at the bottom */
 function Composer({id, busy}: {id: string, busy: boolean}) {
- const {drafts, sending} = useApp('drafts', 'sending'), text = drafts[id] ?? '', t = useRef<HTMLTextAreaElement>(null), sent = useRef(0), full = !!text.trim()
+ const {drafts, sending} = useApp('drafts', 'sending'), text = drafts[id] ?? '', t = useRef<HTMLTextAreaElement>(null), sent = useRef(0), halt = useRef(0), full = !!text.trim()
  useLayoutEffect(() => {const e = t.current; e.style.height = '44px'; e.style.height = `${Math.min(132, e.scrollHeight)}px`}, [text])
  return <footer className="relative shrink-0 px-3 pt-1.5 pb-3">
   <Ideas id={id} text={text} />
-  <form className="flex items-end gap-2" onSubmit={e => {e.preventDefault(); sent.current = performance.now(); submit(id)}}>
+  <form className="flex items-end gap-2" onSubmit={e => {e.preventDefault(); if (performance.now() - halt.current < 700) return; sent.current = performance.now(); submit(id)}}>
    <Round label="More" className="[&>span]:size-11" onClick={() => sheet({kind: 'new', chat: id})}><Plus /></Round>
    <div className="flex min-w-0 flex-1 items-end rounded-[22px] bg-card">
     <textarea id="text" ref={t} rows={1} dir="auto" value={text} onChange={e => write(id, e.target.value)} placeholder={id === 'Chat' ? 'Message the team' : `Message ${id}`} aria-label={id === 'Chat' ? 'Message the team' : `Message ${id}`} className="min-w-0 flex-1 touch-pan-y resize-none bg-transparent py-[11px] pr-2 pl-4 text-[16px] leading-[22px] outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-faint" />
-    <AnimatePresence initial={false} mode="popLayout">{/* Stop comes where Send was, so the second tap of a double one must not count. */(full || busy) && <motion.button key={full ? 'send' : 'stop'} id="ship" type={full ? 'submit' : 'button'} disabled={!!sending} data-stop={!full || undefined} aria-label={full ? 'Send' : 'Stop'} onClick={full ? undefined : () => {if (performance.now() - sent.current > 700) stop(id)}} initial={{scale: .4, opacity: 0}} animate={{scale: 1, opacity: 1}} exit={{scale: .4, opacity: 0}} transition={{type: 'spring', stiffness: 500, damping: 30}}
+    <AnimatePresence initial={false} mode="popLayout">{/* Stop comes where Send was and Send where Stop was, so the second tap of a double one must not count. */(full || busy) && <motion.button key={full ? 'send' : 'stop'} id="ship" type={full ? 'submit' : 'button'} disabled={!!sending} data-stop={!full || undefined} aria-label={full ? 'Send' : 'Stop'} onClick={full ? undefined : () => {if (performance.now() - sent.current > 700) {halt.current = performance.now(); stop(id)}}} initial={{scale: .4, opacity: 0}} animate={{scale: 1, opacity: 1}} exit={{scale: .4, opacity: 0}} transition={{type: 'spring', stiffness: 500, damping: 30}}
      className="group grid size-11 shrink-0 place-items-center"><span className={cn('grid size-8 place-items-center rounded-full transition-transform group-active:scale-90', full ? 'bg-white text-black' : 'bg-track')}>{full ? <ArrowUp className="size-[18px]" strokeWidth={2.5} /> : <Square className="size-3" fill="currentColor" />}</span></motion.button>}</AnimatePresence>
    </div>
   </form>
