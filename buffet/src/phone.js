@@ -157,8 +157,9 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   if(typeof box!=='string')throw Error()
   // A new phone has to be on the same network, so nobody on the internet can try codes.
   if(!far&&asks===2&&typeof pub==='string')return pair({pub,box})
-  // Another window may have typed /phone wifi while this one holds the tunnel.
-  const saved=load(), phone=saved.on&&(!far||saved.anywhere)&&saved.phones.find(p=>p.id===id)
+  const saved=load(), phone=saved.on&&saved.phones.find(p=>p.id===id)
+  // Another window may have typed /phone wifi while this one holds the tunnel. The phone is still paired, so this is no refusal.
+  if(far&&saved.on&&!saved.anywhere)throw Object.assign(Error('only on this network'),{status:503})
   if(!phone)throw Error('unknown phone')
   const key=Buffer.from(phone.key,'base64'), ask=unseal(key,`ask|${id}`,box)
   // The answer names the question it belongs to, so an old answer cannot be passed off as a new one.
@@ -186,7 +187,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
     for await(const chunk of req){n+=chunk.length;if(n>MOST)throw Error();parts.push(chunk)}
     const out=JSON.stringify(await handle(Buffer.concat(parts).toString('utf8'),far))
     res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'}).end(out)
-   }catch{res.writeHead(403,{connection:'close'}).end()}
+   }catch(error){res.writeHead(error.status??403,{connection:'close'}).end()}
   })
   made.requestTimeout=10000;made.headersTimeout=5000;made.maxConnections=30
   return made

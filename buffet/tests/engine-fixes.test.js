@@ -6,8 +6,8 @@ import {EventEmitter} from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {findTask,newBoard} from '../src/board.js'
-import {chat} from '../src/chat.js'
+import {findTask,newBoard,parsePlan} from '../src/board.js'
+import {chat,parseEvent} from '../src/chat.js'
 import {nameOf,openChats} from '../src/chats.js'
 import {newChief} from '../src/chief.js'
 import {saveMerged} from '../src/config.js'
@@ -17,8 +17,8 @@ import {newEngine} from '../src/engine.js'
 import {useFolders,work} from '../src/folders.js'
 import {newForecast,sample} from '../src/forecast.js'
 import {drain} from '../src/queue.js'
-import {discuss,newRoom,post,stopRoom} from '../src/room.js'
-import {addSub,message,stopAgent} from '../src/team.js'
+import {discuss,members,newRoom,post,stopRoom} from '../src/room.js'
+import {addSub,message,said,stopAgent} from '../src/team.js'
 const nap=ms=>new Promise(r=>setTimeout(r,ms)), never=()=>new Promise(()=>{}), temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'buffet-engine-'))
 const wait=async(ok,why)=>{for(const end=Date.now()+15000;Date.now()<end;await nap(5))if(ok())return;assert.fail(why)}
 const plan=tasks=>'Splitting it.\n```tasks\n'+JSON.stringify(tasks)+'\n```', over=/tasks you planned are over/
@@ -64,17 +64,20 @@ function hub(prs,main='a'){
  return {g:{api,ci:async()=>'passed'},merged,jobs:agent=>prs.map(({n})=>({pr:n,agent,title:'t',branch:'b',sha:'s',base:'a',file:'x.js',before:'',text:'1'}))}
 }
 // Waits 1.5 seconds for GitHub to update a branch, so it runs next to the other tests.
-async function resumed(prs,main){
+async function resumed(prs,main,early){
  const [a1,b1]=[['A1','openai'],['B1','claude']].map(([id,provider])=>({id,provider,left:30,lines:[]})), queue={id:'Queue',lines:[],waiting:new Map()}, home=temp()
  const panels=new Map([a1,b1,queue].map(p=>[p.id,p])), config={repo:'o/r',accounts:[a1,b1],limit:3,reviewers:2,budget:9}, budget={left:9}, {g,merged,jobs}=hub(prs,main)
  for(const job of jobs(a1))rememberReview(queue,job,budget,config.repo)
- let asked=0;const reviews=()=>{
-  const stop=new AbortController(), ask=async()=>{if(++asked===2&&main!=='a')stop.abort();return {approve:true,reason:'fine'}}
-  return resumeReviews({config,panels,signal:stop.signal,finish:ctx=>drain({...ctx,g,ask},home)})
+ // `early` stops while GitHub is still at it, and not in the second review.
+ let asked=0, stop, soon=early
+ const api=async p=>{const out=await g.api(p);if(soon&&/update-branch/.test(p)){soon=false;setTimeout(()=>stop.abort(),20)}return out}
+ const reviews=()=>{
+  stop=new AbortController();const ask=async()=>{if(++asked===2&&main!=='a'&&!early)stop.abort();return {approve:true,reason:'fine'}}
+  return resumeReviews({config,panels,signal:stop.signal,finish:ctx=>drain({...ctx,g:{...g,api},ask},home)})
  }
  await assert.rejects(reviews());await reviews();assert.deepEqual(merged,[15])
 }
-const reviewed=Promise.all([resumed([{n:12,state:'closed'},{n:15}],'a'),resumed([{n:15}],'moved')]);reviewed.catch(()=>{})
+const reviewed=Promise.all([resumed([{n:12,state:'closed'},{n:15}],'a'),resumed([{n:15}],'moved'),resumed([{n:15}],'moved',true)]);reviewed.catch(()=>{})
 
 test('an extra agent that just got another task is not deleted when its swarm ends',async()=>{
  const s=setup(async(p,text)=>p.chief?(over.test(text)?'Good.':plan([1,2,3].map(n=>({title:`Part ${n}`,task:'x',size:'small'})))):(await nap(20),s.panels.get(p.id)===p?'fixed':'my folder is gone'))
@@ -90,6 +93,15 @@ test('an orchestrator can hand out a task with a code block in it',async()=>{
  await message(s.panels,s.p('B1'),'update the readme',s.engine.send)
  assert.ok(s.log.find(l=>l.id==='B1.1')?.text.endsWith(task),'the whole task arrives')
  assert.deepEqual(s.p('B1').lines,['❯ update the readme','Over to B1.1.','→ B1.1 Readme','← B1.1 reported back','All done.'])
+})
+test('words behind the end of a block do not lose the work in it',async()=>{
+ for(const end of ['\n```\n',"``` I'll wait for the report.",'\n``` Then I check it.','```.']){
+  const s=setup((p,text)=>p.id==='B1.1'?'did it':/Reports from your sub agents/.test(text)?'All done.':'Over.\n```delegate\n[{"to":"B1.1","task":"Return ```json\\n{\\"a\\":1}``` only"}]'+end)
+  await message(s.panels,s.p('B1'),'go',s.engine.send);assert.ok(s.log.find(l=>l.id==='B1.1')?.text.endsWith('Return ```json\n{"a":1}``` only'),end)
+  assert.equal(parsePlan('Plan:\n```tasks\n[{"title":"One","task":"Do it"}]'+end).items.length,1,end)
+ }
+ // One without an end is not dropped in silence.
+ const s=setup((p,text)=>/had no end/.test(text)?'Again then.':'Over.\n```delegate\n[{"to":"B1.1","task":"half');await message(s.panels,s.p('B1'),'go',s.engine.send);assert.equal(s.p('B1').lines.at(-1),'Again then.')
 })
 test('two tasks that swap agents both go on, although each agent holds files of the other task',()=>inProject(async()=>{
  let slow=true;const s=setup(async(p,text,cwd)=>{fs.writeFileSync(path.join(cwd,`${p.task}-${p.id}.txt`),'x');if(slow)await never();return 'ok'},{folders:true})
@@ -133,6 +145,12 @@ test('stopping an agent while its files are copied starts no new turn',async()=>
   s.cmd('/task small job');await wait(()=>copied,'copies');const p=s.p(s.t('E1').agent);assert.ok(stopAgent(s.panels,p));copied()
   await wait(()=>!p.tasked,'ends');assert.equal(s.log.length,1);assert.equal(s.t('E1').status,'paused')
  }
+ // The same in the turn that sorts out a clash.
+ for(const out of ['ok',1]){
+  let turns=0, copied;const s=setup(()=>++turns===2?out:'ok',{after:p=>{p.waiting=turns<3;if(turns===2)return new Promise(r=>{copied=r})}})
+  s.cmd('/task small job');await wait(()=>copied,'copies');const p=s.p(s.t('E1').agent);stopAgent(s.panels,p);copied()
+  await wait(()=>!p.tasked,'ends');assert.deepEqual([s.log.length,s.t('E1').status],[2,'paused'])
+ }
 })
 test('an orchestrator that moves to the other plan between two rounds still knows its team',async()=>{
  const fill=used=>{const now=Date.now();s.forecast.samples={claude:[],openai:[]};for(const k of [3,2,1,0])for(const [name,n] of [['claude',used],['openai',10]])sample(s.forecast,name,[{name:'5-hour window',used:n,resetsAt:now+3*3600000}],now-k*300000)}
@@ -153,6 +171,10 @@ test('a review gets no task from the board and leaves the saved chat of its revi
  assert.equal(s.t('E1').status,'waiting','both agents are busy, and the review is not a third one')
  openChats(home,home,path.join(home,'none')).save(s.panels)
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home,'chats','s-B1.json'),'utf8')).lines,['❯ remember the plan','noted'])
+ // Its panel hires nobody and takes no messages, because it goes when the review ends.
+ const hired=s.engine.recruit('G1',[{priority:1,size:'small'}],3);assert.deepEqual(hired.map(id=>s.p(id).parent).filter(id=>!['A1','B1'].includes(id)),[]);assert.equal(hired.length,3)
+ s.cmd('/ask R12 Is this safe?');s.cmd('/all Stop using tabs');assert.equal(s.p('R12').queued,undefined);assert.deepEqual(['A1','B1'].map(id=>s.p(id).queued?.length),[1,1])
+ assert.deepEqual(members(s.panels).filter(p=>p.id==='R12'),[])
  verdict();await review;assert.ok(!s.panels.has('R12'))
 })
 test('/reviews goes on after a pull request was closed by hand, and after a stop in the second review',()=>reviewed)
@@ -160,6 +182,14 @@ test('a reply that starts with an arrow or a cross still counts',async()=>{
  const s=setup((p,text)=>p.chief?(over.test(text)?'Noted.':'→ One small step.\n'+plan([{title:'Run the tests',task:'x'}])):'✗ 2 tests still fail:\n- login\n- save')
  await s.chief.tell('test it');assert.equal(s.board.tasks.length,1,'the plan is carried out')
  await wait(()=>s.t('E1').status==='done','ends');assert.match(s.t('E1').result,/^✗ 2 tests still fail:\n- login/)
+ // In one line it looks like one of Buffet's own, so it gets a space in front. Those stay as they are.
+ for(const say of ['✗ The login test still fails','→ Moved to auth.js','■ Nothing to change'])for(const type of ['text_delta','text_replace']){
+  const p={id:'B1',lines:['❯ go']};for(const event of [{type:'tool_start',name:'bash'},{type:'tool_done',name:'bash',error:'x'},{type,text:say},{type:'text_delta',text:' now'}])parseEvent(p,JSON.stringify(event))
+  assert.deepEqual(p.lines,['❯ go','⚙ bash','✗ bash failed',` ${say} now`]);assert.equal(said(p.lines),`${say} now`)
+ }
+ const home=temp(), old='session_fox_1798323740251_a', a1=s.p('A1');fs.mkdirSync(path.join(home,'chats'))
+ fs.writeFileSync(path.join(home,'chats',`${old}.json`),JSON.stringify({session:old,agent:'C1',provider:'openai',project:home,title:'plan',updated:1,lines:['❯ test it','✗ bash failed','✗ 2 tests still fail:\n- login']}))
+ openChats(home,home,path.join(home,'none')).resume(a1,nameOf(old));assert.match(a1.carry,/2 tests still fail/);assert.doesNotMatch(a1.carry,/bash failed/)
 })
 test('a task starts by itself once /drop has freed its agent',()=>inProject(async()=>{
  const s=setup(async(p,text,cwd)=>{if(/first/.test(text)){fs.writeFileSync(path.join(cwd,'x.txt'),'half');await never()}return 'ok'},{folders:true})
@@ -177,10 +207,15 @@ test('a window that is open since yesterday does not reset what an agent used to
  fs.writeFileSync(file,JSON.stringify(was))
  for(const now of [{A1:{day,tokensIn:900}},{B1:{day,tokensIn:3}}])saveMerged(file,was,{today:{...was.today,...now}}) // one window after the other
  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).today,{A1:{day,tokensIn:900},B1:{day,tokensIn:3}})
+ // A day that was written while the clock was ahead does not stop the count until that day comes.
+ const ahead={today:{A1:{day:'9999-01-01',tokensIn:5}}};fs.writeFileSync(file,JSON.stringify(ahead));saveMerged(file,ahead,{today:{A1:{day,tokensIn:900}}});assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).today,{A1:{day,tokensIn:900}})
 })
 test('news from the team chat comes again after a turn that failed',async()=>{
  let fail=true;const s=setup(()=>fail?1:'ok');post(s.p('Chat'),'You','Use port 3000')
  for(const text of ['start the server','try again']){await message(s.panels,s.p('B1'),text,s.engine.send);assert.match(s.log.at(-1).text,/You: Use port 3000/,text);fail=false}
+ // The same for a sub agent, whose turn comes from its orchestrator.
+ let turns=0;const r=setup((p,text)=>p.id==='B1.1'?++turns>1?'ok':1:turns<2?'```delegate\n[{"to":"B1.1","task":"start it"}]\n```':'done');post(r.p('Chat'),'You','Use port 3000')
+ await message(r.panels,r.p('B1'),'go',r.engine.send);assert.deepEqual(r.log.filter(l=>l.id==='B1.1').map(l=>/You: Use port 3000/.test(l.text)),[true,true])
 })
 test('two quick messages in the team chat both get an answer',async()=>{
  let go;const s=setup(async(p,text)=>{if(!go)await new Promise(r=>{go=r});return /which/.test(text)?'8080':'PASS'}), room=s.p('Chat')

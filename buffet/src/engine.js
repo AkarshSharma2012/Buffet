@@ -1,6 +1,6 @@
 // Buffet's own control over who works on what and whose usage it spends. jcode only runs the single turns.
 // Tasks wait on the board. The engine gives each to the best free agent, follows it, and learns how long work takes.
-import {addSub,busy,failure,message,said,stopAgent,subsOf,talk,usageName} from './team.js'
+import {addSub,busy,failure,message,orchestrators,said,stopAgent,subsOf,talk,usageName} from './team.js'
 import {addPlan,moveTask,findTask,ready,readSteps,removeTask} from './board.js'
 import {guess,learn,runway} from './forecast.js'
 import {choose,poolMove,strength} from './router.js'
@@ -86,7 +86,7 @@ export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()
  }
  const unlock=engine.unlock=p=>{delete p.locked;if(p.queued?.length)message(panels,p,'',engine.send).catch(()=>{})}
  // How many tasks can really run at once: each agent does one at a time.
- engine.lanes=()=>Math.max(1,Math.min(slots(),[...panels.values()].filter(p=>p.provider&&!p.chief&&!p.closed).length))
+ engine.lanes=()=>Math.max(1,Math.min(slots(),[...panels.values()].filter(p=>p.provider&&!p.chief&&!p.closed&&p.tasked!=='Review').length))
  engine.forget=id=>{panels.delete(id);if(config.limits)delete config.limits[id]}
  const prompt=t=>`[Task ${t.id} from the Buffet task board, priority ${t.priority} of 5]
 Do only this task. Other agents work on this project too, so leave files outside the task alone. If it has more than one step, keep a to-do list with your todo tool and update it as you go, because Buffet shows the user your progress from it. Finish with a short report: what you did, what you checked, and anything unfinished.
@@ -104,14 +104,14 @@ ${t.text}`.trim()
   // Waiting for the speed limit is not work, so the progress and what Buffet learns leave it out.
   p.onWait=ms=>{t.started+=ms;if(t.bestOf!=null)t.bestOf+=ms}
   record(p.id,'task',`${t.id} ${t.title} (${why})`)
-  const from=p.lines.length, mine=(p.run??0)+1, before=p.today?.day===today()?{...p.today}:{tokensIn:0,tokensOut:0}, provider=p.provider
+  const from=p.lines.length, before=p.today?.day===today()?{...p.today}:{tokensIn:0,tokensOut:0}, provider=p.provider
+  // One that is stopped while its files are copied has only finished when all of them arrived.
+  const turn=async(text,show)=>{const mine=(p.run??0)+1, code=await talk(panels,p,text,engine.send,{show,by:'Board'});return p.run!==mine&&(code!==0||p.waiting)?-1:code}
   let code, reason
   try{
-   code=await talk(panels,p,prompt(t),engine.send,{show:`❯ ${t.id}: ${t.title}`,by:'Board'})
-   // Stopped while its files were copied. Only work that arrived counts as finished.
-   if(p.run!==mine&&(code!==0||p.waiting))code=-1
+   code=await turn(prompt(t),`❯ ${t.id}: ${t.title}`)
    // The work clashed with someone else's. The next turn gets both versions, so let it settle that once.
-   if(code===0&&p.waiting&&ownFolder(p))code=await talk(panels,p,`Your changes for ${t.id} clash with newer ones in the main folder. Sort that out so both sides' intent is kept, then report.`,engine.send,{show:`❯ ${t.id}: sort out the clash`,by:'Board'})
+   if(code===0&&p.waiting&&ownFolder(p))code=await turn(`Your changes for ${t.id} clash with newer ones in the main folder. Sort that out so both sides' intent is kept, then report.`,`❯ ${t.id}: sort out the clash`)
    // Doing the whole task again would not settle that.
    if(code===0&&p.waiting&&ownFolder(p)){code=1;t.tries=TRIES;reason=`its files still clash with the main folder. They are safe with ${p.id}`}
   }catch(error){code=1;reason=String(error?.message??error).slice(0,120)}
@@ -215,7 +215,7 @@ ${t.text}`.trim()
  }
  // Extra hands for one goal, on whichever plan has more left and in the size the tasks need.
  engine.recruit=(goal,tasks,count)=>{
-  const tops=[...panels.values()].filter(p=>p.provider&&!p.parent&&!p.chief&&!p.closed), temp=[]
+  const tops=orchestrators(panels), temp=[]
   if(!tops.length)return temp
   const ctx=context(), left=p=>ctx.forecast[p]?.left??[...panels.values()].find(o=>o.provider===p&&o.quota!=null)?.quota??50
   const plans=PLANS.filter(p=>left(p)>get('lowPlan')&&[...panels.values()].some(o=>o.provider===p))

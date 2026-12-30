@@ -25,8 +25,9 @@ const commands=(panels,config={},hint=()=>{})=>newControl({panels,config,hint,fa
 // The real screen for these panels. type() returns its rows after the keys, and type('') only draws again.
 function open(t,panels,{w=100,h=24,submit=()=>{}}={}){
  const keys=Object.assign(new EventEmitter(),{setRawMode(){},setEncoding(){}}), shots=[]
- t.after(startUI({config:{},home:temp(),panels,submit},{stdin:keys,stdout:{columns:w,rows:h,write:s=>shots.push(s)}}))
- return text=>{keys.emit('data',text);return rows(shots.findLast(s=>s.startsWith('\x1b[?25l')))}
+ const window={columns:w,rows:h,write:s=>shots.push(s)}
+ t.after(startUI({config:{},home:temp(),panels,submit},{stdin:keys,stdout:window}))
+ return Object.assign(text=>{keys.emit('data',text);return rows(shots.findLast(s=>s.startsWith('\x1b[?25l')))},{window})
 }
 // The whole app in a process of its own. Its agents answer nothing until they are stopped, and every other program fails.
 const pretend=`import cp from 'node:child_process';import {EventEmitter} from 'node:events';import {syncBuiltinESMExports} from 'node:module'
@@ -51,10 +52,10 @@ test('a long log pasted on the prompt line does not freeze the screen',t=>{
  assert.match(type(`\x1b[200~${log}the end\x1b[201~`).at(-1),/handled the end *$/)
  const ms=performance.now()-began;assert.ok(ms<1000,`one paste took ${Math.round(ms)} ms`)
 })
-for(const [when,first,tasks,who] of [['a task runs and the Chief is in front','/task tidy the readme\r',1,'\\w+'],['the agent that is speaking is in front','/switch A1\r',0,'A1']])test(`Ctrl-C stops the team chat while ${when}`,async t=>{
+for(const [when,first,tasks,who,ask=''] of [['a task runs and the Chief is in front','/task tidy the readme\r',1,'\\w+'],['the agent that is speaking is in front','/switch A1\r',0,'A1'],['the Chief is speaking and in front','',0,'Chief','@Chief @A1 ']])test(`Ctrl-C stops the team chat while ${when}`,async t=>{
  const {type,until,shows,turns}=await app(t)
  type(first);await until(()=>turns('starts')===tasks,'the task did not start')
- type('/discuss Tabs or spaces?\r');await until(()=>turns('starts')===tasks+1,'the discussion did not start');await shows(RegExp(`Team chat: ${who} is writing`),'nobody writes')
+ type(`/discuss ${ask}Tabs or spaces?\r`);await until(()=>turns('starts')===tasks+1,'the discussion did not start');await shows(RegExp(`Team chat: ${who} is writing`),'nobody writes')
  type('\x03');await shows(/Stopped the team chat/,'Ctrl-C did not stop the team chat')
  // Nobody else goes on, and the task does.
  await nap(150);assert.deepEqual([turns('starts'),turns('stopped')],[tasks+1,1])
@@ -64,11 +65,17 @@ test('flags, warning signs and skin tones do not move the border of a panel',t=>
  straight(screen,100);for(const text of [/⚠ ❤ ✔ ➡ .+ signs/,/🇺🇸 🇩🇪 flags/,/👍 ☝ thumbs/])assert.match(screen.join('\n'),text)
 })
 test('a chat that was scrolled back stays in place while the agent goes on writing',t=>{
- const lines=Array.from({length:60},(_,k)=>`- step ${k}.`), type=open(t,team(lines)), top=screen=>/step \d+\./.exec(screen.join('\n'))[0]
- const before=top(type('\x1b[<64;5;10M'.repeat(5)))
- for(let k=60;k<75;k++){lines.push(`- step ${k}.`);assert.equal(top(type('')),before)}
- // At the end it follows the newest line again.
- type('\x1b[<65;5;10M'.repeat(40));lines.push('- step 75.');assert.match(type('').join('\n'),/step 75\./)
+ // With 500 lines it has more than Buffet shows, and the oldest go.
+ for(const many of [60,500]){
+  const lines=Array.from({length:many},(_,k)=>`- step ${k}.`), type=open(t,team(lines)), top=screen=>/step \d+\./.exec(screen.join('\n'))[0]
+  const before=top(type('\x1b[<64;5;10M'.repeat(5)))
+  for(let k=many;k<many+15;k++){lines.push(`- step ${k}.`);assert.equal(top(type('')),before)}
+  // At the end it follows the newest line again.
+  type('\x1b[<65;5;10M'.repeat(40));lines.push('- step 999.');assert.match(type('').join('\n'),/step 999\./)
+ }
+ // In a narrow window the same text has twice as many rows. That is no reason to go up.
+ const type=open(t,team(Array.from({length:120},(_,k)=>`- step ${k} ${'checks the password before it sends anything '.repeat(4)}`)),{w:140,h:30});type('\x1b[<64;5;10M')
+ type.window.columns=70;assert.match(type('').join('\n'),/step 11\d /)
 })
 test('a menu over Chinese text keeps its border',t=>{
  const type=open(t,team(Array.from({length:40},(_,k)=>(k%2?'a':'')+'中文说明修复登录页面的错误并且更新了文档中文说明修复登录页面的错误并且更新了文档')))

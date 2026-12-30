@@ -52,6 +52,8 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  const pr=await g.api(`pulls/${j.pr}`)
  // One that was closed on GitHub must not stop the others again the next time.
  if(pr.state==='closed'){q.waiting.delete(j.pr);q.reviews?.delete(j.pr);q.save?.();throw Error(`#${j.pr} was closed on GitHub. /reviews goes on with the others`)}
+ // Stopped while GitHub brought its branch up to date. The checks below still hold the new commit to the same file and text.
+ if(j.updating&&pr.head.sha!==j.sha){Object.assign(j,{sha:pr.head.sha,base:pr.base.sha});delete j.updating}
  if(pr.head.sha!==j.sha||pr.head.ref!==j.branch||pr.base.ref!=='main'||pr.state!=='open'||pr.changed_files!==1)throw Error('PR changed')
  const [change]=await g.api(`pulls/${j.pr}/files`)
  const blob=await g.api(`git/blobs/${change.sha}`)
@@ -106,6 +108,7 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  const base=(await g.api('git/ref/heads/main')).object.sha
  signal?.throwIfAborted()
  if(base!==j.base){
+ j.updating=true
  await g.api(`pulls/${j.pr}/update-branch`,{expected_head_sha:j.sha},'PUT')
  for(let i=0;i<20;i++){
  await delay(1500,null,{signal})
@@ -114,7 +117,7 @@ export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  }
  const compare=await g.api(`compare/${base}...${j.sha}`)
  if(compare.behind_by!==0)throw Error('stale')
- j.base=base
+ j.base=base;delete j.updating
  await review(j)
  }
  if(!await check(j)||await verify(j)!==base)throw Error('stale approval')

@@ -58,6 +58,8 @@ test('/phone wifi in one window also shuts out phones that come in through anoth
  const home=folder({on:true,anywhere:true,phones:[pixel]}), one=buffet(t,home), two=buffet(t,home), phone=app();await one.phones.resume()
  const far=one.phones.farPort(), say=(port,text)=>phone.ask(port,{op:'say',agent:'Chief',text})
  await say(far,'before');await two.phones.command('wifi');await say(far,'after');await say(one.phones.port(),'at home');assert.deepEqual(one.sent,['before','at home'])
+ // A 403 would tell the phone that it is not paired any more.
+ const knock=port=>fetch(`http://127.0.0.1:${port}/buffet`,{method:'POST',body:JSON.stringify({id:'nobody',box:'x'})}).then(r=>r.status);assert.deepEqual([await knock(far),await knock(one.phones.port())],[503,403])
 })
 test('/phone off and /phone wifi still count when Cloudflare is ready a minute later',async t=>{
  for(const [words,on,anywhere] of [['off',false,false],['wifi',true,false],['wifi anywhere',true,true]]){

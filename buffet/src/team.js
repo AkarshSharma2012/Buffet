@@ -2,14 +2,14 @@
 // The person picks whose usage each sub agent spends, so an orchestrator can use its team but never grow it.
 import {setTimeout as delay} from 'node:timers/promises'
 import {stopChat} from './chat.js'
+import {blocks} from './board.js'
 import {ownFolder,work} from './folders.js'
 import {KEY_PROVIDERS} from './keys.js'
 import {record} from './log.js'
 import {EFFORTS,SPEEDS,runsOn,validModel} from './models.js'
 import {collect,withNews} from './room.js'
 import {get} from './settings.js'
-// The block ends at a fence that starts or ends its line. One inside a task's own text does neither, because JSON writes a line break as \n.
-const BLOCK=/```delegate[^\S\n]*\n([\s\S]*?)(?:^[^\S\n]*```|```[^\S\n]*$)/gm
+const START=/```delegate[^\S\n]*\n/
 const aliases={claude:'claude',anthropic:'claude',codex:'openai',openai:'openai',gpt:'openai'}
 export const providerOf=word=>Object.hasOwn(aliases,String(word).toLowerCase())?aliases[String(word).toLowerCase()]:undefined
 export const usageName=provider=>provider==='openai'?'Codex':provider==='claude'?'Claude':KEY_PROVIDERS[provider]?.label??provider
@@ -19,6 +19,8 @@ export const findPanel=(panels,name)=>{
  return [...panels.keys()].find(id=>[want,other[want]].includes(id.toLowerCase()))
 }
 export const subsOf=(panels,id)=>[...panels.values()].filter(p=>p.parent===id&&!p.closed)
+// Everyone who takes work and can have sub agents. The panel of a review only shows it.
+export const orchestrators=panels=>[...panels.values()].filter(p=>p.provider&&!p.parent&&!p.chief&&!p.closed&&p.tasked!=='Review')
 export const busy=panel=>!!(panel.proc||panel.talking||panel.tasked||panel.locked)
 // Settings can come from a hand-edited file, so keep only values that make sense.
 export function settings(saved){
@@ -68,8 +70,8 @@ The user decides whose usage is spent, so do not start agents any other way, suc
 [End of setup]`
 }
 export function parseTasks(text,subs){
- const tasks=[],errors=[]
- for(const [,body] of text.matchAll(BLOCK)){
+ const tasks=[],errors=[],{found,rest}=blocks(text,START)
+ for(const body of found){
  let list
  try{list=JSON.parse(body)}catch{errors.push('The delegate block was not valid JSON.');continue}
  for(const item of Array.isArray(list)?list:[list]){
@@ -80,6 +82,7 @@ export function parseTasks(text,subs){
  else tasks.push({sub,task:item.task.trim(),label:typeof item.label==='string'?item.label.replace(/\s+/g,' ').trim().slice(0,40):''})
  }
  }
+ if(START.test(rest))errors.push('The delegate block had no end, so it was not read.')
  return {tasks,errors}
 }
 export const said=lines=>lines.filter(l=>!/^(?:❯|[⚙✗■→←] ?.*$)/u.test(l)).join('\n').trim()
@@ -96,7 +99,7 @@ async function runTask(panels,parent,{sub,task,label},send,live){
  sub.label=label
  sub.reported=false
  record(parent.id,'task',`${sub.id}: ${label?label+'. ':''}${task}`)
- const from=sub.lines.length
+ const from=sub.lines.length, seen=sub.seen
  try{
  await sub.ending
  const code=await send(sub,withNews(panels,sub,`[Task from ${parent.id}, your orchestrator in Buffet]${sub.job?`
@@ -105,7 +108,7 @@ Do only this task. Other agents work on this project too, so leave files outside
 ${TALK}
 
 ${task}`),{show:`❯ ${parent.id}: ${task.replace(/\s+/g,' ')}`})
- if(code===0)collect(panels,sub,from,send)
+ if(code===0)collect(panels,sub,from,send);else sub.seen=seen
  const report=said(sub.lines.slice(from+1)), why=failure(sub.lines.slice(from))
  sub.reported=code===0
  record(sub.id,'report',report||'Finished without a report')
@@ -137,12 +140,12 @@ export async function talk(panels,panel,text,send=work,{show=`❯ ${text}`,by='Y
  // A sub agent that is stopped after its turn has finished all the same.
  if(panel.run!==run)return panel.parent?0:-1
  collect(panels,panel,from,send)
- const answer=said(panel.lines.slice(from+(show==null?0:1))).replace(BLOCK,'').trim()
+ const answer=blocks(said(panel.lines.slice(from+(show==null?0:1))),START).rest.trim()
  if(answer)record(panel.id,'reply',answer)
  if(panel.parent)return 0
  panel.briefed=roster
  const {tasks,errors}=parseTasks(said(panel.lines.slice(from)),subs)
- for(let k=from;k<panel.lines.length;k++)panel.lines[k]=panel.lines[k].replace(BLOCK,'').trimEnd()
+ for(let k=from;k<panel.lines.length;k++)panel.lines[k]=blocks(panel.lines[k],START).rest.trimEnd()
  if(!tasks.length&&!errors.length)return 0
  if(round>=get('rounds')){panel.lines.push(`■ Paused after ${round} round${round===1?'':'s'} of sub agent work. Send a message to continue`);return 0}
  panel.lines.push(...tasks.map(t=>`→ ${t.sub.id} ${t.label||short(t.task)}`))
