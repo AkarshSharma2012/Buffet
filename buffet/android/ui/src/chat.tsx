@@ -29,7 +29,7 @@ function rows(chat: Chat): Line[] {
  return out
 }
 const You = ({text, note}: {text: string, note?: string}) => <div className="flex flex-col items-end pl-12">
- <div className={cn('max-w-full rounded-[20px] bg-raised px-4 py-2.5 text-[16px] leading-[1.4] whitespace-pre-wrap', note && 'opacity-60')} dir="auto">{text}</div>{note && <small className="pt-1 pr-2 text-[12.5px] text-faint">{note}</small>}</div>
+ <div className={cn('max-w-full rounded-[20px] px-4 py-2.5 text-[16px] leading-[1.4] whitespace-pre-wrap', note ? 'bg-raised text-[#c4c4c4]' : 'bg-white text-black')} dir="auto">{text}</div>{note && <small className="pt-1 pr-2 text-[12.5px] text-faint">{note}</small>}</div>
 function Steps({list, live}: {list: Step[], live: boolean}) {
  const [open, setOpen] = useState(false), reduce = useLogMotion(), bad = list.filter(s => s.bad).length, more = list.some(s => s.text[0] === '/')
  return <div className="text-[14px] text-muted-foreground">
@@ -72,7 +72,7 @@ export const ChatPage = memo(function ChatPage({id}: {id: string}) {
    <h1 className="min-w-0 max-w-full"><button type="button" disabled={!a} onClick={() => sheet({kind: 'agent', id})} className="block w-full px-2 py-1 text-center">
     <span className="block truncate text-[16px] leading-5 font-semibold">{room ? 'Team chat' : id}{a?.job && <> <span dir="auto">{a.job}</span></>}</span>
     <span className="block truncate text-[12.5px] leading-[17px] text-muted-foreground">{offline ? <Reconnecting /> : room ? base ? `${base.agents.length} members` : '' : base && !a ? 'Closed' : a?.model}</span></button></h1>
-   {a && <div className="absolute top-1.5 right-1"><Round label={`About ${id}`} className="[&>span]:bg-transparent [&>span]:shadow-none [&>span]:backdrop-filter-none" onClick={() => sheet({kind: 'agent', id})}><Ellipsis /></Round></div>}
+   {a && <div className="absolute top-1.5 right-1"><Round label={`About ${id}`} className="[&>span]:bg-transparent [&>span]:bg-none [&>span]:shadow-none [&>span]:backdrop-filter-none" onClick={() => sheet({kind: 'agent', id})}><Ellipsis /></Round></div>}
   </header>
   <div className="relative min-h-0 flex-1">
    <main id="chat" ref={box} className="absolute inset-0 isolate touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain" onScroll={e => {const c = e.currentTarget; stick.current = c.scrollHeight - c.scrollTop - c.clientHeight < 60; if (away === stick.current) setAway(!stick.current)}}>

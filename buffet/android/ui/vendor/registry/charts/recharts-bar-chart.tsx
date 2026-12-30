@@ -1069,8 +1069,9 @@ const GradientPattern = ({ id, dataKey }: StyleProps) => {
   return (
     <>
       <linearGradient id={`${id}-gradient-mask-gradient`} x1="0" y1="0" x2="0" y2="1">
-        <stop offset="20%" stopColor="white" stopOpacity={1} />
-        <stop offset="90%" stopColor="white" stopOpacity={0} />
+        {/* Buffet: it never fades out, so a short bar still stands on the line. */}
+        <stop offset="0%" stopColor="white" stopOpacity={1} />
+        <stop offset="100%" stopColor="white" stopOpacity={0.28} />
       </linearGradient>
       <mask id={`${id}-gradient-mask-${dataKey}`}>
         <rect width="100%" height="100%" fill={`url(#${id}-gradient-mask-gradient)`} />

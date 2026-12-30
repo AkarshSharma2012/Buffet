@@ -9,13 +9,13 @@ import {Empty, Group, Ring, Round, Row, Screen, Segments, Wait, cap, plural} fro
 import {poll, run, set, sheet, useApp, type Any} from './store'
 
 const Pct = ({n, className}: Any) => <AnimatedNumber value={n} duration={.8} startOnView={false} format={v => `${Math.round(v)}%`} className={className} />
-const Plan = ({p}: Any) => <div className="flex flex-col items-center rounded-2xl glass bg-card px-3 pt-5 pb-4 text-center">
+const Plan = ({p}: Any) => <div className="flex flex-col items-center rounded-[20px] glass bg-card px-3 pt-5 pb-4 text-center">
  <Ring pct={p.left ?? 0} size={92} width={8} label={`${p.name}, ${p.left ?? 0}% left`}><span className="font-semibold tracking-tight tabular-nums" style={{fontSize: 'calc(22px / max(1, var(--text, 1) * .7))'}}>{p.left == null ? '–' : <Pct n={p.left} />}</span></Ring>
  <p className="mt-3 text-[16px] font-semibold">{p.name}</p>
  <p className="text-[13px] leading-[18px] text-muted-foreground">{p.left == null ? 'No usage reported' : p.resets ? `Resets in ${p.resets}` : cap(p.window)}</p>
  {/* Only when it will not last until then. */ /^(used|lasts)/.test(p.pace) && <p className="text-[13px] leading-[18px]">{cap(p.pace).replace('~', 'about ').replace(' at this pace', '')}</p>}
 </div>
-const GREY = {light: ['#9b9b9b'], dark: ['#9b9b9b']} as Any
+const GREY = {light: ['#f7f7f7'], dark: ['#f7f7f7']} as Any
 const Pick = ({children, label, onClick, className}: Any) => <button type="button" aria-label={label} onClick={onClick} className={cn('flex min-h-11 min-w-0 items-center gap-1 text-left transition-opacity active:opacity-60', className)}>{children}<ChevronDown className="size-4 shrink-0 text-muted-foreground" /></button>
 function Graph({v}: Any) {
  const {chart, range, only} = useApp('chart', 'range', 'only'), c = v.charts.find((x: Any) => x.name === chart) ?? v.charts.find((x: Any) => /^Tokens out/.test(x.name)) ?? v.charts[0], stale = (range && range !== v.range) || only !== v.only
@@ -28,7 +28,7 @@ function Graph({v}: Any) {
    <Pick label={`Agent: ${v.only || 'Everyone'}`} onClick={() => sheet({kind: 'who'})} className="shrink-0"><span className="text-[15px] text-muted-foreground">{v.only || 'Everyone'}</span></Pick></div>
   <p className="pointer-events-none -mt-1 text-[14px] text-muted-foreground">{empty ? 'Nothing yet' : <>{c.top ? '' : <><b className="font-semibold text-foreground tabular-nums">{peak >= 1000 ? `${Math.round(peak / 100) / 10}k` : Math.round(peak * 10) / 10}{c.unit}</b> at the peak, </>}{c.note}</>}</p>
   <div className="mt-4 h-36 border-b border-[#4a4a4a]"><EvilBarChart key={c.name} data={data} config={{n: {label: c.name, colors: GREY}} as Any} xDataKey="when" animationType="none" barRadius={2} barCategoryGap={1} className="aspect-auto h-full w-full" chartProps={{margin: {top: 4, right: 0, bottom: 0, left: 0}}}>
-   <EvilBarChart.YAxis hide domain={[0, c.top || 'auto']} /><EvilBarChart.Tooltip /><EvilBarChart.Bar dataKey="n" variant="default" /></EvilBarChart></div>
+   <EvilBarChart.YAxis hide domain={[0, c.top || 'auto']} /><EvilBarChart.Tooltip /><EvilBarChart.Bar dataKey="n" variant="gradient" /></EvilBarChart></div>
   <div className="flex justify-between pt-1.5 pb-4 text-[12.5px] text-faint"><span>{ago(0)}</span><span>Now</span></div>
   <Segments label="How far back" options={v.ranges.map((r: string) => ({id: r, name: r}))} value={range ?? v.range} onChange={(r: string) => {set({range: r}); poll()}} className="[--card:#0e0e0e]" />
  </div>
