@@ -4,6 +4,7 @@ import {chat,stopChat} from '../src/chat.js'
 import {suggest} from '../src/commands.js'
 import {bars,rows} from '../src/stats.js'
 import {set,useSettings} from '../src/settings.js'
+import {failure} from '../src/team.js'
 // Fake jcode process that streams NDJSON in awkward chunk boundaries.
 function fake(events,code=0){
  const calls=[]
@@ -33,8 +34,16 @@ await chat(panel,'more',{spawnFn:second.spawnFn,cwd:'.'})
 assert.deepEqual(second.calls[0].args.slice(-4),['--resume','s1','--','more'])
 const failing=fake([{type:'error',message:'not logged in\ntrace'}],1)
 await chat(panel,'x',{spawnFn:failing.spawnFn,cwd:'.'})
-assert.ok(panel.lines.includes('\u2717 not logged in'))
-assert.match(panel.lines.at(-1),/exited with code 1/)
+assert.deepEqual(panel.lines.slice(-2),['\u276f x','\u2717 not logged in'],'the reason is the last thing it says')
+// The exit code is only for a turn that ends without a reason. A command that failed is none, and neither is an error it got past.
+const bash=[{type:'tool_start',name:'bash'},{type:'tool_done',name:'bash',error:'exit 1'}], locked={type:'error',message:'database is locked'}, again={type:'connection_phase',phase:'sending request'}
+const ends=async(...events)=>{const from=panel.lines.length;await chat(panel,'y',{spawnFn:fake(events,1).spawnFn,cwd:'.'});return panel.lines.slice(from+1)}
+for(const events of [[],bash,[locked,again,{type:'text_delta',text:'Now it works'}],[locked,again,...bash],[{type:'error',message:' '}],[{type:'error'}]]){
+ const lines=await ends(...events);assert.equal(lines.at(-1),'\u2717 jcode exited with code 1. Check that you are logged in for claude',JSON.stringify(events))
+}
+for(const events of [[locked],[...bash,locked],[locked,...bash],[locked,again,locked]]){
+ const lines=await ends(...events);assert.ok(!lines.some(l=>l.includes('exited')),lines.join());assert.equal(failure(lines),'database is locked')
+}
 assert.equal(panel.proc,null)
 assert.equal(stopChat(panel),false)
 assert.deepEqual(suggest('/st').map(c=>c.name),['/stop','/stack'])

@@ -7,6 +7,8 @@ import { inLayerAbove, type Layer, openLayer, ownsEscape, trapAbove } from "@/li
 export interface FocusTrapOptions {
   /** Called on Escape while this is the innermost open layer. */
   onEscape?: () => void;
+  /** Buffet: focus the panel when it opens, so no field asks for the keyboard by itself. */
+  quiet?: boolean;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface FocusTrapOptions {
 export function useFocusTrap(
   open: boolean,
   panel: RefObject<HTMLElement | null>,
-  { onEscape }: FocusTrapOptions = {},
+  { onEscape, quiet = false }: FocusTrapOptions = {},
 ) {
   const escapeRef = useRef(onEscape);
   useLayoutEffect(() => {
@@ -47,7 +49,10 @@ export function useFocusTrap(
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    if (!panel.current.contains(document.activeElement)) focusFirstIn(panel.current);
+    if (!panel.current.contains(document.activeElement)) {
+      if (quiet) panel.current.focus({ preventScroll: true });
+      else focusFirstIn(panel.current);
+    }
 
     const onFocus = (event: FocusEvent) => {
       const target = event.target;
@@ -78,5 +83,5 @@ export function useFocusTrap(
       if (returnFocus?.isConnected && !returnFocus.closest("[inert]"))
         returnFocus.focus({ preventScroll: true });
     };
-  }, [open, panel]);
+  }, [open, panel, quiet]);
 }

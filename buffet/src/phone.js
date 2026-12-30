@@ -16,14 +16,14 @@ import {taskNow} from './live.js'
 import {record} from './log.js'
 import {color} from './render.js'
 import {qrLines} from './qr.js'
-import {phoneView} from './phone-views.js'
+import {oneLine,phoneView} from './phone-views.js'
 import {suggest} from './commands.js'
 import {newAway} from './away.js'
 import {isRelay,newCloud,setUp} from './cloud.js'
 import {set,show,step} from './settings.js'
 export const PORT=8770
 const PAGE='https://akarshsharma2012.github.io/Buffet/', INK='38;5;16;48;5;231'
-const MOST=200000, LINES=150, LONG=6000, VALID=600000, TRIES=50, LATE=60000
+const MOST=200000, LINES=150, POSTS=100, LONG=6000, VALID=600000, TRIES=50, LATE=60000
 // No I, L, O or U, because they look like others. The slow key below makes 8 of them
 // too many to try while a code is valid, and after that knowing one is worth nothing.
 const LETTERS='ABCDEFGHJKMNPQRSTVWXYZ0123456789'
@@ -57,8 +57,10 @@ export function addresses(all=os.networkInterfaces()){
 export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now,window=()=>({cols:process.stdout.columns,rows:process.stdout.rows}),away:quickly,cloud,setup=setUp}){
  const {panels,board,forecast,engine}=app, queue=panels.get('Queue'), file=path.join(home,'phones.json')
  // Another Buffet window may add or remove a phone, so the file is read each time.
- const load=()=>{try{const s=JSON.parse(fs.readFileSync(file,'utf8'));return {on:s.on===true,anywhere:s.anywhere===true,relay:isRelay(s.relay)?s.relay:undefined,phones:(Array.isArray(s.phones)?s.phones:[]).filter(p=>typeof p?.id==='string'&&typeof p.name==='string'&&/^[\w+/]{43}=$/.test(p.key))}}catch{return {on:false,anywhere:false,phones:[]}}}
- const store=s=>{fs.writeFileSync(file+'.new',JSON.stringify(s),{mode:0o600});fs.renameSync(file+'.new',file)}
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8').replace(/^\ufeff/,''))
+ const load=()=>{try{const s=read();return {on:s.on===true,anywhere:s.anywhere===true,relay:isRelay(s.relay)?s.relay:undefined,phones:(Array.isArray(s.phones)?s.phones:[]).filter(p=>typeof p?.id==='string'&&typeof p.name==='string'&&/^[\w+/]{43}=$/.test(p.key))}}catch{return {on:false,anywhere:false,phones:[]}}}
+ // A file with a typo in it is kept beside the new one, because it holds the keys of all phones.
+ const store=s=>{try{read()}catch(e){if(e instanceof SyntaxError)fs.renameSync(file,path.join(home,`phones.broken-${Date.now()}.json`))}fs.writeFileSync(file+'.new',JSON.stringify(s),{mode:0o600});fs.renameSync(file+'.new',file)}
  // `session` and a number that only goes up make a recorded message worthless when it is sent again.
  const session=randomBytes(16).toString('base64'), last=new Map()
  let server, pairing, finder, door, shown, told=''
@@ -71,19 +73,32 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  }
  // The relay in the user's own Cloudflare account when there is one, or else a tunnel that needs no account.
  const quick=newAway({home,phones:()=>load().phones,changed,...quickly}), own=newCloud({relay:()=>load().relay,changed,...cloud})
- let away=quick, settingUp=''
+ let away=quick, settingUp='', stay=false
  const cut=text=>text.length>LONG?`${text.slice(0,LONG)}\n(cut short)`:text
+ // A new or resumed conversation has a new list of lines. With its name and the number of the first line that is sent, the app
+ // knows what goes behind what it already has.
+ const talks=new WeakMap(), talk=lines=>{if(!talks.has(lines))talks.set(lines,randomBytes(4).toString('hex'));return talks.get(lines)}
  function state({agent,have,view,range,only}){
   const agents=[...panels.values()].filter(p=>p.provider&&!p.closed), on=agents.find(p=>p.id===agent)??agents[0], all=overall(board,forecast,engine.lanes())
+  // The team chat is no agent. Agents still write there while its panel is closed.
+  const room=panels.get('Chat'), newest=room?.posts.at(-1)
+  // Like the list under it and the board on the computer, this counts every task there is, also those of earlier jobs.
+  const over=board.tasks.filter(t=>t.status==='done').length, partly=board.tasks.reduce((n,t)=>n+(t.status==='running'?(taskNow(app,t.id)?.pct??0)/100:0),0)
   const out={
    // What the app checks before it offers views, suggestions and settings.
    views:true,view:view?phoneView(app,String(view),{range,only},now()):undefined,
-   away:away.address?.()??away.url(),
+   // Left out while the tunnel has no address yet, so the phone keeps the one it has and can look for the new one.
+   away:away.address?.()??(away.url()||(load().anywhere?undefined:'')),
    project:path.basename(process.cwd()),hint:queue.status??'',paused:!!board.paused,
-   progress:all.total?{done:all.done,total:all.total,pct:Math.round(all.pct),left:all.ms>0&&!board.paused?span(all.ms):''}:null,
+   progress:all.total?{done:over,total:board.tasks.length,pct:Math.floor((over+partly)/board.tasks.length*100),left:all.ms>0&&!board.paused?span(all.ms):''}:null,
    agents:agents.map(p=>({id:p.id,chief:!!p.chief,parent:p.parent??null,provider:p.provider,plan:usageName(p.provider),model:runsOn(p),job:p.job??'',busy:busy(p)||!!p.syncing,task:p.task??'',quota:p.quota??null,effort:p.effort??'auto'})),
-   tasks:board.tasks.slice(-60).map(t=>({id:t.id,title:t.title,status:t.status,agent:t.agent??'',priority:t.priority,note:t.note??'',pct:t.status==='running'?Math.round(taskNow(app,t.id)?.pct??0):null})),
-   chat:on?{id:on.id,lines:on.lines.slice(-LINES).map(l=>cut(String(l))),next:(on.queued??[]).concat(on.chief?app.chief.queue.map(m=>m.show):[]).filter(m=>typeof m==='string'&&m).map(cut),
+   // What is still open always comes along, and of what is done the newest.
+   tasks:board.tasks.filter((t,k,all)=>t.status!=='done'||k>=all.length-60).map(t=>({id:t.id,title:t.title,status:t.status,agent:t.agent??'',priority:t.priority,note:t.note??'',pct:t.status==='running'?Math.round(taskNow(app,t.id)?.pct??0):null})),
+   // Posts are never taken away, so the app can tell from the count how many are new.
+   room:newest?{id:'Chat',talking:!!room.talking,speaker:room.speaker??'',last:oneLine(`${newest.from}: ${newest.text}`),count:room.posts.length}:null,
+   // The app sends null while no chat is open, which keeps the answer small.
+   chat:agent===null?null:agent==='Chat'&&room?{id:'Chat',posts:room.posts.slice(-POSTS).map(({from,text,t})=>({from,text:cut(String(text)),t:new Date(t).toTimeString().slice(0,5)})),next:[],
+    doing:room.talking?room.speaker?`${room.speaker} is writing`:'talking':''}:on?{id:on.id,talk:talk(on.lines),from:Math.max(0,on.lines.length-LINES),lines:on.lines.slice(-LINES).map(l=>cut(String(l))),next:(on.queued??[]).concat(on.chief?app.chief.queue.map(m=>m.show):[]).filter(m=>typeof m==='string'&&m).map(cut),
     doing:on.syncing||(on.thinking&&on.proc?'thinking':busy(on)?'working':'')}:null}
   const mark=createHash('sha256').update(JSON.stringify(out)).digest('base64')
   return mark===have?{same:true}:{...out,mark}
@@ -94,11 +109,21 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   text=text.replace(/^\/\S+/,c=>c.toLowerCase())
   if(HERE.test(text))return {hint:`${text.split(' ')[0]} only works on the computer`,failed:true}
   const p=panels.get(agent)
-  if(!p?.provider||p.closed)return {hint:`${agent} is not open any more`,failed:true}
+  let focus=agent
+  // /open is the way back when this agent or all of them are closed, so it needs nobody who is open.
+  if(!/^\/open(\s|$)/.test(text)){
+   if(p?.room){
+    const first=[...panels.values()].find(p=>p.provider&&!p.closed)
+    if(!first)return {hint:'Every agent is closed',failed:true}
+    // Without a name it would stop the Chief when the discussion has just ended.
+    if(text==='/stop')text='/stop Chat'
+    if(text.startsWith('/'))focus=first.id
+   }else if(!p?.provider||p.closed)return {hint:`${agent} is not open any more`,failed:true}
+  }
   record('You','info',`from ${phone.name}`)
   queue.failed=false
   // Commands that take long go on by themselves, and their result shows up as the next hint.
-  await Promise.race([submit(text,{focus:p.id}),new Promise(done=>setTimeout(done,1500).unref())])
+  await Promise.race([submit(text,{focus}),new Promise(done=>setTimeout(done,1500).unref())])
   return {hint:queue.status??'',failed:!!queue.failed}
  }
  // The same choices the prompt offers, without what only works on the computer.
@@ -120,7 +145,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   const {name}=unseal(mine.key,`pair|${pub}`,box), met=meet(mine.key,pub)
   // One code lets in one phone.
   pairing=null
-  const saved=load(), taken=new Set(saved.phones.map(p=>p.name.toLowerCase())), base=String(name??'').replace(/[^\w .-]/g,'').trim().slice(0,30)||'Phone'
+  const saved=load(), taken=new Set(saved.phones.map(p=>p.name.toLowerCase())), base=String(name??'').replace(/[^\w .-]/g,'').trim().slice(0,30).trim()||'Phone'
   let label=base
   for(let n=2;taken.has(label.toLowerCase());n++)label=`${base} ${n}`
   const phone={id:randomBytes(8).toString('hex'),name:label,key:randomBytes(32).toString('base64'),added:now()}
@@ -136,6 +161,8 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   // A new phone has to be on the same network, so nobody on the internet can try codes.
   if(!far&&asks===2&&typeof pub==='string')return pair({pub,box})
   const saved=load(), phone=saved.on&&saved.phones.find(p=>p.id===id)
+  // Another window may have typed /phone wifi while this one holds the tunnel. The phone is still paired, so this is no refusal.
+  if(far&&saved.on&&!saved.anywhere)throw Object.assign(Error('only on this network'),{status:503})
   if(!phone)throw Error('unknown phone')
   const key=Buffer.from(phone.key,'base64'), ask=unseal(key,`ask|${id}`,box)
   // The answer names the question it belongs to, so an old answer cannot be passed off as a new one.
@@ -163,12 +190,13 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
     for await(const chunk of req){n+=chunk.length;if(n>MOST)throw Error();parts.push(chunk)}
     const out=JSON.stringify(await handle(Buffer.concat(parts).toString('utf8'),far))
     res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'}).end(out)
-   }catch{res.writeHead(403,{connection:'close'}).end()}
+   }catch(error){res.writeHead(error.status??403,{connection:'close'}).end()}
   })
   made.requestTimeout=10000;made.headersTimeout=5000;made.maxConnections=30
   return made
  }
  async function reach(){
+  told=''
   if(!door){
    const mine=door=serve(true)
    try{await new Promise((done,fail)=>mine.once('error',fail).listen(0,'127.0.0.1',done))}catch(error){door=null;throw error}
@@ -217,9 +245,11 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  function connect(){
   if(settingUp)return app.fail(settingUp)
   const tell=text=>{settingUp=text;if(queue.help===shown)draw();if(text)app.hint(text)}
-  tell('Setting up Cloudflare')
+  stay=false;tell('Setting up Cloudflare')
   setup(home,load().relay,{tell}).then(async relay=>{
    store({...load(),relay});tell('')
+   // /phone off or /phone wifi typed meanwhile still counts.
+   if(stay)return app.hint('Your Cloudflare relay is ready. /phone anywhere uses it')
    // A new relay takes over from the tunnel or from the older one at once.
    away.stop();await run('anywhere')
   }).catch(error=>{tell('');app.fail(`Cloudflare is not set up: ${error.message}`)})
@@ -230,6 +260,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  }
  async function run(text){
   const [,word,name]=/^(\S*)\s*(.*)$/.exec(text), what=word.toLowerCase(), saved=load()
+  if(['off','wifi','anywhere'].includes(what))stay=what!=='anywhere'
   if(what==='off'){await stop();store({...saved,on:false});draw();return app.hint('Phones can no longer connect. /phone turns it on again')}
   if(what==='remove'){
    const phone=saved.phones.find(p=>p.name.toLowerCase()===name.toLowerCase())

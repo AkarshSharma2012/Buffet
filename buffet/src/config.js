@@ -16,6 +16,7 @@ export function loadConfig(file){
  }
  for(const [k,v] of Object.entries(first()))config[k]??=v
  if(typeof config.repo!=='string')config.repo=''
+ for(const k of ['settings','limits'])if(config[k]!=null&&(typeof config[k]!=='object'||Array.isArray(config[k])))delete config[k]
  config.accounts=Array.isArray(config.accounts)?config.accounts.filter(a=>typeof a?.id==='string'&&typeof a.provider==='string'):[]
  if(!config.accounts.length)config.accounts=first().accounts
  return {config,trouble}
@@ -33,13 +34,13 @@ export function merge(disk,was,mine,deep=['settings','limits']){
  }
  return out
 }
-// What each agent used today, by this window and the others together.
+// What each agent used today, by this window and the others together. A day that is still to come was written while the clock was wrong.
 function addUp(disk,was,mine){
- const out={...disk}
+ const out={...disk}, today=new Date().toLocaleDateString('sv')
  for(const id of Object.keys(was))if(!(id in mine))delete out[id]
  for(const [id,now] of Object.entries(mine)){
   const there=disk[id], before=was[id]?.day===now.day?was[id]:{}
-  out[id]=there?.day!==now.day?now:Object.fromEntries(Object.entries(now).map(([k,n])=>[k,typeof n==='number'?n+(there[k]??0)-(before[k]??0):n]))
+  out[id]=there?.day>now.day&&there.day<=today?there:there?.day!==now.day?now:Object.fromEntries(Object.entries(now).map(([k,n])=>[k,typeof n==='number'?n+(there[k]??0)-(before[k]??0):n]))
  }
  return out
 }

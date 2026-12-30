@@ -25,8 +25,8 @@ const names={claude:'Claude',openai:'OpenAI'}
 export const tint=panel=>tints[panel?.provider]??tints.rest
 export const label=panel=>names[panel?.provider]??panel?.provider??''
 export const clean=s=>String(s).replace(/[\x00-\x1f\x7f-\x9f]/g,' ')
-const wide=/\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u
-const zero=/\p{Mn}|\p{Me}|\p{Cf}/u
+const wide=/(?![\u{1f1e6}-\u{1f1ff}])\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u
+const zero=/\p{Mn}|\p{Me}|\p{Cf}|\p{Emoji_Modifier}/u
 export const cell=ch=>ch<'\u0300'?1:zero.test(ch)?0:wide.test(ch)?2:1
 export const size=text=>[...text].reduce((n,ch)=>n+cell(ch),0)
 // Shorten to a cell width, marking the cut with an ellipsis.
@@ -126,8 +126,15 @@ export function frame(w,h){
   if(y<0||y>=h)return
   for(const ch of clean(text)){
    const n=cell(ch)
-   if(!n){if(grid[y][x-1]?.[0])grid[y][x-1][0]+=ch;continue}
-   if(x>=0&&x+n<=w){grid[y][x]=[ch,sgr];if(n===2)grid[y][x+1]=['',sgr]}
+   // Terminals do not agree on how wide these two make the character before them, so they stay out.
+   if(!n){if(!/[\ufe0f\p{Emoji_Modifier}]/u.test(ch)&&grid[y][x-1]?.[0])grid[y][x-1][0]+=ch;continue}
+   if(x>=0&&x+n<=w){
+    // Drawing over one half of a wide character leaves a space in place of the other half.
+    const row=grid[y]
+    if(x&&row[x][0]==='')row[x-1]=[' ',row[x-1][1]]
+    if(row[x+n]?.[0]==='')row[x+n]=[' ',row[x+n][1]]
+    row[x]=[ch,sgr];if(n===2)row[x+1]=['',sgr]
+   }
    x+=n
   }
  }

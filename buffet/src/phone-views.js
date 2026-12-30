@@ -4,25 +4,45 @@ import {accuracy,overall,runway,span} from './forecast.js'
 import {graphData,RANGES} from './graphs.js'
 import {KEY_PROVIDERS,limitOf} from './keys.js'
 import {describe,stateOf} from './live.js'
+import {own} from './chat.js'
 import {events,icons} from './log.js'
 import {speed} from './pace.js'
 import {SETTINGS,changed,get,show} from './settings.js'
-import {blockedBy} from './board.js'
-import {limitText,pace,PLANS,short,tokens} from './usage-view.js'
+import {blockedBy,findTask} from './board.js'
+import {ownFolder} from './folders.js'
+import {guessText,limitText,pace,PLANS,short,tokens} from './usage-view.js'
 const time=t=>new Date(t).toTimeString().slice(0,8)
 const agentsOf=app=>[...app.panels.values()].filter(p=>p.provider&&!p.closed)
 const day=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+// Half an emoji at the end would show as a question mark.
+export const oneLine=text=>text.replace(/\s+/g,' ').trim().slice(0,160).replace(/[\ud800-\udbff]$/,'')
+// The last thing said in a chat. A mark in front stays, so the app can tell who said it. Tools and arrows are only
+// Buffet's notes. A phone asks all the time, so this looks no further back than its chat goes.
+function lastSaid({lines}){
+ for(const l of lines.slice(-150).reverse()){
+  const row=/^[⚙→←].*$/.test(l)?'':String(l).split('\n').find(r=>r.trim()&&!/^\s*```/.test(r))
+  // Only the first sign of a line is a mark. One further on belongs to the answer, so it gets a space here too.
+  if(row)return own(l)===l?own(oneLine(row)):oneLine(row)
+ }
+ return ''
+}
 const VIEWS={
- Tasks:({board})=>({waits:Object.fromEntries(board.tasks.filter(t=>t.status==='waiting').map(t=>[t.id,blockedBy(board,t).map(b=>b.id??b)]).filter(([,l])=>l.length))}),
+ Tasks({board},{only}){
+  // The long texts of a task only go along when the phone opens that one.
+  const t=findTask(board,only)
+  return {waits:Object.fromEntries(board.tasks.filter(t=>t.status==='waiting').map(t=>[t.id,blockedBy(board,t).map(b=>b.id??b)]).filter(([,l])=>l.length)),
+   ...t&&{task:{id:t.id,text:t.text.slice(0,4000),result:(t.result??'').slice(0,4000),why:t.why??'',note:t.note??'',size:t.size,kind:t.kind,after:t.after,swarm:t.swarm??'',
+    steps:t.steps?{done:t.steps.done,total:t.steps.total}:null,took:t.started!=null&&t.ended!=null?span(t.ended-t.started):''}}}
+ },
  Map:(app,_,now)=>({agents:agentsOf(app).map(p=>{
   const s=stateOf(p,now)
-  return {id:p.id,text:s.text,time:s.time,active:!!s.active,warn:s.icon==='!'||s.icon==='×',effort:p.effort??'auto',speed:p.speed??'',link:p.tasked&&p.tasked!=='Chat'?'down':p.reported?'up':''}
+  return {id:p.id,text:s.text,time:s.time,active:!!s.active,warn:s.icon==='!'||s.icon==='×',effort:p.effort??'auto',speed:p.speed??'',link:p.tasked&&p.tasked!=='Chat'?'down':p.reported?'up':'',folder:ownFolder(p)?'own':'shared',last:lastSaid(p)}
  })}),
  Usage(app,_,now){
   const {board,forecast,panels,config,auth}=app, o=overall(board,forecast,app.engine.lanes(),now), a=accuracy(forecast), s=speed()
   return {
    all:o.total?{pct:Math.round(o.pct),done:o.done,total:o.total,running:o.running,stuck:o.stuck,left:o.ms>0?span(o.ms):'',range:o.ms>0?`${span(o.low)} to ${span(o.high)}`:''}:null,
-   guess:a?`Guesses are usually ${Math.round(a.typicalError*100)}% off`:'A rough guess until 3 tasks have finished',
+   guess:a?guessText(a):'A rough guess until 3 tasks have finished',
    plans:Object.entries(PLANS).map(([id,name])=>{const r=runway(forecast,id,now);return r?{name,left:Math.floor(r.left),pace:pace(r,now)[0],window:r.window,resets:r.resetsAt==null?'':span(r.resetsAt-now)}:{name}}),
    pool:!!config?.pool,
    speed:{in:short(s.in),out:short(s.out),limit:limitText('out')||limitText('in')},

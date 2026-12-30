@@ -46,10 +46,11 @@ export function newBoard(saved,now=Date.now()){
   const id=typeof s?.id==='string'&&/^E[1-9]\d{0,8}$/.test(s.id)?s.id:null, title=flat(s?.title,TITLE), text=body(s?.text)||title
   if(!id||!title||byId.has(id)||text.length>TEXT||!STATUSES.includes(s.status))continue
   // Its agent process ended with the last session, so the work starts over.
-  const status=s.status==='running'?'waiting':s.status, agent=agentOf(s.agent), pinned=!!agent&&s.pinned===true, steps=s.steps, guess=s.guess
+  // A pause or a move that was still waiting for the agent to stop counts all the same.
+  const status=s.status==='running'?s.halt===true?'paused':'waiting':s.status, to=s.status==='running'&&s.moving!==undefined, agent=agentOf(to?s.moving:s.agent), pinned=!!agent&&(to||s.pinned===true), steps=s.steps, guess=s.guess
   const task={id,title,text,priority:clampPriority(s.priority),size:pickOf(SIZES,s.size,'medium'),kind:pickOf(KINDS,s.kind,'other'),after:[],status,
    ...agent&&(pinned||status!=='waiting')&&{agent},...pinned&&{pinned},...s.told===true&&{told:true},...agentOf(s.held)&&{held:agentOf(s.held)},
-   added:isTime(s.added)?s.added:now,tries:Number.isSafeInteger(s.tries)&&s.tries>0?s.tries:0}
+   added:isTime(s.added)?s.added:now,tries:Number.isSafeInteger(s.tries)&&s.tries>0?s.tries-(s.status==='running'):0}
   for(const [key,most] of [['swarm',20],['note',500],...task.agent?[['why',200]]:[]]){const v=flat(s[key],most);if(v)task[key]=v}
   if(body(s.result))task.result=body(s.result).slice(0,TEXT)
   if(['done','failed'].includes(status)){
@@ -180,22 +181,32 @@ export function ready(board){
   .sort(([a,x],[b,y])=>a.priority-b.priority||y-x||byAge(a,b)).map(([t])=>t)
 }
 
-// The block ends at a fence that starts or ends its line. One inside a task's own text does neither,
-// because JSON writes a line break in text as \n.
-const BLOCK=/^[^\S\n]*```tasks[^\S\n]*\n([\s\S]*?)(?:^[^\S\n]*```|```[^\S\n]*$)/gm
+// Every block of JSON that begins with `start`, and the text without them. A block ends at the first fence where its JSON is whole,
+// because a task can have fences in its own text. One that is wrong ends at a fence that starts or ends its line.
+export function blocks(text,start){
+ const found=[]
+ let rest='', left=String(text??'')
+ for(let m;m=start.exec(left);){
+  const body=left.slice(m.index+m[0].length), whole=[...body.matchAll(/```/g)].find(f=>{try{JSON.parse(body.slice(0,f.index));return true}catch{return false}})
+  const end=whole??/^[^\S\n]*```|```[^\S\n]*$/m.exec(body)
+  if(!end)break
+  found.push(body.slice(0,end.index));rest+=left.slice(0,m.index);left=body.slice(end.index+end[0].length)
+ }
+ return {found,rest:rest+left}
+}
 export function parsePlan(text){
  const items=[], errors=[]
- const rest=String(text??'').replace(BLOCK,(_,json)=>{
+ const {found,rest}=blocks(text,/^[^\S\n]*```tasks[^\S\n]*\n/m)
+ for(const json of found){
   let list
-  try{list=JSON.parse(json)}catch{errors.push('The tasks block was not valid JSON.');return ''}
+  try{list=JSON.parse(json)}catch{errors.push('The tasks block was not valid JSON.');continue}
   for(const item of listOf(list)){
    const title=flat(item?.title,TITLE), task=body(item?.task)
    if(!task){errors.push(`The task ${title?`"${title}"`:'without a title'} was empty.`);continue}
    const word=v=>typeof v==='string'||typeof v==='number'?flat(String(v),60):'', ref=word(item.ref), after=listOf(item.after).map(word).filter(Boolean)
    items.push({...ref&&{ref},title:title||flat(task,TITLE),task,...Object.fromEntries(['size','kind','priority','agent'].filter(k=>item[k]!=null&&item[k]!=='').map(k=>[k,item[k]])),...after.length&&{after}})
   }
-  return ''
- })
+ }
  if(/^[^\S\n]*```tasks\b/m.test(rest))errors.push('The tasks block had no end, so it was not read.')
  return {items,errors,rest:rest.trim()}
 }

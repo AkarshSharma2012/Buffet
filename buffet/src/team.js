@@ -2,13 +2,14 @@
 // The person picks whose usage each sub agent spends, so an orchestrator can use its team but never grow it.
 import {setTimeout as delay} from 'node:timers/promises'
 import {stopChat} from './chat.js'
+import {blocks} from './board.js'
 import {ownFolder,work} from './folders.js'
 import {KEY_PROVIDERS} from './keys.js'
 import {record} from './log.js'
 import {EFFORTS,SPEEDS,runsOn,validModel} from './models.js'
 import {collect,withNews} from './room.js'
 import {get} from './settings.js'
-const BLOCK=/```delegate[^\S\n]*\n([\s\S]*?)```/g
+const START=/```delegate[^\S\n]*\n/
 const aliases={claude:'claude',anthropic:'claude',codex:'openai',openai:'openai',gpt:'openai'}
 export const providerOf=word=>Object.hasOwn(aliases,String(word).toLowerCase())?aliases[String(word).toLowerCase()]:undefined
 export const usageName=provider=>provider==='openai'?'Codex':provider==='claude'?'Claude':KEY_PROVIDERS[provider]?.label??provider
@@ -18,6 +19,8 @@ export const findPanel=(panels,name)=>{
  return [...panels.keys()].find(id=>[want,other[want]].includes(id.toLowerCase()))
 }
 export const subsOf=(panels,id)=>[...panels.values()].filter(p=>p.parent===id&&!p.closed)
+// Everyone who takes work and can have sub agents. The panel of a review only shows it.
+export const orchestrators=panels=>[...panels.values()].filter(p=>p.provider&&!p.parent&&!p.chief&&!p.closed&&p.tasked!=='Review')
 export const busy=panel=>!!(panel.proc||panel.talking||panel.tasked||panel.locked)
 // Settings can come from a hand-edited file, so keep only values that make sense.
 export function settings(saved){
@@ -26,7 +29,8 @@ export function settings(saved){
   ...typeof saved.job==='string'&&saved.job.trim()&&{job:saved.job.trim().slice(0,60)}}
 }
 export function addSub(panels,parent,provider,id,saved={}){
- if(!panels.get(parent)?.provider||panels.get(parent).parent||panels.get(parent).chief)throw Error('a sub agent works for an orchestrator, such as A1 or B1')
+ if(!panels.get(parent)?.provider||panels.get(parent).parent||panels.get(parent).chief||panels.get(parent).tasked==='Review')throw Error('a sub agent works for an orchestrator, such as A1 or B1')
+ if(panels.get(parent).closed)throw Error(`${parent} is closed. /open ${parent} first`)
  if(!['claude','openai'].includes(provider)&&!Object.hasOwn(KEY_PROVIDERS,provider))throw Error('choose claude or codex')
  // One that comes back after a restart has an id. It stays when the limit is lower now.
  const most=id?16:get('subs'), fresh=id?{}:{...get('newEffort')!=='auto'&&{effort:get('newEffort')},...get('newFolder')==='shared'&&{folder:'shared'}}
@@ -66,8 +70,8 @@ The user decides whose usage is spent, so do not start agents any other way, suc
 [End of setup]`
 }
 export function parseTasks(text,subs){
- const tasks=[],errors=[]
- for(const [,body] of text.matchAll(BLOCK)){
+ const tasks=[],errors=[],{found,rest}=blocks(text,START)
+ for(const body of found){
  let list
  try{list=JSON.parse(body)}catch{errors.push('The delegate block was not valid JSON.');continue}
  for(const item of Array.isArray(list)?list:[list]){
@@ -78,9 +82,12 @@ export function parseTasks(text,subs){
  else tasks.push({sub,task:item.task.trim(),label:typeof item.label==='string'?item.label.replace(/\s+/g,' ').trim().slice(0,40):''})
  }
  }
+ if(START.test(rest))errors.push('The delegate block had no end, so it was not read.')
  return {tasks,errors}
 }
-export const said=lines=>lines.filter(l=>!/^[⚙✗■❯→←] ?/u.test(l)).join('\n').trim()
+export const said=lines=>lines.filter(l=>!/^(?:❯|[⚙✗■→←] ?.*$)/u.test(l)).join('\n').trim()
+// Why a turn failed. An error jcode explained tells more than a command that failed or the line about its exit code.
+export const failure=lines=>{const bad=lines.filter(l=>l.startsWith('✗'));return (bad.findLast(l=>!/^✗ (jcode exited|\S+ failed$)/.test(l))??bad.at(-1))?.slice(2)}
 const short=text=>{const line=text.replace(/\s+/g,' ');return line.length>90?line.slice(0,89)+'…':line}
 async function runTask(panels,parent,{sub,task,label},send,live){
  // A turn in the team chat is short, so wait for it.
@@ -92,7 +99,7 @@ async function runTask(panels,parent,{sub,task,label},send,live){
  sub.label=label
  sub.reported=false
  record(parent.id,'task',`${sub.id}: ${label?label+'. ':''}${task}`)
- const from=sub.lines.length
+ const from=sub.lines.length, seen=sub.seen
  try{
  await sub.ending
  const code=await send(sub,withNews(panels,sub,`[Task from ${parent.id}, your orchestrator in Buffet]${sub.job?`
@@ -101,8 +108,8 @@ Do only this task. Other agents work on this project too, so leave files outside
 ${TALK}
 
 ${task}`),{show:`❯ ${parent.id}: ${task.replace(/\s+/g,' ')}`})
- if(code===0)collect(panels,sub,from,send)
- const report=said(sub.lines.slice(from+1)), why=sub.lines.slice(from).findLast(l=>l.startsWith('\u2717'))?.slice(2)
+ if(code===0)collect(panels,sub,from,send);else sub.seen=seen
+ const report=said(sub.lines.slice(from+1)), why=failure(sub.lines.slice(from))
  sub.reported=code===0
  record(sub.id,'report',report||'Finished without a report')
  const files=sub.outcome?`\n[Buffet: ${sub.outcome}]`:''
@@ -116,28 +123,29 @@ ${task}`),{show:`❯ ${parent.id}: ${task.replace(/\s+/g,' ')}`})
 export async function talk(panels,panel,text,send=work,{show=`❯ ${text}`,by='You'}={}){
  const run=panel.run=(panel.run??0)+1
  let prompt=text
- // Moving to another plan starts a new conversation, so do that before choosing what to send.
- send.before?.(panel)
  if(by==='You')record('You','user',`to ${panel.id}: ${text}`)
  for(const s of subsOf(panels,panel.id))s.reported=false
  for(let round=0;;round++){
+ // Moving to another plan starts a new conversation, so do that before choosing what to send.
+ send.before?.(panel)
  const subs=panel.parent?[]:subsOf(panels,panel.id), roster=JSON.stringify([panel.job,get('handout'),...subs.map(s=>[s.id,s.provider,s.job,runsOn(s),ownFolder(s)])])
  const setup=!panel.parent&&panel.briefed!==roster
  const from=panel.lines.length
  await panel.ending
  if(panel.run!==run)return -1
+ const seen=panel.seen
  prompt=withNews(panels,panel,prompt)
  const code=await send(panel,setup?`${brief(panel,subs)}\n\n${prompt}`:prompt,{show})
- if(code!==0)return code
+ if(code!==0){panel.seen=seen;return code}
  // A sub agent that is stopped after its turn has finished all the same.
  if(panel.run!==run)return panel.parent?0:-1
  collect(panels,panel,from,send)
- const answer=said(panel.lines.slice(from+(show==null?0:1))).replace(BLOCK,'').trim()
+ const answer=blocks(said(panel.lines.slice(from+(show==null?0:1))),START).rest.trim()
  if(answer)record(panel.id,'reply',answer)
  if(panel.parent)return 0
  panel.briefed=roster
  const {tasks,errors}=parseTasks(said(panel.lines.slice(from)),subs)
- for(let k=from;k<panel.lines.length;k++)panel.lines[k]=panel.lines[k].replace(BLOCK,'').trimEnd()
+ for(let k=from;k<panel.lines.length;k++)panel.lines[k]=blocks(panel.lines[k],START).rest.trimEnd()
  if(!tasks.length&&!errors.length)return 0
  if(round>=get('rounds')){panel.lines.push(`■ Paused after ${round} round${round===1?'':'s'} of sub agent work. Send a message to continue`);return 0}
  panel.lines.push(...tasks.map(t=>`→ ${t.sub.id} ${t.label||short(t.task)}`))

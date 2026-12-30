@@ -146,7 +146,10 @@ export function startUI({config,home,panels,submit},terminal=process){
  }
  // Fill the panel with rows. Chats and logs stay at the newest line, other lists start at the top.
  const place=(list,tail)=>{
- const space=Math.max(0,H-2-rows.length), max=Math.max(0,list.length-space), off=Math.min(max,scroll.get(b.id)??0)
+ const space=Math.max(0,H-2-rows.length), max=Math.max(0,list.length-space), was=scroll.get(b.id)??0
+ // New lines at the end must not move what someone scrolled back to read. At another width the same text has other rows.
+ const off=Math.max(0,Math.min(max,was&&tail&&p.across===inner?was+max-p.deep:was))
+ p.deep=max;p.across=inner
  if(off)scroll.set(b.id,off);else scroll.delete(b.id)
  const from=tail?max-off:off
  rows.push(...(space?list.slice(from,from+space):[]))
@@ -200,7 +203,9 @@ export function startUI({config,home,panels,submit},terminal=process){
  while(rows.length<(H-2-text.length>>1))rows.push([])
  for(const [line,sgr] of text){const t=fit(line,inner);rows.push([[' '.repeat(inner-size(t)>>1),''],[t,sgr]])}
  }else if(config.fields?.logs!==false){
- const log=chatRows(p.lines.slice(-get('chatLines')),Math.max(1,inner),accent)
+ // Nothing goes at the top while someone reads further up, or the text would move under their eyes.
+ const first=Math.max(0,p.lines.length-get('chatLines'));p.first=scroll.get(b.id)&&p.first<first?p.first:first
+ const log=chatRows(p.lines.slice(p.first),Math.max(1,inner),accent)
  for(const m of p.queued??[])log.push([],[[fit(`Next: ${m}`,inner),color.dim]])
  if(p.proc||p.syncing||p.delegated?.size)log.push([[spin(),accent],[p.syncing?`${p.syncing}…`:p.delegated?.size?`waiting for ${[...p.delegated].join(', ')}…`:p.thinking?'thinking…':'working…',heldBack(p)?color.warn:color.dim]])
  if((p.proc||p.syncing)&&get('showSpeed')){
@@ -248,8 +253,8 @@ export function startUI({config,home,panels,submit},terminal=process){
  if(count<1)return
  // Scroll so the selection stays visible, and start descriptions after the longest arguments.
  const top=Math.max(0,pick-count+1)
- const col=Math.min(w>>1,Math.max(...options.map(c=>6+c.name.length+c.args.length)))
- const W=Math.min(w-1,col+4+Math.max(...options.map(c=>size(c.desc)))), y=h-4-count
+ const long=Math.max(...options.map(c=>size(c.desc))), col=Math.min(Math.max(w>>1,w-5-long),Math.max(...options.map(c=>6+c.name.length+c.args.length)))
+ const W=Math.min(w-1,col+4+long), y=h-4-count
  s.box(0,y,W,count+2,color.brand)
  s.put(2,y,fit(' Commands ',W-4),`1;${color.brand}`)
  const place=` ${pick+1} of ${options.length} `
@@ -260,7 +265,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  options.slice(top,top+count).forEach((c,k)=>{
  const row=y+1+k, sel=top+k===pick, on=sgr=>sel?`${sgr};${color.pick}`:sgr
  if(sel){s.fill(1,row,W-2,color.pick);s.put(1,row,'▌',on(color.brand))}
- s.put(3,row,c.name,on(`1;${color.brand}`))
+ s.put(3,row,fit(c.name,col-4),on(`1;${color.brand}`))
  s.put(4+c.name.length,row,fit(c.args,col-5-c.name.length),on(sel?color.bright:color.dim))
  s.put(col,row,fit(c.desc,W-col-2),on(sel?color.bright:''))
  })
@@ -313,7 +318,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  s.fill(0,h-1,w,color.strip)
  s.put(1,h-1,'❯',`1;${tint(panels.get(target))};${color.strip}`)
  // Keep the end of a long message in view, next to the cursor.
- let typed=clean(masked)
+ let typed=clean(masked.slice(-2*w))
  while(size(typed)>w-5)typed=[...typed].slice(1).join('')
  const placeholder=panels.get(target)?.room?'Message the whole team, or @B1 to ask one agent':target?`Message ${target} ${runsOn(panels.get(target))}, or type / for commands`:'Type / for commands'
  s.put(3,h-1,typed||fit(placeholder,w-4),`${typed?color.bright:color.dim};${color.strip}`)
@@ -341,7 +346,7 @@ export function startUI({config,home,panels,submit},terminal=process){
  let pending='',paste=false
  function receive(chunk){
  if(chunk.includes('\x03')){
- line=pending='';paste=false;submit('/stop',{focus:chatTarget()});draw();return
+ line=pending=note='';paste=false;submit('/stop',{focus:chatTarget()});draw();return
  }
  pending+=chunk
  while(pending){
@@ -435,7 +440,11 @@ export function startUI({config,home,panels,submit},terminal=process){
  const [op,name]=cmd.split(/ +/)
  if(op==='/quit'||op==='/exit'){submit('/stop');process.exit()}
  try{
- if(op==='/save'||op==='/layout')layout=preset(home,name||'',op==='/save'?layout:null),layout.custom=true
+ if(op==='/save'||op==='/layout'){
+ const next=preset(home,name||'',op==='/save'?layout:null)
+ next.custom=true;layout=next
+ note=`${op==='/save'?'Saved this layout as':'Now using the layout'} ${name}`
+ }
  else if(op==='/settings'&&name&&name!=='reset'){
  const id=findPanel(panels,name)
  if(id&&!panels.get(id).closed){goTo(id);toggle({id,page:''})}
@@ -469,13 +478,16 @@ export function startUI({config,home,panels,submit},terminal=process){
  q.graph=g
  if(!rest||!was)full('Graphs')
  }
- else if(op==='/pop'&&panels.has(name||layout.focus))pop(layout,name||layout.focus)
- else if(op==='/split'||op==='/stack'){
- if(!name)action(op.slice(1))
- else if(panels.has(name)){layout.custom=true;move(layout,name,layout.focus,op==='/split'?'x':'y')}
- }else if(cmd){scroll.delete(chatTarget());send(cmd)}
- }catch{note||='That command failed. Try /help'}
- }else if(['\x7f','\b'].includes(s))line=line.slice(0,-1)
+ else if(op==='/pop'||name&&(op==='/split'||op==='/stack')){
+ const id=name?findPanel(panels,name):layout.focus
+ if(!shown().includes(id))note=`There is no open panel called "${name??''}"`
+ else if(op==='/pop')pop(layout,id)
+ else{layout.custom=true;move(layout,id,layout.focus,op==='/split'?'x':'y')}
+ }
+ else if(op==='/split'||op==='/stack')action(op.slice(1))
+ else if(cmd){scroll.delete(chatTarget());send(cmd)}
+ }catch{note||=op==='/save'?'Use only letters, numbers, - and _ in the name':op==='/layout'?`There is no saved layout called "${name??''}". /save NAME makes one`:'That command failed. Try /help'}
+ }else if(['\x7f','\b'].includes(s))line=[...line].slice(0,-1).join('')
  else if(!s.includes('\x1b'))line+=s.replace(/[\x00-\x1f]/g,'')
  }
  draw()

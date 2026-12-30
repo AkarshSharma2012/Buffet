@@ -2,10 +2,11 @@
 // `run` returns undefined for a command it does not know. The Chief uses the same commands as the user.
 import {spawn} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
-import {addSub,busy,findPanel,message,said,stopAgent,subsOf,usageName} from './team.js'
+import {addSub,busy,failure,findPanel,message,openPanel,orchestrators,said,stopAgent,subsOf,usageName} from './team.js'
 import {addTask,clearDone,findTask,pauseTask,removeTask,resumeTask,retry,setPriority,swap} from './board.js'
 import {accuracy,overall,span} from './forecast.js'
 import {mergeAnswers,race} from './merge.js'
+import {own} from './chat.js'
 import {KEY_PROVIDERS,findKeyProvider,keyStatus,limitOf,loginCommand,parseTokens} from './keys.js'
 import {diffOf,removeFolder,deliver,waiting} from './folders.js'
 import {findModel} from './models.js'
@@ -17,6 +18,8 @@ export function newControl(app){
  const agent=id=>{const p=panels.get(findPanel(panels,id));if(!p?.provider)throw Error(`There is no agent called ${id}`);return p}
  // The Chief plans and does not take tasks.
  const worker=id=>{const p=agent(id);if(p.chief)throw Error('The Chief plans tasks but does not do them. Pick another agent');return p}
+ // What the user asks of the Chief is answered in its panel, so that has to be on screen.
+ const showChief=()=>{if(chief.panel.closed)openPanel(panels,chief.panel)}
  const done=text=>{save();engine.pump();return hint(text)}
  // Hidden agents that work on one question. They are not in the team, so nothing else can give them work.
  const helpers=new Set()
@@ -34,6 +37,7 @@ export function newControl(app){
  const say=async text=>{while(busy(chief.panel))await delay(50);chief.panel.lines.push(text)}
  async function together(name,question,job){
   const mine=side={name,off:false}
+  showChief()
   chief.panel.lines.push(`❯ /${name} ${question}`);chief.panel.syncing=`${name}: starting`
   const stage=text=>{if(side===mine){chief.panel.syncing=`${name}: ${text}`;chief.panel.started??=Date.now()}}
   chief.panel.started=Date.now()
@@ -50,7 +54,7 @@ export function newControl(app){
   return true
  }
  const list={
-  chief:text=>{if(!text){app.focus?.('Chief');return}chief.tell(text);hint(busy(chief.panel)&&chief.queue.length?'Your message to the Chief is next in line':'')},
+  chief:text=>{if(!text){app.focus?.('Chief');return}showChief();chief.tell(text);hint(busy(chief.panel)&&chief.queue.length?'Your message to the Chief is next in line':'')},
   // Optional words first: /task p1 large @B1 Fix the login
   task:text=>{
    const opts={};let rest=text+' '
@@ -59,7 +63,7 @@ export function newControl(app){
    }
    rest=rest.trim()
    if(!rest)return fail('Say what to do, such as /task p1 large Fix the login page')
-   const t=addTask(board,{title:rest.length>60?rest.slice(0,59)+'…':rest,text:rest,...opts})
+   const t=addTask(board,{title:rest.length>60?rest.slice(0,59).replace(/(?<=^[^]{30,})\s+\S*$/,'')+'…':rest,text:rest,...opts})
    return done(`Added ${t.id}. ${board.paused?'The board is paused. /go starts it':opts.agent?`${opts.agent} does it${busy(panels.get(opts.agent))?' when it is free':''}`:'Buffet gives it to the best free agent'}`)
   },
   move:text=>{
@@ -67,13 +71,17 @@ export function newControl(app){
    if(!to)return fail('Say who should do it, such as /move E3 A1, or /move E3 auto')
    const p=/^(auto|any)$/i.test(to)?null:worker(to)
    if(p?.closed)return fail(`${p.id} is closed. /open ${p.id} first`)
-   if(p&&t.status==='running'&&t.agent===p.id){t.pinned=true;return hint(`${p.id} is already working on ${t.id}`)}
+   if(p&&t.status==='running'&&t.agent===p.id&&!t.halt&&t.moving===undefined){t.pinned=true;return hint(`${p.id} is already working on ${t.id}`)}
    engine.move(t,p?.id??null)
+   // One that has failed starts over there. Otherwise nothing would happen.
+   if(t.status==='failed')list.retry(t.id)
    record('You','info',`${t.id} to ${p?.id??'whoever is free'}`)
    return done(p?`${t.id} goes to ${p.id}${busy(p)?', when it is free':''}`:`Buffet picks who does ${t.id}`)
   },
   swap:text=>{
-   const [a,b]=text.split(/ +(?:and )?/i).map(id=>task(id))
+   const ids=text.split(/ +(?:and )?/i)
+   if(ids.length!==2)return fail('Say which two tasks, such as /swap E3 E4')
+   const [a,b]=ids.map(task)
    // The board cannot swap a task that runs. Then stop it and trade who does it and how soon.
    if(a!==b&&[a,b].some(t=>t.status==='running')&&[a,b].every(t=>t.status!=='done')){
     const was=[a,b].map(t=>[t.status==='running'||t.pinned?t.agent:null,t.priority])
@@ -101,13 +109,14 @@ export function newControl(app){
    removeTask(board,t.id);engine.release(t)
    return done(`Removed ${t.id}${next.length?`. ${next.join(', ')} no longer wait${next.length>1?'':'s'} for it`:''}`)
   },
-  clean:()=>{const n=clearDone(board);return done(`Cleared ${n??'the'} finished tasks`)},
+  clean:()=>{const n=clearDone(board);return done(`Cleared ${n} finished task${n===1?'':'s'}`)},
   slots:text=>{const wrong=set('slots',text);return wrong?fail(wrong):done(`Up to ${get('slots')} task${get('slots')===1?' runs':'s run'} at once`)},
   eta:()=>{const o=overall(board,forecast,engine.lanes());return hint(o.total?`${Math.round(o.pct)}% done, ${o.done} of ${o.total} tasks${o.stuck?`, ${o.stuck} failed or on hold`:''}${o.ms>0?`, about ${span(o.ms)} left${board.paused?' once the board runs again':''} (${span(o.low)} to ${span(o.high)}${accuracy(forecast)?'':', a rough guess until 3 tasks have finished'})`:''}`:'No tasks on the board. /task adds one, or tell the Chief what you want')},
   ask:(text,by)=>{
    const [id,...words]=text.split(' '), p=agent(id), said_=words.join(' ').trim()
    if(!said_)return fail('Say what to ask, such as /ask B1 How far are you?')
    if(p.closed)return fail(`${p.id} is closed`)
+   if(p.tasked==='Review')return fail(`${p.id} only shows a review. Ask another agent`)
    if(by==='Chief'&&busy(p))return fail(`${p.id} is busy${p.task?` with ${p.task}`:''}. Ask again when it is free`)
    if(p.chief)return list.chief(said_)
    const from=p.lines.length
@@ -115,7 +124,7 @@ export function newControl(app){
    return hint(`Asked ${p.id}`)
   },
   all:text=>{
-   const tops=[...panels.values()].filter(p=>p.provider&&!p.parent&&!p.chief&&!p.closed)
+   const tops=orchestrators(panels)
    if(!text)return fail('Say what to tell them, such as /all Stop and commit nothing')
    for(const p of tops)message(panels,p,text,engine.send).catch(()=>{})
    return hint(`Sent to ${tops.map(p=>p.id).join(', ')||'nobody, every agent is closed'}`)
@@ -124,6 +133,7 @@ export function newControl(app){
    const m=/^(?:(\d+)(?: +|$))?([\s\S]*)$/.exec(text)
    if(!m[2])return fail('Say what the swarm should do, such as /swarm 4 Add tests for every module')
    const n=Math.min(8,Math.max(2,Number(m[1])||4))
+   showChief()
    chief.tell(`${m[2]}\n\n[Buffet: this is a swarm of up to ${n} agents working at once, added just for this goal. Split it into up to ${n+2} tasks that can run side by side in different files, plus one last task that depends on the others and checks the whole. Leave "agent" out.]`,{show:`❯ /swarm ${n} ${m[2]}`,swarm:n,from:by==='Chief'?'Buffet':'You'})
    return hint(`The Chief is splitting that for ${n} agents`)
   },
@@ -134,7 +144,7 @@ export function newControl(app){
    together('merge',text,async(stage,cancelled)=>{
     const out=await mergeAnswers({question:text,agents:models.map(m=>helper(m,m.name)),judge:helper(models[0],`${models[0].name} (judge)`),send:engine.send,onStage:stage,cancelled})
     if(cancelled())return
-    await say(out.text||'✗ No model answered')
+    await say(own(out.text||'')||'✗ No model answered')
     if(out.ok)app.later(`The user ran /merge "${text.slice(0,300)}". Merged answer:\n${out.text.slice(0,3000)}`)
     app.notify('The merged answer is ready')
    }).catch(error=>hint(error.message))
@@ -144,7 +154,7 @@ export function newControl(app){
    alone()
    if(!text)return fail('Say what to build, such as /race Make the search faster')
    const models=lineup(2);if(models.length<2)return fail('A race needs two models with usage left')
-   const top=[...panels.values()].find(p=>p.provider&&!p.parent&&!p.chief&&!p.closed&&subsOf(panels,p.id).length+2<=get('subs'))
+   const top=orchestrators(panels).find(p=>subsOf(panels,p.id).length+2<=get('subs'))
    if(!top)return fail('A race needs an open orchestrator with room for two more agents')
    const team=models.map(m=>Object.assign(addSub(panels,top.id,m.provider,undefined,{model:m.id,job:'Race',folder:'own'}),{tucked:true,temp:'race',tasked:'Race'}))
    together('race',text,async(stage,cancelled)=>{
@@ -153,8 +163,8 @@ export function newControl(app){
      const out=await race({task:text,agents:team,judge:helper(models[0],`${models[0].name} (judge)`),send:(p,t,o={})=>engine.send(p,t,{...o,hold:team.includes(p)}),diffOf:p=>diffOf(p.id),
       keep:p=>deliver(p),discard:async()=>{},onStage:stage,cancelled})
      // Say why when nobody could start, such as outside a git project.
-     const why=out.ok?'':team.map(p=>p.lines.findLast(l=>l.startsWith('✗'))).find(Boolean)??''
-     if(!cancelled()){await say(out.text);if(why)chief.panel.lines.push(why);app.later(`The user ran /race "${text.slice(0,300)}". Result:\n${out.text.slice(0,2000)}`);app.notify('The race is over')}
+     const why=out.ok?'':team.map(p=>failure(p.lines)).find(Boolean)??''
+     if(!cancelled()){await say(out.text);if(why)chief.panel.lines.push(`✗ ${why}`);app.later(`The user ran /race "${text.slice(0,300)}". Result:\n${out.text.slice(0,2000)}`);app.notify('The race is over')}
      // Work that is nowhere else stays, with its agent on screen, so the user can decide.
      for(const p of team){
       // Ask the folder itself, and keep it when that is not possible.
@@ -188,12 +198,12 @@ export function newControl(app){
    if(!name)return fail(`Pick a provider: /addkey ${Object.keys(KEY_PROVIDERS).slice(0,6).join(', ')} and more`)
    const {bin,args}=loginCommand(name), typed=[bin,...args].join(' ')
    // jcode asks for the key in its own window and stores it. Buffet never sees it.
-   if(process.platform!=='win32')return hint(`Run this in another terminal, then type /keys: ${typed}`)
+   if(process.platform!=='win32')return hint(`Run ${typed} in another terminal, then type /keys`)
    spawn('cmd.exe',['/d','/c','start','Add a key','cmd','/k',bin,...args],{stdio:'ignore',windowsHide:false}).on('error',()=>hint(`Run this in another terminal: ${typed}`))
    return hint(`Paste your ${KEY_PROVIDERS[name].label} key in the window that opened. Then type /keys here`)
   },
   keys:async()=>{hint('Checking your keys...');app.auth=await keyStatus();await app.loadKeys();hint('Keys are listed under Usage. /addkey NAME adds one')},
-  notify:text=>{config.notify=text.toLowerCase()!=='off';save();return hint(config.notify?'Buffet beeps when the team finishes or needs you':'Beeps are off')},
+  notify:text=>{const wrong=set('notify',text);if(wrong)return fail('Say /notify on or /notify off');save();return hint(config.notify?'Buffet beeps when the team finishes or needs you':'Beeps are off')},
   // Saved teams: the same sub agents again with one command.
   saveteam:text=>{
    if(!/^[\w-]{1,30}$/.test(text))return fail('Name the team, such as /saveteam website')
