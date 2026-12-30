@@ -53,8 +53,8 @@ public final class Link {
     Other(String text) { super(text); }
   }
 
-  // The only addresses a message may go to besides the one the person chose. The other side is src/away.js.
-  private static final String TUNNEL = "https://[a-z0-9-]+\\.trycloudflare\\.com", BOARD = "https://ntfy.sh/";
+  // The only addresses a message may go to besides the one the person chose. The other sides are src/away.js and src/cloud.js.
+  private static final String TUNNEL = "https://(?:[a-z0-9-]+\\.trycloudflare\\.com|[a-z0-9-]+\\.[a-z0-9-]+\\.workers\\.dev)", BOARD = "https://ntfy.sh/";
   private static final int PORT = 8770, MOST = 4_000_000;
   private final String id;
   private final byte[] key;
@@ -174,7 +174,8 @@ public final class Link {
         last = e;
       }
     }
-    if (harmless && time - looked > 30000) {
+    // The address of a relay of one's own never changes, so there is nothing to look up.
+    if (harmless && !away.endsWith(".workers.dev") && time - looked > 30000) {
       looked = time;
       String fresh = lookUp();
       if (!fresh.isEmpty() && !fresh.equals(away)) {

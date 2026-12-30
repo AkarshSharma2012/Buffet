@@ -69,7 +69,7 @@ export const COMMANDS=[
  {name:'/pop',args:'[ID]',desc:'Float or dock a panel'},
  {name:'/save',args:'NAME',desc:'Save the current layout'},
  {name:'/layout',args:'NAME',desc:'Load a saved layout'},
- {name:'/phone',args:'[add|anywhere|wifi|remove NAME|off]',desc:'Control Buffet from your Android phone'},
+ {name:'/phone',args:'[add|anywhere|cloudflare|wifi|remove NAME|off]',desc:'Control Buffet from your Android phone'},
  {name:'/update',args:'',desc:'Refresh usage, models and pull requests now'},
  {name:'/help',args:'',desc:'List commands'},
  {name:'/quit',args:'',desc:'Exit Buffet'}]
