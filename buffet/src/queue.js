@@ -28,6 +28,11 @@ export function restoreQueue(home,repo){
  return {waiting,save,lines:[]}
 }
 
+// Another repository has its own list, and the numbers of one mean nothing in the other.
+export function switchQueue(queue,home,repo){
+ try{const {waiting,save}=restoreQueue(home,repo);Object.assign(queue,{waiting,save,blocked:false})}
+ catch(error){Object.assign(queue,{waiting:new Map(),save(){throw error},blocked:true})}
+}
 export async function drain({g,agents,jobs,ask,signal,panels,config},home){
  if(!Number.isInteger(config.reviewers)||config.reviewers<1||jobs.length>config.limit)throw Error('capacity')
  signal?.throwIfAborted()
