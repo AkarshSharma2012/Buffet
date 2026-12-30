@@ -14,6 +14,7 @@ import {newEngine} from '../src/engine.js'
 import {newForecast} from '../src/forecast.js'
 import {setKeyModels} from '../src/models.js'
 import {get,useSettings} from '../src/settings.js'
+import {addSub} from '../src/team.js'
 import {startUI} from '../src/ui.js'
 const nap=ms=>new Promise(r=>setTimeout(r,ms)), temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'buffet-screen-'))
 const rows=frame=>frame.replace(/\x1b\[\d+;1H/g,'\n').replace(/\x1b\[[0-9;?]*[A-Za-z]/g,'').split('\n').slice(1)
@@ -116,4 +117,16 @@ for(const front of ['Live','Team chat'])test(`a message typed while every agent 
  type('look at the login form\r');const screen=await shows(/Every agent is closed/,'no answer');assert.match(screen.at(-1),/❯ look at the login form/)
  type(`\x1b[<0;${screen[0].indexOf(' Chief ')+2};1M`);await shows(/╭─ Chief/,'the Chief did not open');type('\r');await until(()=>turns('starts')===1,'the message was not sent')
  await shows(/❯ look at the login form(?=[^]*❯ Message Chief)/,'the message is not in the chat')
+})
+test('Ctrl-C in a quiet team chat stops nobody, and it takes away what the last command said',async t=>{
+ const {type,until,shows,turns}=await app(t)
+ type('hello\r');await until(()=>turns('starts')===1,'the Chief did not start')
+ type('/switch Chat\r');await shows(/Now talking to the team/,'the team chat is not in front')
+ type('\x03');await shows(/The team chat is quiet/,'Ctrl-C did not say that it is quiet');await nap(150);assert.equal(turns('stopped'),0)
+ type('/switch Chief\r');await shows(/Now talking to Chief/,'the Chief is not in front')
+ type('\x03');await shows(/Stopped the Chief/,'what Ctrl-C did stayed hidden');assert.equal(turns('stopped'),1)
+})
+test('a sub agent never works for the panel that shows a review',()=>{
+ const panels=new Map([['R12',{id:'R12',provider:'claude',tasked:'Review',lines:[]}],['B1',{id:'B1',provider:'claude',lines:[]}]])
+ assert.throws(()=>addSub(panels,'R12','claude'),/works for an orchestrator/);assert.equal(addSub(panels,'B1','claude').id,'B1.1')
 })

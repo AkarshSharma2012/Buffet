@@ -132,6 +132,8 @@ ${t.text}`.trim()
    t.status=t.tries<TRIES&&!t.pinned?'waiting':'failed'
    if(t.status==='failed')notify(`${t.id} failed`)
   }
+  // Only what is over has an end and a result.
+  if(!['done','failed'].includes(t.status)){delete t.ended;delete t.result}
   delete t.halt
   // Old results leave the board by themselves, unless something still depends on them.
   const old=board.tasks.filter(o=>o.status==='done'&&(!o.swarm||o.told)&&!board.tasks.some(w=>w.status!=='done'&&w.after.includes(o.id)))

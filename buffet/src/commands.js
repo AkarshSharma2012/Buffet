@@ -109,10 +109,13 @@ function choices(command,typed,panels,focus){
  if(command==='/pool'||command==='/notify')return starts([pick('on',''),pick('off','')],typed)
  if(command==='/resume'){
   const p=panels.get(focus)?.provider?panels.get(focus):agents[0], at=n=>new Date(n).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
-  return p?(panels.get('Queue')?.app?.chats?.forAgent(p)??[]).flatMap(c=>{
+  // One that another agent has open is not an older chat. Those of the other plan come last, because this agent has to move there first.
+  const open=new Set(all.filter(o=>o!==p&&!o.closed).map(o=>o.session)), list=(p&&panels.get('Queue')?.app?.chats?.forAgent(p)||[]).filter(c=>!open.has(c.session))
+  const here=c=>c.provider===p.provider
+  return p?[...list.filter(here),...list.filter(c=>!here(c))].flatMap(c=>{
    // Typing a word finds it anywhere in what the user said, and shows that message.
    const hit=words(nameOf(c.session)).startsWith(words(typed))?c.title:c.lines.find(l=>l.startsWith('❯ ')&&words(l).includes(words(typed)))?.slice(2)
-   return hit?[pick(nameOf(c.session),`${at(c.updated)}  ${c.agent==='Chief'?'':c.agent+': '}${hit.replace(/\s+/g,' ').slice(0,80)}`)]:[]
+   return hit?[pick(nameOf(c.session),`${at(c.updated)}${here(c)?'':`, on ${usageName(c.provider)}`}  ${c.agent==='Chief'?'':c.agent+': '}${hit.replace(/\s+/g,' ').slice(0,80)}`)]:[]
   }).slice(0,60):[]
  }
  if(command==='/addkey')return Object.entries(KEY_PROVIDERS).map(([id,k])=>pick(id,k.label)).filter(c=>words(c.name+' '+c.desc).includes(words(typed)))

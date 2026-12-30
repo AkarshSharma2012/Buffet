@@ -4,6 +4,7 @@ import {accuracy,overall,runway,span} from './forecast.js'
 import {graphData,RANGES} from './graphs.js'
 import {KEY_PROVIDERS,limitOf} from './keys.js'
 import {describe,stateOf} from './live.js'
+import {own} from './chat.js'
 import {events,icons} from './log.js'
 import {speed} from './pace.js'
 import {SETTINGS,changed,get,show} from './settings.js'
@@ -20,7 +21,8 @@ export const oneLine=text=>text.replace(/\s+/g,' ').trim().slice(0,160).replace(
 function lastSaid({lines}){
  for(const l of lines.slice(-150).reverse()){
   const row=/^[⚙→←].*$/.test(l)?'':String(l).split('\n').find(r=>r.trim()&&!/^\s*```/.test(r))
-  if(row)return oneLine(row)
+  // An answer that begins with such a sign has a space in front, and it is still no mark here.
+  if(row)return /^\s/.test(l)?own(oneLine(row)):oneLine(row)
  }
  return ''
 }

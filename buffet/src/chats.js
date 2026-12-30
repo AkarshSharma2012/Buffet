@@ -6,6 +6,7 @@ import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {parsePlan} from './board.js'
 import {parseCommands} from './chief.js'
+import {own} from './chat.js'
 const KEEP=400, OLD=60, SETUP='[Buffet setup, not written by the user]'
 const read=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))}catch{return undefined}}
 const write=(file,data)=>{fs.writeFileSync(file+'.new',data,{mode:0o600});fs.renameSync(file+'.new',file)}
@@ -30,7 +31,7 @@ export function fromSession(s){
   if(m.role==='user'){const t=typed(texts(m));if(t)lines.push(`❯ ${t}`)}
   else for(const b of typeof m.content==='string'?[{type:'text',text:m.content}]:m.content??[]){
    if(b.type==='tool_use')lines.push(`⚙ ${b.name}`)
-   else if(b.type==='text'){const t=parseCommands(parsePlan(b.text).rest).rest;if(t)lines.push(t)}
+   else if(b.type==='text'){const t=parseCommands(parsePlan(b.text).rest).rest;if(t)lines.push(own(t))}
   }
  }
  const title=firstAsk(lines)

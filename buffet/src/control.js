@@ -6,6 +6,7 @@ import {addSub,busy,failure,findPanel,message,openPanel,orchestrators,said,stopA
 import {addTask,clearDone,findTask,pauseTask,removeTask,resumeTask,retry,setPriority,swap} from './board.js'
 import {accuracy,overall,span} from './forecast.js'
 import {mergeAnswers,race} from './merge.js'
+import {own} from './chat.js'
 import {KEY_PROVIDERS,findKeyProvider,keyStatus,limitOf,loginCommand,parseTokens} from './keys.js'
 import {diffOf,removeFolder,deliver,waiting} from './folders.js'
 import {findModel} from './models.js'
@@ -143,7 +144,7 @@ export function newControl(app){
    together('merge',text,async(stage,cancelled)=>{
     const out=await mergeAnswers({question:text,agents:models.map(m=>helper(m,m.name)),judge:helper(models[0],`${models[0].name} (judge)`),send:engine.send,onStage:stage,cancelled})
     if(cancelled())return
-    await say(out.text||'✗ No model answered')
+    await say(own(out.text||'')||'✗ No model answered')
     if(out.ok)app.later(`The user ran /merge "${text.slice(0,300)}". Merged answer:\n${out.text.slice(0,3000)}`)
     app.notify('The merged answer is ready')
    }).catch(error=>hint(error.message))

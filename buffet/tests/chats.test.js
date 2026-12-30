@@ -45,6 +45,9 @@ try{
  // After /new the old chat is still in the list, once, and the next start does not bring it back.
  const b=panels.get('B1');delete b.session;b.lines=[];chats.save(panels)
  assert.deepEqual(chats.forAgent(b).map(c=>nameOf(c.session)).sort(),['fox-2222','owl-1111'])
+ // Those of the other plan come last and say so, and one that another agent has open is not offered.
+ panels.set('Queue',{lines:[],app:{chats,board:{tasks:[]}}});assert.deepEqual(suggest('/resume ',panels,'B1').map(c=>[c.name,/, on Codex  /.test(c.desc)]),[['/resume owl-1111',false],['/resume fox-2222',true]])
+ const holds=panels.get('A1');holds.session='session_fox_2222222222222_c';assert.deepEqual(suggest('/resume ',panels,'B1').map(c=>c.name),['/resume owl-1111']);delete holds.session;panels.delete('Queue')
  assert.match(chats.resume(b,'fox-2222'),/ran on Codex/)
  assert.equal(chats.resume(b,'owl-1111').same,true);assert.equal(b.session,'session_owl_1111111111111_b')
  // Someone else's chat starts fresh, with its end to read.

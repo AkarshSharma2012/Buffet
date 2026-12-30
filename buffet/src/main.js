@@ -139,11 +139,11 @@ async function drop(p,sure,way){
   try{
     await p.ending
     const left=sure?[]:await waiting(p.id)
-    if(left.length){p.waiting=left.length;hint(`${p.id} has work that is not in the main folder: ${names(left)}. ${way}`);engine.unlock(p);return false}
+    if(left.length){p.waiting=left.length;fail(`${p.id} has work that is not in the main folder: ${names(left)}. ${way}`);engine.unlock(p);return false}
     await removeFolder(p.id);p.waiting=0
     return true
     // Still locked: the caller says what comes next.
-  }catch{hint(`Could not remove ${p.id}'s folder. Close programs that use it and try again`)}
+  }catch{fail(`Could not remove ${p.id}'s folder. Close programs that use it and try again`)}
   engine.unlock(p)
   return false
 }
@@ -167,7 +167,12 @@ function submit(line,{focus,by}={}){
   // Back on the prompt line, so what was typed is not lost. A click on Chief opens it, and Enter then sends this.
   if(!line.startsWith('/')&&!open().length){fail('Every agent is closed. /open all brings them back');return line}
   if(panels.get(focus)?.room&&!line.startsWith('/'))return talkToTeam(line)
-  if(panels.get(focus)?.room&&line==='/stop'&&room.talking){stopRoom(panels,room);return say('Stopped the team chat')}
+  // From the team chat it never stops an agent that works on something else.
+  if(panels.get(focus)?.room&&line==='/stop'){
+    if(stopRoom(panels,room))return say('Stopped the team chat')
+    if(active){active.abort();return say('Stopping build...')}
+    return hint('The team chat is quiet')
+  }
   const agent=panels.get(focus)?.provider?panels.get(focus):open()[0]
   if(!line.startsWith('/')){
     if(agent.tasked==='Review')return fail(`${agent.id} only shows a review. Write to another agent`)
@@ -318,7 +323,7 @@ function submit(line,{focus,by}={}){
     if(!provider)return fail('Pick a model: /add sonnet, /add sol. Type /add and a space to see them')
     // The Chief has no sub agents of its own, so the best place is an orchestrator on the same plan.
     const tops=orchestrators(panels).filter(p=>subsOf(panels,p.id).length<get('subs'))
-    const parent=named?last:agent&&!agent.chief?agent.parent??agent.id:(tops.find(p=>p.provider===provider)??tops[0])?.id
+    const parent=named?last:agent&&!agent.chief&&agent.tasked!=='Review'?agent.parent??agent.id:(tops.find(p=>p.provider===provider)??tops[0])?.id
     if(!parent)return fail('Say who it works for, such as /add sonnet B1')
     try{
       const sub=addSub(panels,parent,provider,undefined,{model:model?.id})
@@ -355,7 +360,7 @@ function submit(line,{focus,by}={}){
       chief.clear();const side=control.stopSide()
       if(stopAgent(panels,agent)||side)return say('Stopped the Chief. Tasks on the board go on. /pause holds them')
       const running=board.tasks.filter(t=>t.status==='running').map(t=>t.id)
-      if(running.length&&!room.talking)return say(`The Chief is not doing anything. ${running.join(', ')} still running: /pause ${running[0]} stops it`)
+      if(running.length&&!room.talking&&!active)return say(`The Chief is not doing anything. ${running.join(', ')} still running: /pause ${running[0]} stops it`)
     }
     if(agent&&!stopping&&room.speaker!==agent.id&&stopAgent(panels,agent))return say(`Stopped ${agent.id}`)
     if(stopRoom(panels,room))return say('Stopped the team chat')

@@ -137,3 +137,13 @@ test('an answer is not sent twice, and news in the team chat is a new one',async
   post(room,'A1','news');assert.equal((await look(id,{have:mark})).room.last,'A1: news')
  }
 })
+test('the phone counts every task on the board, like the list under it',async t=>{
+ const {board,look}=await buffet(t), progress=async()=>{const {done,total,pct}=(await look(null)).progress;return [done,total,pct]}
+ for(const title of ['one','two','three'])Object.assign(addTask(board,{title}),{status:'done',started:1,ended:2})
+ // This one starts a new job, and the three before it are still in the list.
+ addTask(board,{title:'four'});assert.deepEqual(await progress(),[3,4,75])
+})
+test('an answer that begins with a sign of Buffet is not taken for one of its lines in the list of agents',async t=>{
+ const {panels,look}=await buffet(t), last=async()=>(await look(null,{view:'Map'})).view.agents.find(a=>a.id==='A1').last
+ for(const [line,shown] of [[' ❯ npm test runs them',' ❯ npm test runs them'],['❯ run them','❯ run them'],['  All green','All green'],['✗ bash failed','✗ bash failed']]){panels.get('A1').lines=[line];assert.equal(await last(),shown)}
+})
