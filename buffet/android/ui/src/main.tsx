@@ -11,7 +11,7 @@ import {ChatPage} from './chat'
 import {Awake, orb} from './parts'
 import {Settings} from './settings'
 import {Sheets} from './sheets'
-import {night} from './sky'
+import {night, space, type Place} from './sky'
 import {back, close, goTab, open, poll, s, toast, useApp, type Any, type Page, type Tab} from './store'
 import {Tasks} from './tasks'
 import {Usage} from './usage'
@@ -27,11 +27,12 @@ const SCREEN: Record<string, () => ReactNode> = {agents: memo(Agents), tasks: me
 /* Pages slide in from the right, and a finger can pull them back. X[n] is how far the page at level n is out. */
 const X = Array.from({length: 5}, () => motionValue(9999)), PUSH = {duration: .46, ease: [.32, .72, 0, 1]} as const
 const out = (v: number) => Math.max(0, Math.min(1, v / innerWidth))
-// What is under a page moves a little and darkens while the page covers it.
+// What is under a page moves a little and ends where the page begins. Pages have no colour of their own, because the sky is
+// behind all of them. Not done with opacity or clip-path: inside those, glass can't see the sky.
 function Under({level, children}: {level: number, children: ReactNode}) {
- const over = X[level + 1], x = useTransform(over, v => -.22 * innerWidth * (1 - out(v))), opacity = useTransform(over, v => .35 + .65 * out(v)), visibility = useTransform(over, v => v <= 0 ? 'hidden' as const : 'visible' as const)
+ const over = X[level + 1], edge = useTransform(over, v => -innerWidth * (1 - out(v))), x = useTransform(over, v => .78 * innerWidth * (1 - out(v))), visibility = useTransform(over, v => v <= 0 ? 'hidden' as const : 'visible' as const)
  const covered = useSyncExternalStore(f => over.on('change', f), () => over.get() <= 0)
- return <motion.div style={{x, opacity, visibility}} inert={covered} className="absolute inset-0">{children}</motion.div>
+ return <motion.div style={{x: edge, visibility}} inert={covered} className="absolute inset-0 overflow-hidden"><motion.div style={{x}} className="absolute inset-0">{children}</motion.div></motion.div>
 }
 function Layer({level, label, children}: {level: number, label: string, children: ReactNode}) {
  const x = X[level], [here, gone] = usePresence(), calm = useReducedMotion(), slide = calm ? {duration: 0} : PUSH, hand = useDragControls(), page = useRef<HTMLDivElement>(null), rests = useRef(false)
@@ -47,16 +48,18 @@ function Layer({level, label, children}: {level: number, label: string, children
  }, [here])
  // A touch while it still slides must not stop it halfway. Over its last few pixels it slides for longer than anyone would wait.
  const touch = (e: PointerEvent) => {if (here && !rests.current && x.get() < 32) {x.jump(0); rests.current = true} if (rests.current) hand.start(e)}
- return <motion.div ref={page} role="region" aria-label={label} tabIndex={-1} drag="x" dragListener={false} dragControls={hand} onPointerDown={touch} dragDirectionLock dragConstraints={{left: 0, right: 0}} dragElastic={{left: 0, right: 1}} dragMomentum={false} dragTransition={{bounceStiffness: 500, bounceDamping: 45}} style={{x}} onDragEnd={(_, i) => {if (i.offset.x > innerWidth * .33 || i.velocity.x > 500) back()}} className="absolute inset-0 touch-pan-y bg-black shadow-[-1px_0_var(--hair)] outline-none">{children}</motion.div>
+ return <motion.div ref={page} role="region" aria-label={label} tabIndex={-1} drag="x" dragListener={false} dragControls={hand} onPointerDown={touch} dragDirectionLock dragConstraints={{left: 0, right: 0}} dragElastic={{left: 0, right: 1}} dragMomentum={false} dragTransition={{bounceStiffness: 500, bounceDamping: 45}} style={{x}} onDragEnd={(_, i) => {if (i.offset.x > innerWidth * .33 || i.velocity.x > 500) back()}} className="absolute inset-0 touch-pan-y shadow-[-1px_0_var(--hair)] outline-none">{children}</motion.div>
 }
 const PageOf = ({page}: {page: Page}) => page.kind === 'settings' ? <Settings /> : <ChatPage id={page.id} />
 function App() {
- const {tab, pages, sheets, base} = useApp('tab', 'pages', 'sheets', 'base'), stuck = base?.tasks.filter((t: Any) => t.status === 'failed').length, calm = !sheets.length
+ const {tab, pages, sheets, base, offline} = useApp('tab', 'pages', 'sheets', 'base', 'offline'), stuck = base?.tasks.filter((t: Any) => t.status === 'failed').length, calm = !sheets.length
+ const place = (pages.length ? 'page' : tab) as Place, busy = offline ? 0 : base?.agents.filter((a: Any) => a.busy).length ?? 0
+ useEffect(() => sky.look(place, busy), [place, busy])
  return <MotionConfig reducedMotion="user"><div className="relative h-full overflow-hidden font-sans text-[16px] leading-normal text-foreground">
   <div inert={!calm} className="contents"><Under level={0}>
    {TABS.map(({id}) => {const Body = SCREEN[id]; return <div key={id} id={`panel-${id}`} role="tabpanel" tabIndex={-1} aria-labelledby={`tab-${id}`} hidden={tab !== id} className="tab absolute inset-0 outline-none"><Awake value={calm && tab === id && !pages.length}><Body /></Awake></div>})}
    <div className="fade pointer-events-none absolute inset-x-0 bottom-0 h-24" />
-   <nav className="absolute inset-x-0 bottom-3 mx-auto w-[calc(100%-40px)] max-w-[380px] rounded-full border border-hair bg-popover p-[5px]"><TabBar label="Screens" items={TABS.map(t => t.id === 'tasks' && stuck ? {...t, note: `${stuck} failed`} : t)} value={tab} onChange={t => goTab(t as Tab)} /></nav>
+   <nav className="absolute inset-x-0 bottom-3 mx-auto w-[calc(100%-40px)] max-w-[380px] rounded-full border border-hair glass bg-bar p-[5px]"><TabBar label="Screens" items={TABS.map(t => t.id === 'tasks' && stuck ? {...t, note: `${stuck} failed`} : t)} value={tab} onChange={t => goTab(t as Tab)} /></nav>
   </Under>
   <AnimatePresence>{pages.map((p, k) => <Layer key={k} level={k + 1} label={p.kind === 'settings' ? 'Settings' : p.id === 'Chat' ? 'Team chat' : p.id}><Under level={k + 1}><Awake value={calm && k === pages.length - 1}><PageOf page={p} /></Awake></Under></Layer>)}</AnimatePresence></div>
   <Sheets /></div></MotionConfig>
@@ -67,7 +70,7 @@ const probe = document.body.appendChild(Object.assign(document.createElement('di
 probe.style.cssText = 'position:absolute;visibility:hidden;font-size:100px;line-height:1'
 document.documentElement.style.setProperty('--text', String(probe.offsetHeight / 100)); probe.remove()
 
-const root = createRoot(document.getElementById('app')), stars = night(document.getElementById('sky') as HTMLCanvasElement)
+const root = createRoot(document.getElementById('app')), canvas = document.getElementById('sky') as HTMLCanvasElement, stars = night(canvas), sky = space(canvas)
 // Below the buttons at the top, or above a sheet, so it never covers what someone wants to press next.
 function Messages() {
  const {sheets} = useApp('sheets'), top = sheets.length ? 6 : 'calc(16px + 44px*var(--text,1))'
@@ -75,8 +78,8 @@ function Messages() {
 }
 createRoot(document.getElementById('toasts')).render(<Messages />)
 ;(window as Any).BuffetUI = {
- open(about: Any, bridge: Any) {const first = !document.getElementById('app').childElementCount; open(about, bridge); if (first) root.render(<App />); stars.run(false)},
- close() {close(); root.render(null); X.forEach(x => x.set(9999)); stars.run(true)},
+ open(about: Any, bridge: Any) {const first = !document.getElementById('app').childElementCount; open(about, bridge); if (first) root.render(<App />); stars.run(false); sky.run(true)},
+ close() {close(); root.render(null); X.forEach(x => x.set(9999)); sky.run(false); stars.run(true)},
  back, wake: poll, toast,
  orb: (e: Element, state: string) => createRoot(e).render(orb(state)),
 }

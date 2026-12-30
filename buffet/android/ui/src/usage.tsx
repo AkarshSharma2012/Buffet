@@ -9,7 +9,7 @@ import {Empty, Group, Ring, Round, Row, Screen, Segments, Wait, cap, plural} fro
 import {poll, run, set, sheet, useApp, type Any} from './store'
 
 const Pct = ({n, className}: Any) => <AnimatedNumber value={n} duration={.8} startOnView={false} format={v => `${Math.round(v)}%`} className={className} />
-const Plan = ({p}: Any) => <div className="flex flex-col items-center rounded-2xl bg-card px-3 pt-5 pb-4 text-center">
+const Plan = ({p}: Any) => <div className="flex flex-col items-center rounded-2xl glass bg-card px-3 pt-5 pb-4 text-center">
  <Ring pct={p.left ?? 0} size={92} width={8} label={`${p.name}, ${p.left ?? 0}% left`}><span className="font-semibold tracking-tight tabular-nums" style={{fontSize: 'calc(22px / max(1, var(--text, 1) * .7))'}}>{p.left == null ? '–' : <Pct n={p.left} />}</span></Ring>
  <p className="mt-3 text-[16px] font-semibold">{p.name}</p>
  <p className="text-[13px] leading-[18px] text-muted-foreground">{p.left == null ? 'No usage reported' : p.resets ? `Resets in ${p.resets}` : cap(p.window)}</p>
