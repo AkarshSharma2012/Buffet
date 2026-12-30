@@ -120,7 +120,7 @@ export function newControl(app){
    if(by==='Chief'&&busy(p))return fail(`${p.id} is busy${p.task?` with ${p.task}`:''}. Ask again when it is free`)
    if(p.chief)return list.chief(said_)
    const from=p.lines.length
-   message(panels,p,said_,engine.send).then(how=>{if(by==='Chief'&&how==='done')app.answered?.(p,said(p.lines.slice(from+1)))}).catch(()=>{})
+   message(panels,p,said_,by==='Chief'?Object.assign((...a)=>engine.send(...a),{before:engine.send.before}):engine.send).then(how=>{if(by==='Chief'&&how==='done')app.answered?.(p,said(p.lines.slice(from+1)))}).catch(()=>{})
    return hint(`Asked ${p.id}`)
   },
   all:text=>{
@@ -146,7 +146,7 @@ export function newControl(app){
     if(cancelled())return
     await say(own(out.text||'')||'✗ No model answered')
     if(out.ok)app.later(`The user ran /merge "${text.slice(0,300)}". Merged answer:\n${out.text.slice(0,3000)}`)
-    app.notify('The merged answer is ready')
+    app.notify('The merged answer is ready',{text,go:'chat:Chief'})
    }).catch(error=>hint(error.message))
    return hint(`Asking ${models.map(m=>m.name).join(', ')}. The answer appears in the Chief's panel`)
   },
@@ -164,7 +164,7 @@ export function newControl(app){
       keep:p=>deliver(p),discard:async()=>{},onStage:stage,cancelled})
      // Say why when nobody could start, such as outside a git project.
      const why=out.ok?'':team.map(p=>failure(p.lines)).find(Boolean)??''
-     if(!cancelled()){await say(out.text);if(why)chief.panel.lines.push(`✗ ${why}`);app.later(`The user ran /race "${text.slice(0,300)}". Result:\n${out.text.slice(0,2000)}`);app.notify('The race is over')}
+     if(!cancelled()){await say(out.text);if(why)chief.panel.lines.push(`✗ ${why}`);app.later(`The user ran /race "${text.slice(0,300)}". Result:\n${out.text.slice(0,2000)}`);app.notify('The race is over',{text,go:'chat:Chief'})}
      // Work that is nowhere else stays, with its agent on screen, so the user can decide.
      for(const p of team){
       // Ask the folder itself, and keep it when that is not possible.

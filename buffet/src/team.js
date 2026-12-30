@@ -9,6 +9,7 @@ import {record} from './log.js'
 import {EFFORTS,SPEEDS,runsOn,validModel} from './models.js'
 import {collect,withNews} from './room.js'
 import {get} from './settings.js'
+import {question} from './alerts.js'
 const START=/```delegate[^\S\n]*\n/
 const aliases={claude:'claude',anthropic:'claude',codex:'openai',openai:'openai',gpt:'openai'}
 export const providerOf=word=>Object.hasOwn(aliases,String(word).toLowerCase())?aliases[String(word).toLowerCase()]:undefined
@@ -180,13 +181,23 @@ export function openPanel(panels,panel){
  delete panel.closed
  for(const sub of panels.values())if(sub.closed===panel.id)delete sub.closed
 }
+// Tells the user's phones how a turn of theirs ended. What needs them is urgent.
+export function answered(alert,panel,code,lines){
+ const go=`chat:${panel.id}`, name=panel.chief?'The Chief':panel.id
+ if(!alert||code<0)return
+ if(code>0)return alert({title:`${name} stopped`,text:failure(lines)??'It ended with an error',go,urgent:true})
+ if(/^■ Paused after/.test(lines.at(-1)??''))return alert({title:`${name} needs your go-ahead`,text:lines.at(-1).slice(2),go,urgent:true})
+ const text=said(lines), asks=question(text)
+ if(asks)return alert({title:`${name} asks`,text:asks,go,urgent:true})
+ if(text)alert({title:`${name} answered`,text,go})
+}
 // Messages sent while an agent is busy wait their turn.
 export async function message(panels,panel,text,send=work){
  panel.queued??=[]
  if(text)panel.queued.push(text)
  if(panel.talking||panel.tasked||panel.locked)return 'queued'
  panel.talking=true
- try{while(panel.queued.length)await talk(panels,panel,panel.queued.shift(),send)}
+ try{while(panel.queued.length){const from=panel.lines.length, code=await talk(panels,panel,panel.queued.shift(),send);send.after?.(panel,code,panel.lines.slice(from+1))}}
  finally{panel.talking=false}
  return 'done'
 }

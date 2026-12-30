@@ -44,6 +44,7 @@ import {newEngine} from './engine.js'
 import {newChief} from './chief.js'
 import {newControl} from './control.js'
 import {newPhones} from './phone.js'
+import {answered} from './team.js'
 import {KEY_PROVIDERS,keyModels,keyStatus,limitOf} from './keys.js'
 for(const a of config.accounts){const p=panels.get(a.id);for(const k of ['model','effort','speed','job','folder'])delete p[k];Object.assign(p,settings(a))}
 {
@@ -98,9 +99,11 @@ function writeState(){
 }
 let writing
 const save=()=>{writing??=setTimeout(()=>{writing=null;saveConfig();writeState()},300)}
-const notify=text=>{say(text);if(get('notify')&&process.stdout.isTTY)process.stdout.write('\x07')}
-const engine=newEngine({panels,config,board,forecast,save,notify,poll:()=>usagePoll()})
-const app={panels,config,engine,chats,board,forecast,hint,fail,save,notify,
+const notify=(text,more)=>{say(text);if(!more?.quiet)alert({title:text,...more});if(get('notify')&&process.stdout.isTTY)process.stdout.write('\x07')}
+// Rings the phones that asked for it.
+const alert=more=>phones.alert(more)
+const engine=newEngine({panels,config,board,forecast,save,notify,alert,poll:()=>usagePoll()})
+const app={panels,config,engine,chats,board,forecast,hint,fail,save,notify,alert,
   // A new limit or number of tasks at once may let waiting work start.
   changed:()=>{save();warnPlans();engine.pump()},
   // Something the Chief should know the next time the user talks to it.
@@ -116,6 +119,8 @@ const chief=app.chief=newChief(app), control=newControl(app), phones=newPhones(a
 app.answered=(p,text)=>chief.tell(`[Buffet: ${p.id} answered you. Information only:]\n${text.slice(0,4000)}\n[End of answer]`,{show:null,from:'Buffet'})
 queue.app=app
 const send=engine.send
+// How a turn in an agent's own chat ended.
+send.after=(p,code,lines)=>answered(alert,p,code,lines)
 // Nothing from last time goes on by itself, because that would spend usage. Leftover race and swarm agents do leave.
 const leftover=board.tasks.filter(t=>t.status==='waiting').length, untold=board.tasks.some(t=>t.swarm&&!t.told)
 if(leftover||untold)board.paused=true
@@ -410,13 +415,14 @@ function submit(line,{focus,by}={}){
   const launch=resume?resumeReviews:post?postGoal:remote?claimRemote:dispatch
   const work=revert?undo(home,config.repo,revert[1],active.signal):launch({finish:ctx=>drain(ctx,home),config,panels,home,goal:post?post[1]:build?.[1],n:remote&&Number(remote[1]),signal:active.signal})
   work
-    .then(()=>say(post?'The tasks are posted':revert?`Reverted #${revert[1]}`:resume?'Reviews finished':'Build finished'))
+    .then(()=>{const text=post?'The tasks are posted':revert?`Reverted #${revert[1]}`:resume?'Reviews finished':'Build finished';say(text);alert({title:text,text:line})})
     .catch(error=>{
       const stopped=active.signal.aborted
       active.abort()
       if(stopped)return say('Stopped the build')
       const reason=String(error?.message||'error').split('\n')[0].replace(/[^\w .:#/-]/g,'').slice(0,80)
       say(`Stopped: ${reason}. Check jcode login, gh auth, budget and repo`)
+      alert({title:'A build stopped',text:reason,urgent:true})
     })
     .finally(()=>{active=null;delete queue.building;watchPRs().catch(()=>{})})
 }
@@ -439,6 +445,7 @@ if(process.stdin.isTTY && process.stdout.isTTY){
  openStats(home)
  process.once('exit',()=>saveStats(true))
  setInterval(()=>{for(const p of panels.values())if(p.proc)mark(p.id,'busy',1);saveStats()},5000).unref()
+ process.stdin.on('data',phones.touch)
  startUI({config,home,panels,submit})
  chats.warm()
  loadModels(undefined,error=>{if(error.code==='ENOENT')say('jcode is not installed or not on PATH, and agents need it. Install it, run "jcode login", then start Buffet again')}).catch(()=>{})
