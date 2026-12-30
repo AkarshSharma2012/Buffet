@@ -2,7 +2,7 @@
 import {useContext, useEffect, useRef, type ReactNode} from 'react'
 import {Plus, Settings2, UsersRound} from 'lucide-react'
 import {cn} from '@/lib/utils'
-import {Awake, Empty, Face, Failed, Group, Round, Row, Screen, Wait, cap, doing, grown} from './parts'
+import {Awake, Empty, Face, Failed, Group, Round, Row, Screen, Wait, cap, doing, grown, strip} from './parts'
 import {openChat, openSettings, sheet, useApp, type Any} from './store'
 import {sun} from './sky'
 
@@ -20,7 +20,7 @@ function Sun({busy}: {busy: number}) {
 }
 // One line of what was said last, without the marks of Markdown.
 export function preview(last = '') {
- const mine = last[0] === '❯', text = last.replace(/^[❯✗■]\s*/, '').replace(/\*\*|__|`/g, '').replace(/^#+ |^[-*] |^> /, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+ const mine = last[0] === '❯', text = strip(last.replace(/^[❯✗■]\s*/, ''))
  return mine && !/^E\d+: /.test(text) ? `You: ${text}` : text
 }
 function Agent({a, i, deep, unread}: Any) {

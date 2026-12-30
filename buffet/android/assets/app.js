@@ -91,12 +91,13 @@ async function connect(list){
  const address=list?list[0]:$('manual').hidden?pick0&&pick0.address:$('address').value.trim()
  if(pairing||typed.length<SIZE)return
  if(!address){if(!$('manual').hidden)$('address').focus();return}
+ const who=pick0&&pick0.name
  pairing=true;$('go').disabled=true;box.classList.remove('wrong');box.classList.add('busy');line(orb('connecting'),el('span','','Connecting'))
  const [r]=await Promise.all([tryAll(list||[address]),rest(700)])
  box.classList.remove('busy')
  if(r.error){
   buzz('bad');void box.offsetWidth;box.classList.add('wrong');pairing=false
-  const again=el('button','','Try again');again.type='button';again.onclick=()=>connect(list||(pick0?undefined:[address]))
+  const again=el('button','','Try again');again.type='button';again.onclick=()=>connect(list||(pick0&&pick0.name===who?undefined:[address]))
   line(note('no','cross',WRONG[r.error]),...r.error==='offline'&&$('manual').hidden?[again]:[])
   if(list)look();$('go').disabled=false
   // The whole code is wrong, so the next key starts a new one.

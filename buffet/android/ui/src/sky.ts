@@ -93,7 +93,7 @@ export function sun(canvas: HTMLCanvasElement) {
     for (let s = 0; s < 2; s++) {const x = cx + Math.cos(a) * (r - s * 1.1); g.add(x, cy + Math.sin(a) * (r - s * 1.1) / 1.5, v * (1 - s * .3) * near(x))}
    }
   }
-  if ((wait -= dt) < 0) {wait = pick(7, 16); const v = pick(26, 40); stars.push({x: -2, y: rows * pick(.05, .4), vx: v, vy: v * pick(.1, .2), tail: pick(12, 24)})}
+  if ((wait -= dt) < 0) {wait = pick(7, 16); const v = pick(26, 40); stars.push({x: -2, y: rows * pick(.02, .2), vx: v, vy: v * pick(.02, .07), tail: pick(12, 24)})}
   stars = shoot(g, stars, dt)
  }, () => {loops = [{at: -1.9, wide: .3, high: .7, age: 2, life: 9}]; stars = []; wait = 99; heat = 1})
  return {run(on: boolean, n: number, end: number) {busy = n; text = end; g.go(on)}, stop: g.stop}

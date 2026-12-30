@@ -48,7 +48,8 @@ public final class MainActivity extends Activity {
     super.onCreate(state);
     saved = getSharedPreferences("buffet", MODE_PRIVATE);
     connect();
-    if (state == null) take(getIntent());
+    // Opened again from the list of recent apps, it gets the link of back then once more.
+    if (state == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) take(getIntent());
     web = new WebView(this);
     web.setBackgroundColor(getColor(R.color.back));
     WebSettings s = web.getSettings();
