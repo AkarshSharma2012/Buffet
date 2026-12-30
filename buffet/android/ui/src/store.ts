@@ -130,13 +130,13 @@ export function fell(was: string[], now: string[]) {
 }
 function found() {
  refused = 0
- if (s.sheets.at(-1)?.kind === 'removed') set({sheets: []})
+ if (s.sheets.at(-1)?.kind === 'removed') shallower()
  if (!s.offline) return
  set({offline: ''}); buzz('good')
 }
 function lost(kind: string) {
  // Once may be a mix-up after the computer slept. After that it says so, and again when that was put away.
- if (kind === 'refused' && ++refused % 12 === 2) set({sheets: [{kind: 'removed'}]})
+ if (kind === 'refused' && ++refused % 12 === 2) set({sheets: [...s.sheets.filter(x => x.kind !== 'removed'), {kind: 'removed'}]})
  if (s.offline) return
  buzz('bad'); set({offline: kind})
 }
@@ -175,14 +175,21 @@ export async function offer(text: string, agent = lead()): Promise<Any[] | undef
  if (go) go(true); else looking = false
  return r.list
 }
-export const stop = (id: string) => run(id === 'Chief' ? '/stop' : `/stop ${id}`, id)
+// A stop also drops the messages that wait behind the running one. They go back into the field, so nothing that was typed is lost.
+export async function stop(id: string) {
+ const look = async () => {const {chat} = await call('state', {agent: id}); return chat?.id === id ? chat : null}, had = s.pages.at(-1)?.id === id ? s.chats[id] : await look()
+ const ok = await run(id === 'Chief' ? '/stop' : `/stop ${id}`, id), now = had?.next.length ? await look() : null
+ const dropped = now ? had.next.map((m: string) => m.replace(/^❯\s*/, '')).filter((m: string) => copies(now, m) < copies(had, m)) : []
+ if (dropped.length) write(id, [...dropped, s.drafts[id]].filter(Boolean).join('\n'))
+ return ok
+}
 export async function submit(id: string, text = s.drafts[id] ?? '') {
  text = text.trim()
  if (!text || s.sending) return
  if (local(text, id)) return
  const command = text.startsWith('/')
  // How often the same words are in a chat that was not read yet, nobody knows.
- const before = s.sent[id] ?? [], had = s.chats[id] ? copies(s.chats[id], text) + before.filter(m => flat(m.text) === flat(text)).length : Infinity, one = {key: ++count, text, done: 0, had}
+ const before = s.sent[id] ?? [], had = s.chats[id] ? copies(s.chats[id], text) + before.filter(m => flat(m.text).startsWith(flat(text).slice(0, 80))).length : Infinity, one = {key: ++count, text, done: 0, had}
  write(id, ''); set({sending: id, ...command ? {} : {sent: {...s.sent, [id]: [...before, one]}}})
  const still = asked(), r = await say(text, id)
  if (command || !r.ok) toast(r.hint, !r.ok)

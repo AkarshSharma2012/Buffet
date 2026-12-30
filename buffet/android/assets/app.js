@@ -16,7 +16,8 @@ function show(about){
  paired=about.paired
  $('pair').hidden=paired;$('app').hidden=!paired
  $('address').value=about.address
- if(paired)BuffetUI.open(about,{call,buzz,show});else{BuffetUI.close();$('pair').className='';box.classList.remove('wrong');setCode('');look();opened()}
+ if(paired)BuffetUI.open(about,{call,buzz,show});else{BuffetUI.close();$('pair').className='';box.classList.remove('wrong');setCode('');look()}
+ opened()
 }
 
 /* Pairing. The real input is invisible on top of the boxes, so typing, pasting and any keyboard work as usual. */
@@ -95,7 +96,7 @@ async function connect(list){
  box.classList.remove('busy')
  if(r.error){
   buzz('bad');void box.offsetWidth;box.classList.add('wrong');pairing=false
-  const again=el('button','','Try again');again.type='button';again.onclick=()=>connect(list||[address])
+  const again=el('button','','Try again');again.type='button';again.onclick=()=>connect(list||(pick0?undefined:[address]))
   line(note('no','cross',WRONG[r.error]),...r.error==='offline'&&$('manual').hidden?[again]:[])
   if(list)look();$('go').disabled=false
   // The whole code is wrong, so the next key starts a new one.

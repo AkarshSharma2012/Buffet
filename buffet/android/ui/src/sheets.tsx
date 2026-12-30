@@ -1,7 +1,7 @@
 // Everything that slides up from the bottom: details, choices and small forms.
 import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react'
 import {AnimatePresence, motion} from 'motion/react'
-import {AtSign, ChevronLeft, CircleAlert, FolderOpen, GitMerge, Layers, ListPlus, MessagesSquare, Minus, Plus, Swords, Terminal, UserPlus} from 'lucide-react'
+import {AtSign, ChevronLeft, FolderOpen, GitMerge, Layers, ListPlus, MessagesSquare, Minus, Plus, Swords, Terminal, UserPlus} from 'lucide-react'
 import {BottomSheet} from '@/components/motion/bottom-sheet'
 import {Switch} from '@/components/motion/switch'
 import {cn} from '@/lib/utils'
@@ -17,13 +17,13 @@ const plain = (text: string) => text.replace(/\s+/g, ' ').trim()
 function Agent({id, fresh}: Any) {
  const {base, views} = useApp('base', 'views'), a = base?.agents.find((x: Any) => x.id === id), i = views.Map?.agents.find((x: Any) => x.id === id) ?? {}, seen = useRef(false)
  // Closing it closes this too. One that was just added comes with the next answer.
- useEffect(() => {if (a) seen.current = true; else if ((seen.current || !fresh) && s.sheets.at(-1)?.id === id) shut()}, [!a])
+ useEffect(() => {if (a) {seen.current = true; const x = s.sheets.find(x => x.kind === 'agent' && x.id === id); if (x) x.fresh = false} else if ((seen.current || !fresh) && s.sheets.at(-1)?.id === id) shut()}, [!a])
  if (!a) return <div className="grid h-60 place-items-center">{orb('connecting', 32)}</div>
  const pick = (title: string, word: string, now: string, more?: Any) => () => deeper({kind: 'pick', title, cmd: `/${word} ${id} `, now, agent: id, ...more}), waiting = /to bring over$/.test(i.text ?? '')
- // Its chat goes with it.
- const gone = async (command: string) => {const still = asked(); if (await run(command)) set({pages: s.pages.at(-1)?.id === id ? [] : s.pages, sheets: still() ? [] : s.sheets})}
+ // Its chat goes with it. An older Buffet does not say that it refused, only why.
+ const gone = async (command: string) => {const still = asked(), r = await say(command), ok = r.ok && !/ has work that is not |^Could not /.test(r.hint); toast(r.hint, !ok); if (ok) set({pages: s.pages.at(-1)?.id === id ? [] : s.pages, sheets: still() ? [] : s.sheets})}
  return <>
-  <div className="flex items-center gap-3.5 px-1 pb-5"><Face a={a} busy={a.busy} state={doing(i.text).orb} size={52} /><div className="min-w-0"><h2 className="truncate text-[20px] leading-6 font-semibold tracking-tight">{[id, a.job].filter(Boolean).join(' ')}</h2>
+  <div className="flex items-center gap-3.5 px-1 pb-1"><Face a={a} busy={a.busy} state={doing(i.text).orb} size={52} /><div className="min-w-0"><h2 className="truncate text-[20px] leading-6 font-semibold tracking-tight">{[id, a.job].filter(Boolean).join(' ')}</h2>
    <p className="truncate pt-0.5 text-[14.5px] text-muted-foreground">{a.plan}{a.quota == null ? '' : `, ${a.quota}% left`}</p></div></div>
   <Group>
    <Row title="Model" side={a.model} go onClick={pick('Model', 'model', a.model, {search: true})} />
@@ -35,13 +35,13 @@ function Agent({id, fresh}: Any) {
   <Group>
    {a.busy && <Act title="Stop" run={() => stop(id)} />}
    {waiting && <Act title="Bring its work over" sub={cap(i.text)} run={() => run(`/bring ${id}`)} />}
-   <Act title="New conversation" sure="Start over with an empty chat?" run={async () => {const still = asked(); if (await run('/new', id) && still()) shut()}} />
+   <Act title="New conversation" sure="Start with an empty chat?" run={async () => {const still = asked(); if (await run('/new', id) && still()) shut()}} />
    <Row title="Older conversations" go onClick={() => deeper({kind: 'pick', title: 'Older conversations', cmd: '/resume ', agent: id, none: 'There are none yet'})} />
    {!a.chief && !a.parent && <Row title="Add a sub agent" go onClick={() => deeper({kind: 'pick', title: 'Model', cmd: '/add ', end: ` ${id}`, search: true, then: 'agent'})} />}
   </Group>
   {!a.chief && <Group>
-   <Act title="Close" sure={a.busy ? `Stop and close ${id}?` : `Close ${id}?`} run={() => gone(`/close ${id} now`)} />
-   {a.parent && <Act title="Remove for good" sure={waiting ? 'Remove it with the work that was not brought over?' : `Remove ${id} for good?`} run={() => gone(`/remove ${id}${waiting ? ' now' : ''}`)} />}
+   <Act title="Close agent" sure={a.busy ? `Stop and close ${id}?` : `Close ${id}?`} run={() => gone(`/close ${id} now`)} />
+   {a.parent && <Act title="Delete agent" sure={waiting ? `Delete ${id} and its work?` : `Delete ${id}?`} run={() => gone(`/remove ${id}${waiting ? ' now' : ''}`)} />}
   </Group>}</>
 }
 
@@ -61,14 +61,14 @@ function Choose({cmd, end = '', now = '', agent, search, none, then}: Any) {
   toast(r.hint, !r.ok)
   if (!r.ok || !still()) return
   const added = then === 'agent' && /^Added (\S+)/.exec(r.hint)?.[1]
-  if (added) sheet({kind: 'agent', id: added, fresh: true}); else shallower()
+  if (added) sheet({kind: 'agent', id: added, fresh: true}); else if (cmd === '/resume ') shut(); else shallower()
  }
  return <>
-  {search && <Field value={find} onChange={setFind} label="Search" placeholder="Search" className="mb-4" />}
+  {search && <Field value={find} onChange={setFind} label="Search" placeholder="Search" />}
   {!list ? <div className="grid h-40 place-items-center">{orb('searching', 32)}</div> : !list.length ? <p className="px-4 py-8 text-center text-[15px] text-muted-foreground">{none ?? 'Nothing found'}</p>
    : <Group>{list.map(c => {
     // An older conversation is known by how it began, not by its name.
-    const name = c.name.slice(cmd.length), what = c.desc.replace(/^Add on /, '').replace(/, in use$/, ''), [when, began] = cmd === '/resume ' ? what.split(/ {2,}/) : []
+    const name = c.name.slice(cmd.length), what = c.desc.replace(/^Add on /, '').replace(/, in use$/, '').replace(/ usage,/, ','), [when, began] = cmd === '/resume ' ? what.split(/ {2,}/) : []
     return <Row key={c.name} title={began ?? (name === 'all' ? 'All of them' : nice(name))} sub={began ? when : what} lines checked={!wait && (/, in use$/.test(c.desc) || (!!now && name.toLowerCase() === now.toLowerCase()))} side={wait === c.name ? orb('working') : null} disabled={!!wait} onClick={() => choose(c)} />})}</Group>}</>
 }
 
@@ -119,7 +119,7 @@ function NewTask() {
  }}>
   <Field area value={text} onChange={(text: string) => fill({text})} label="What needs doing?" placeholder="What needs doing?" autoFocus={!text} />
   <Segments label="How" options={[{id: 'one', name: 'One task'}, {id: 'many', name: 'Split it up'}]} value={split} onChange={(split: string) => fill({split})} />
-  {split === 'one' ? <Group className="mt-0!"><Row title="Who" side={who || 'Whoever is free'} go onClick={() => deeper({kind: 'whom'})} /><Row title="Do it first" toggle><Switch checked={first} ariaLabel="Do it first" onCheckedChange={(first: boolean) => fill({first})} /></Row></Group>
+  {split === 'one' ? <Group className="mt-0!"><Row title="Who" side={who || 'Whoever is free'} disabled={wait} go onClick={() => deeper({kind: 'whom'})} /><Row title="Do it first" toggle><Switch checked={first} ariaLabel="Do it first" onCheckedChange={(first: boolean) => fill({first})} /></Row></Group>
    : <p className="px-1 text-[14px] leading-5 text-muted-foreground">The Chief splits the goal, and extra agents work on the parts at the same time.</p>}
   <Big type="submit" disabled={wait || !text.trim()}>{wait ? orb('working') : split === 'one' ? 'Add task' : 'Start'}</Big></form>
 }
@@ -139,17 +139,16 @@ function Task({id}: Any) {
  const is = (...list: string[]) => list.includes(t.status), text = more?.text && plain(more.text) !== plain(t.title) ? more.text : ''
  return <>
   <div className="flex gap-3 px-1 pb-4"><span className="pt-0.5"><Mark t={t} /></span><div className="min-w-0"><h2 dir="auto" className="text-left text-[18px] leading-6 font-semibold">{t.title}</h2><p className="pt-1 text-[14.5px] text-muted-foreground">{[id, is('failed') ? t.agent : status(t, views.Tasks?.waits), more?.took && `took ${more.took}`].filter(Boolean).join(', ')}</p></div></div>
-  {is('failed') && t.note && <p className="mb-3 flex gap-2.5 rounded-2xl bg-card px-4 py-3 text-[14.5px] leading-5"><CircleAlert className="mt-px size-[18px] shrink-0" /><span className="min-w-0">{cap(t.note)}</span></p>}
+  {is('failed') && t.note && <p className="mb-3 flex gap-2.5 rounded-2xl bg-card px-4 py-3 text-[14.5px] leading-5"><span className="min-w-0">{t.note.replace(/^bash /, '')}</span></p>}
   {(text || more?.result) && <More><div className="grid grid-cols-1 gap-4 px-4 py-3.5">{text && <Prose text={text} />}{more.result && <div>{text && <p className="pb-1.5 text-[13px] text-faint">Result</p>}<Prose text={more.result} /></div>}</div></More>}
-  {more?.why && <p className="-mt-1 px-1 pb-5 text-[13px] leading-[18px] text-faint">{cap(more.why)}</p>}
   <Group>
    {is('paused') && <Act title="Continue" run={() => run(`/go ${id}`)} />}
    {is('failed', 'done') && <Act title="Run again" run={() => run(`/retry ${id}`)} />}
    {is('waiting', 'paused') && t.priority !== 1 && <Act title="Do it first" run={() => run(`/priority ${id} 1`)} />}
-   {!is('done') && <Row title="Give it to" side={t.agent} go onClick={() => deeper({kind: 'pick', title: 'Give it to', cmd: `/move ${id} `, now: t.agent})} />}
+   {!is('done') && <Row title="Assigned to" side={t.agent || 'Nobody yet'} go onClick={() => deeper({kind: 'pick', title: 'Assign to', cmd: `/move ${id} `, now: t.agent})} />}
    {is('running', 'waiting') && <Act title="Hold" run={() => run(`/pause ${id}`)} />}
    {base.agents.some((a: Any) => a.id === t.agent) && <Row title={`Open ${t.agent}`} go onClick={() => openChat(t.agent)} />}
-   {!is('running') && <Act title="Drop" sure={`Take ${id} off the board?`} run={() => run(`/drop ${id}`)} />}
+   {!is('running') && <Act title="Delete task" sure={`Delete ${id}?`} run={() => run(`/drop ${id}`)} />}
   </Group></>
 }
 
@@ -185,17 +184,17 @@ function Computer() {
  const {about} = useApp('about'), [address, setAddress] = useState(about.address)
  return <>
   <form className="grid gap-3" onSubmit={async e => {e.preventDefault(); const r = await call('address', {address: address.trim()}); shut(); buzz('good'); show(r); toast('Saved')}}>
-   <label className="grid gap-2 text-[13.5px] text-muted-foreground"><span className="px-1">Address on your network</span><Field value={address} onChange={setAddress} label="Address" inputMode="decimal" /></label>
+   <div className="grid gap-2 text-[13.5px] text-muted-foreground"><span className="px-1">Address on your network</span><Field value={address} onChange={setAddress} label="Address" inputMode="decimal" /></div>
    {address.trim() !== about.address && <Big type="submit" disabled={!address.trim()}>Save</Big>}</form>
   <Group className="mt-6!"><Act title="Unpair" sure="Unpair this phone?" run={() => unpair(about.name)} /></Group></>
 }
 const Removed = () => {const {about} = useApp('about'); return <>
- <p className="px-1 pb-5 text-[15px] leading-[21px] text-muted-foreground">{about.computer || 'Your computer'} no longer lets this phone in. Pair it again to go on.</p>
+ <p className="px-1 pb-5 text-[15px] leading-[21px] text-muted-foreground">This phone was removed on {about.computer || 'your computer'}. Pair it again to continue.</p>
  <Big onClick={() => unpair(about.name, true)}>Pair again</Big></>}
 
 const KINDS: Record<string, {title: (x: Any) => string, Body: (x: Any) => ReactNode}> = {
  agent: {title: () => '', Body: Agent}, pick: {title: x => x.title, Body: Choose}, new: {title: () => 'New', Body: New}, say: {title: x => x.title, Body: Say}, 'task+': {title: () => 'New task', Body: NewTask}, whom: {title: () => 'Who', Body: ForWhom}, task: {title: () => '', Body: Task},
- chart: {title: () => 'Graph', Body: Chart}, who: {title: () => 'Whose', Body: Who}, limit: {title: x => `Limit for ${x.id}`, Body: Limit}, setting: {title: () => '', Body: Setting}, computer: {title: () => 'Computer', Body: Computer}, removed: {title: () => 'Not paired any more', Body: Removed}
+ chart: {title: () => 'Graph', Body: Chart}, who: {title: () => 'Whose', Body: Who}, limit: {title: x => `Limit for ${x.id}`, Body: Limit}, setting: {title: () => '', Body: Setting}, computer: {title: () => 'Computer', Body: Computer}, removed: {title: () => 'Not paired', Body: Removed}
 }
 // The focus goes along to the next step of a sheet, unless a field in it already took it.
 function Inside({more, children, ref}: {more: boolean, children: ReactNode, ref?: Any}) {
@@ -213,7 +212,7 @@ export function Sheets() {
  before.current = deep
  const {x, more, deep: level} = kept.current ?? {}, kind = x && KINDS[x.kind], title = !x ? '' : x.kind === 'setting' ? views.Settings?.settings.find((o: Any) => o.key === x.id)?.name : kind.title(x)
  return <BottomSheet open={!!deep} onOpenChange={o => {if (!o) shut()}} snapPoints={['auto']} label={title || x?.id || 'Details'}
-  header={(title || level > 1) && <div className={cn('relative flex h-11 items-center justify-center', level > 1 && 'px-12')}><h2 className="truncate text-[17px] font-semibold">{title}</h2>{level > 1 && <button type="button" aria-label="Back" onPointerDown={e => e.stopPropagation()} onClick={shallower} className="absolute left-0 grid size-11 place-items-center transition-transform active:scale-90"><ChevronLeft className="size-6" /></button>}</div>}>
+  header={(title || level > 1) && <div className={cn('relative flex h-11 items-center justify-center', level > 1 && 'px-12')}><h2 className="truncate text-[17px] font-semibold">{title}</h2>{level > 1 && <button type="button" aria-label="Back" onPointerDown={e => e.stopPropagation()} onClick={shallower} className="absolute -left-3 grid size-11 place-items-center transition-transform active:scale-90"><ChevronLeft className="size-6" /></button>}</div>}>
   {kind && <Grow><AnimatePresence mode="popLayout" initial={false}><Inside key={`${level}${x.kind}${x.id ?? x.cmd ?? ''}`} more={more}><kind.Body {...x} /></Inside></AnimatePresence></Grow>}
  </BottomSheet>
 }
