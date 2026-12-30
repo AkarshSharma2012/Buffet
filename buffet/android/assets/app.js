@@ -120,7 +120,8 @@ function read(text){
 async function fill(text){for(let n=1;n<=text.length;n++){setCode(text.slice(0,n));await rest(55)}}
 // A link can come from anywhere, so it only fills the code in. The person connects.
 async function opened(){
- const got=read((await call('opened')).text)
+ const {text,go}=await call('opened'), got=read(text)
+ if(go&&paired)BuffetUI.go(go)
  if(!got||pairing)return
  if(paired)return BuffetUI.toast('Already paired. Unpair in Settings first',true)
  found=[{name:`Connect to ${got.list[0]}`,address:got.list[0]}];pick0=null;looking++;$('manual').hidden=true
@@ -165,4 +166,6 @@ $('pairForm').onsubmit=e=>{e.preventDefault();connect()}
 
 function back(){if(stream){unscan();return true}return paired&&BuffetUI.back()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream&&stream.live)unscan();if(paired)BuffetUI.wake()})
+// Android says when the app is in front again, also after one of its own questions.
+function woke(){if(paired)BuffetUI.wake()}
 call('about').then(show)

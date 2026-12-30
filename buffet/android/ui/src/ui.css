@@ -4,13 +4,15 @@
 @import "./pair.css" layer(base);
 @custom-variant dark (&:where(.dark, .dark *));
 /* Black, white and quiet greys. Each layer that lies higher is a little lighter, and white is for what is yours, chosen or needs you. */
-:root{--background:#000;--foreground:#f7f7f7;--card:#151515;--card-foreground:#f7f7f7;--popover:#1a1a1a;--popover-foreground:#f7f7f7;--primary:#fff;--primary-foreground:#000;--secondary:#262626;--secondary-foreground:#f7f7f7;--muted:#262626;--muted-foreground:#a3a3a3;--accent:#262626;--accent-foreground:#f7f7f7;--border:#2e2e2e;--border-strong:#3a3a3a;--input:#2e2e2e;--ring:#fff;--destructive:#fff;--color-text-tertiary:#8c8c8c;--color-text-secondary:#a3a3a3;--color-text-primary:#fff;
+:root{--background:#000;--foreground:#f7f7f7;--card:#1b1b1ba6;--bar:#141414c7;--card-foreground:#f7f7f7;--popover:#1a1a1a;--popover-foreground:#f7f7f7;--primary:#fff;--primary-foreground:#000;--secondary:#262626;--secondary-foreground:#f7f7f7;--muted:#262626;--muted-foreground:#a3a3a3;--accent:#262626;--accent-foreground:#f7f7f7;--border:#2e2e2e;--border-strong:#3a3a3a;--input:#2e2e2e;--ring:#fff;--destructive:#fff;--color-text-tertiary:#8c8c8c;--color-text-secondary:#a3a3a3;--color-text-primary:#fff;
  --raised:#262626;--track:#333;--hair:#2a2a2a;--faint:#8c8c8c;--gap:28px}
 /* On a sheet everything lies one step higher. */
-.sheet{--card:#242424;--raised:#333;--track:#404040;--hair:#363636;--gap:16px}
+.sheet{--card:#ffffff12;--raised:#333;--track:#404040;--hair:#363636;--gap:16px}
+/* The sheet is the glass. What lies on it needs no second one. */
+.sheet .glass{backdrop-filter:none}
 @theme inline{
  --color-background:var(--background);--color-foreground:var(--foreground);--color-card:var(--card);--color-card-foreground:var(--card-foreground);--color-popover:var(--popover);--color-popover-foreground:var(--popover-foreground);--color-primary:var(--primary);--color-primary-foreground:var(--primary-foreground);--color-secondary:var(--secondary);--color-secondary-foreground:var(--secondary-foreground);--color-muted:var(--muted);--color-muted-foreground:var(--muted-foreground);--color-accent:var(--accent);--color-accent-foreground:var(--accent-foreground);--color-border:var(--border);--color-border-strong:var(--border-strong);--color-input:var(--input);--color-ring:var(--ring);
- --color-raised:var(--raised);--color-track:var(--track);--color-hair:var(--hair);--color-faint:var(--faint);
+ --color-raised:var(--raised);--color-bar:var(--bar);--color-track:var(--track);--color-hair:var(--hair);--color-faint:var(--faint);
  --color-destructive:#fff;--color-success:#fff;--color-warning:#fff;--color-danger:#fff;--color-neon:#fff;--color-emerald-500:#fff;--color-amber-500:#fff;--color-rose-500:#fff;--color-sky-400:#fff;--color-blue-500:#fff;
  --color-foreground-icon-quaternary:#8c8c8c;
  --font-sans:"Geist",system-ui,sans-serif;--font-mono:"Mono",ui-monospace,monospace;
@@ -31,7 +33,14 @@
  transition:background-color .35s;outline-offset:-2px;
  &:active{background-color:var(--raised);transition-duration:0s}
 }
-@utility tab{&:not([hidden]){animation:fade .18s}}
+@utility tab{&:not([hidden]){animation:enter .22s var(--ease-out)}}
+@keyframes enter{0%{transform:translateY(7px)}}
+/* The cards of a tab arrive one after another. */
+@layer base{.tab:not([hidden]) section{animation:enter .5s var(--ease-out) backwards;&:nth-of-type(2){animation-duration:.62s}&:nth-of-type(n+3){animation-duration:.74s}}}
+/* Frosted glass over the moving sky: its characters melt into soft light. */
+@utility glass{backdrop-filter:blur(9px) saturate(0) brightness(1.4);background-image:linear-gradient(170deg,#ffffff12,#fff0 42%);box-shadow:inset 0 0 0 1px #ffffff0f,inset 0 1px 0 #ffffff24,0 10px 30px -14px #000}
+/* Words that stand on the sky itself. */
+@utility ink{text-shadow:0 0 2px #000,0 0 4px #000,0 0 9px #000}
 /* The light that sweeps over what an agent does. The window and the text in it move against each other. */
 @utility shimmer{
  mask-image:linear-gradient(105deg,#0000 30%,#000 50%,#0000 70%);animation:sweeping var(--sweep) linear infinite;will-change:transform;
@@ -41,4 +50,4 @@
 @keyframes sweeping{0%{transform:translateX(-80%)}100%{transform:translateX(80%)}}
 @keyframes staying{0%{transform:translateX(80%)}100%{transform:translateX(-80%)}}
 /* Lets the list run out of sight behind the tab bar. */
-@utility fade{background:linear-gradient(#0000,#000 78%)}
+@utility fade{background:linear-gradient(#0000,#000e 85%)}

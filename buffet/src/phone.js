@@ -19,6 +19,7 @@ import {qrLines} from './qr.js'
 import {oneLine,phoneView} from './phone-views.js'
 import {suggest} from './commands.js'
 import {newAway} from './away.js'
+import {newAlerts} from './alerts.js'
 import {isRelay,newCloud,setUp} from './cloud.js'
 import {set,show,step} from './settings.js'
 export const PORT=8770
@@ -54,7 +55,7 @@ export function addresses(all=os.networkInterfaces()){
  return Object.entries(all).filter(([name])=>!/vethernet|wsl|docker|virtualbox|vmware|vmnet|^br-/i.test(name))
   .flatMap(([,list])=>list).filter(a=>a.family==='IPv4'&&!a.internal&&!a.address.startsWith('169.254.')).map(a=>a.address).sort((a,b)=>rank(a)-rank(b))
 }
-export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now,window=()=>({cols:process.stdout.columns,rows:process.stdout.rows}),away:quickly,cloud,setup=setUp}){
+export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now,window=()=>({cols:process.stdout.columns,rows:process.stdout.rows}),away:quickly,cloud,setup=setUp,alerts:ringing}){
  const {panels,board,forecast,engine}=app, queue=panels.get('Queue'), file=path.join(home,'phones.json')
  // Another Buffet window may add or remove a phone, so the file is read each time.
  const read=()=>JSON.parse(fs.readFileSync(file,'utf8').replace(/^\ufeff/,''))
@@ -74,11 +75,13 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  // The relay in the user's own Cloudflare account when there is one, or else a tunnel that needs no account.
  const quick=newAway({home,phones:()=>load().phones,changed,...quickly}), own=newCloud({relay:()=>load().relay,changed,...cloud})
  let away=quick, settingUp='', stay=false
+ // Another Buffet window may have the phones, and this one can still ring them.
+ const alerts=newAlerts({phones:()=>{const s=load();return s.on?s.phones:[]},...ringing})
  const cut=text=>text.length>LONG?`${text.slice(0,LONG)}\n(cut short)`:text
  // A new or resumed conversation has a new list of lines. With its name and the number of the first line that is sent, the app
  // knows what goes behind what it already has.
  const talks=new WeakMap(), talk=lines=>{if(!talks.has(lines))talks.set(lines,randomBytes(4).toString('hex'));return talks.get(lines)}
- function state({agent,have,view,range,only}){
+ function state({agent,have,view,range,only},phone){
   const agents=[...panels.values()].filter(p=>p.provider&&!p.closed), on=agents.find(p=>p.id===agent)??agents[0], all=overall(board,forecast,engine.lanes())
   // The team chat is no agent. Agents still write there while its panel is closed.
   const room=panels.get('Chat'), newest=room?.posts.at(-1)
@@ -87,6 +90,8 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   const out={
    // What the app checks before it offers views, suggestions and settings.
    views:true,view:view?phoneView(app,String(view),{range,only},now()):undefined,
+   // null until the phone has said which alerts it wants.
+   alerts:phone.alerts??null,
    // Left out while the tunnel has no address yet, so the phone keeps the one it has and can look for the new one.
    away:away.address?.()??(away.url()||(load().anywhere?undefined:'')),
    project:path.basename(process.cwd()),hint:queue.status??'',paused:!!board.paused,
@@ -173,10 +178,14 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   // phone last heard it. Phones before 1.5 do not send it, and they only use the local network.
   if(far||ask.at!==undefined)if(!(Math.abs(time-ask.at)<LATE))return answer({again:true,late:true,session,n:seen,time})
   last.set(id,ask.n)
-  if(ask.op==='state')return answer(state(ask))
+  // These come from someone who has the app open.
+  if(['state','say','set'].includes(ask.op))alerts.touch()
+  if(ask.op==='state')return answer(state(ask,phone))
   if(ask.op==='say')return answer(await say(ask,phone))
   if(ask.op==='suggest')return answer(hints(ask))
   if(ask.op==='set')return answer(change(ask,phone))
+  if(ask.op==='alerts'){const s=load(), on={calls:ask.calls===true,updates:ask.updates===true};store({...s,phones:s.phones.map(p=>p.id===id?{...p,alerts:on}:p)});return answer(on)}
+  if(ask.op==='ring'){alerts.test(phone);return answer({ok:true})}
   if(ask.op==='leave'){const s=load();store({...s,phones:s.phones.filter(p=>p.id!==id)});record('You','info',`${phone.name} unpaired itself`);return answer({ok:true})}
   throw Error()
  }
@@ -282,5 +291,5 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  }
  // After a restart the phones that were paired can connect again.
  const resume=()=>{const s=load();return s.on&&s.phones.length?start().then(()=>s.anywhere?reach():undefined).catch(()=>{}):undefined}
- return {command,resume,stop,start,port:()=>server?.address().port,farPort:()=>door?.address()?.port}
+ return {command,resume,stop,start,alert:alerts.add,touch:alerts.touch,port:()=>server?.address().port,farPort:()=>door?.address()?.port}
 }

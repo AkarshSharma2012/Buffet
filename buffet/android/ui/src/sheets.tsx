@@ -7,8 +7,9 @@ import {Switch} from '@/components/motion/switch'
 import {cn} from '@/lib/utils'
 import {Act, Big, EASE, Face, Field, Group, Grow, Mark, Row, Segments, cap, doing, nice, orb} from './parts'
 import {Prose} from './prose'
+import {BLOCKED} from './settings'
 import {about as status} from './tasks'
-import {asked, buzz, call, change, deeper, offer, openChat, poll, run, s, say, set, shallower, sheet, show, shut, stop, toast, useApp, write, type Any} from './store'
+import {alerts, allow, asked, buzz, call, change, deeper, offer, openChat, poll, run, s, say, set, shallower, sheet, show, shut, stop, toast, useApp, write, type Any} from './store'
 
 const icon = (Icon: Any) => <Icon className="size-[22px] shrink-0" strokeWidth={1.75} />
 const plain = (text: string) => text.replace(/\s+/g, ' ').trim()
@@ -130,8 +131,8 @@ function NewTask() {
 function More({children}: {children: ReactNode}) {
  const inner = useRef<HTMLDivElement>(null), [open, setOpen] = useState(false), [long, setLong] = useState(false)
  useLayoutEffect(() => setLong(inner.current.offsetHeight > 250), [children])
- return <div className="relative mb-3 overflow-hidden rounded-2xl bg-card" style={long && !open ? {maxHeight: 216} : undefined}><div ref={inner}>{children}</div>
-  {long && !open && <button type="button" onClick={() => setOpen(true)} className="absolute inset-x-0 bottom-0 flex h-20 items-end justify-center bg-linear-to-t from-card from-45% to-transparent pb-2.5 text-[14.5px] font-semibold">Show all</button>}</div>
+ return <div className="relative mb-3 overflow-hidden rounded-2xl bg-card" style={long && !open ? {maxHeight: 216} : undefined}><div className={cn(long && !open && '[mask-image:linear-gradient(#000_110px,#0000_172px)]')}><div ref={inner}>{children}</div></div>
+  {long && !open && <button type="button" onClick={() => setOpen(true)} className="absolute inset-x-0 bottom-0 flex h-20 items-end justify-center pb-2.5 text-[14.5px] font-semibold">Show all</button>}</div>
 }
 function Task({id}: Any) {
  const {base, views} = useApp('base', 'views'), t = base?.tasks.find((x: Any) => x.id === id), more = views.Tasks?.task?.id === id ? views.Tasks.task : null
@@ -194,9 +195,17 @@ const Removed = () => {const {about} = useApp('about'); return <>
  <p className="px-1 pb-5 text-[15px] leading-[21px] text-muted-foreground">This phone was removed on {about.computer || 'your computer'}. Pair it again to continue.</p>
  <Big onClick={() => unpair(about.name, true)}>Pair again</Big></>}
 
+// First whether to ring at all, then each thing Android wants to be asked for. It closes itself when nothing is left.
+function Alerts() {
+ const {base, about} = useApp('base', 'about'), [wait, setWait] = useState(false), on = base?.alerts?.calls || base?.alerts?.updates, left = BLOCKED[about.blocked], was = useRef(!!on)
+ useEffect(() => {if (on && !left && s.sheets.at(-1)?.kind === 'alerts') {shut(); if (!was.current) toast('Buffet can call you now')}}, [on, !left])
+ const choose = async (yes: boolean) => {setWait(true); const ok = await alerts(yes, yes); setWait(false); if (ok && !yes) shut()}
+ return <><p className="px-1 pb-5 text-[15px] leading-[21px] text-muted-foreground">{on ? left?.[1] : 'It rings when an agent asks you something, fails or is stuck, and sends a notification when work is done. Also while the app is closed. The alerts go through ntfy.sh, encrypted for this phone.'}</p>
+  {on ? <Big onClick={allow}>{left?.[0] ?? orb('working')}</Big> : <div className="grid gap-2"><Big disabled={wait} onClick={() => choose(true)}>{wait ? orb('working') : 'Turn on'}</Big><button type="button" disabled={wait} onClick={() => choose(false)} className="min-h-11 text-[15px] text-muted-foreground">Not now</button></div>}</>
+}
 const KINDS: Record<string, {title: (x: Any) => string, Body: (x: Any) => ReactNode}> = {
  agent: {title: () => '', Body: Agent}, pick: {title: x => x.title, Body: Choose}, new: {title: () => 'New', Body: New}, say: {title: x => x.title, Body: Say}, 'task+': {title: () => 'New task', Body: NewTask}, whom: {title: () => 'Who', Body: ForWhom}, task: {title: () => '', Body: Task},
- chart: {title: () => 'Graph', Body: Chart}, who: {title: () => 'Whose', Body: Who}, limit: {title: x => `Limit for ${x.id}`, Body: Limit}, setting: {title: () => '', Body: Setting}, computer: {title: () => 'Computer', Body: Computer}, removed: {title: () => 'Not paired', Body: Removed}
+ chart: {title: () => 'Graph', Body: Chart}, who: {title: () => 'Whose', Body: Who}, limit: {title: x => `Limit for ${x.id}`, Body: Limit}, setting: {title: () => '', Body: Setting}, computer: {title: () => 'Computer', Body: Computer}, removed: {title: () => 'Not paired', Body: Removed}, alerts: {title: () => s.base?.alerts?.calls || s.base?.alerts?.updates ? 'One more thing' : 'Let Buffet call you?', Body: Alerts}
 }
 // The focus goes along to the next step of a sheet, unless a field in it already took it.
 function Inside({more, children, ref}: {more: boolean, children: ReactNode, ref?: Any}) {

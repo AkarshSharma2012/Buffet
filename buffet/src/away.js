@@ -23,7 +23,7 @@ const FILES={
 // Windows on ARM runs the x64 program.
 FILES['win32-arm64']=FILES['win32-x64']
 const sha=data=>createHash('sha256').update(data).digest('hex')
-export const topic=key=>'buffet-'+createHmac('sha256',Buffer.from(key,'base64')).update('away').digest('hex').slice(0,40)
+export const topic=(key,what='away')=>'buffet-'+createHmac('sha256',Buffer.from(key,'base64')).update(what).digest('hex').slice(0,40)
 export async function getProgram(home,{get=fetch,files=FILES,system=`${process.platform}-${process.arch}`}={}){
  const [name,sum]=files[system]??[]
  if(!name)throw Error(`Cloudflare has no program for ${system}`)

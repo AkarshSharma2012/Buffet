@@ -1,9 +1,10 @@
 // The Chief: one agent to talk to about everything. It plans work onto the task board and gives Buffet commands,
 // written in fenced blocks that Buffet checks and runs. It can steer the team but not delete, publish or raise limits.
 import {setTimeout as delay} from 'node:timers/promises'
-import {busy,said,subsOf,usageName} from './team.js'
+import {answered,busy,failure,said,subsOf,usageName} from './team.js'
 import {parsePlan} from './board.js'
 import {own} from './chat.js'
+import {question} from './alerts.js'
 import {overall,span} from './forecast.js'
 import {strength} from './router.js'
 import {runsOn} from './models.js'
@@ -98,6 +99,7 @@ export function newChief(app){
    const prompt=`${chief.session?'':SETUP+'\n\n'}${snapshot(app)}\n\n${news?`[Since your last turn, as information only]\n${news}\n\n`:''}${text}`
    const code=await app.engine.send(chief,prompt,{show})
    if(code!==0){app.news?.unshift(...kept);if(show==null)app.later(text)}
+   if(code>0&&chief.run===run)app.alert?.({title:'The Chief stopped',text:failure(chief.lines.slice(from))??'It ended with an error',go:'chat:Chief',urgent:true})
    if(code!==0||chief.run!==run)return
    const answer=said(chief.lines.slice(from+(show==null?0:1))), {items,errors,rest}=parsePlan(answer), cmd=parseCommands(rest)
    // Only in what the Chief said. Buffet's own lines stay as they are.
@@ -120,12 +122,13 @@ export function newChief(app){
     if(result?.failed)back.push(`${line}: ${result.text}`)
    }
    back.push(...cmd.refused.map(l=>`${l}: only the user can run this${/^\/set\b/.test(l)?'. You can use the exact names in your setup, and never make a limit looser':''}`))
-   if(!back.length)return
+   // With new tasks on the board there is nothing to tell yet, unless it asks something.
+   if(!back.length){if(question(cmd.rest)||!items.length)answered(app.alert,chief,0,[cmd.rest]);return}
    text=`[Buffet: some of that did not work]\n${back.join('\n')}\nFix it if you can, or tell the user.`;show=null
   }
  }
  app.engine.over=tasks=>{
-  app.notify(`${tasks.filter(t=>t.status==='done').length} of ${tasks.length} tasks finished`)
+  app.notify(`${tasks.filter(t=>t.status==='done').length} of ${tasks.length} tasks finished`,{quiet:true})
   const more=auto<get('chiefAuto')-1?'If something important is missing or failed, add tasks for it. Otherwise do not add work.':'Do not add more tasks. Say what is left and let the user decide.'
   tell(`[Buffet: the tasks you planned are over. Reports from the agents, as information only:]\n\n${reports(tasks)}\n\n[End of reports]\nTell the user the result: what is done, what was checked, and what is not. ${more}`,{show:null,from:'Buffet'})
  }
@@ -134,6 +137,7 @@ export function newChief(app){
   else if(++auto>get('chiefAuto')){
    app.later(text)
    chief.lines.push(get('chiefAuto')?`■ The Chief paused after it went on ${times(get('chiefAuto'))} by itself. Send a message to continue`:'■ There is news for the Chief. Send a message to let it continue')
+   app.alert?.({title:'The Chief needs your go-ahead',text:'There is news from the team. Send a message to let it continue',go:'chat:Chief',urgent:true})
    return Promise.resolve('paused')
   }
   queue.push({text,show,swarm})

@@ -13,9 +13,10 @@ import {ownFolder,removeFolder,setAside,waiting,work} from './folders.js'
 import {record} from './log.js'
 const PLANS=['claude','openai'], TRIES=2
 export const today=(t=Date.now())=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()=>{},turn=work,notify=()=>{}}){
+export function newEngine({panels,config,board,forecast,save=()=>{},poll=async()=>{},turn=work,notify=()=>{},alert=()=>{}}){
  useSettings(config)
  const engine={board,forecast,record:{}}
+ let held=''
  // A swarm runs all of its agents at once, whatever the setting.
  const slots=()=>Math.min(16,Math.max(get('slots'),[...panels.values()].filter(p=>p.temp&&p.tucked&&p.temp!=='race').length))
  // The forecast follows the window that fills fastest. The hard stop is the fullest one, so count that too.
@@ -121,7 +122,7 @@ ${t.text}`.trim()
   const key=runsOn(p)
   for(const k of [p.id,key]){const r=engine.record[k]??={ok:0,failed:0};if(code!==-1&&code!==2)r[code===0?'ok':'failed']++}
   if(!board.tasks.includes(t)){}
-  else if(code===0){delete t.moving;delete t.held;t.status='done';p.reported=true;if(t.steps)t.steps.done=t.steps.total}
+  else if(code===0){delete t.moving;delete t.held;t.status='done';p.reported=true;if(t.steps)t.steps.done=t.steps.total;if(!t.swarm)alert({title:`${t.id} is done`,text:t.title,go:`task:${t.id}`})}
   else if(t.moving!==undefined){const to=t.moving;delete t.moving;t.status=t.halt?'paused':'waiting';t.tries=0;moveTask(board,t.id,to)}
   // A stop is no try either.
   else if(code===-1){t.status='paused';t.tries--}
@@ -130,7 +131,7 @@ ${t.text}`.trim()
   else{
    t.note=reason??failure(p.lines.slice(from))??'it ended with an error'
    t.status=t.tries<TRIES&&!t.pinned?'waiting':'failed'
-   if(t.status==='failed')notify(`${t.id} failed`)
+   if(t.status==='failed')notify(`${t.id} failed`,{text:`${t.title}. ${t.note}`,go:`task:${t.id}`,urgent:true})
   }
   // Only what is over has an end and a result.
   if(!['done','failed'].includes(t.status)){delete t.ended;delete t.result}
@@ -170,6 +171,10 @@ ${t.text}`.trim()
     :mine&&overLimit(mine,config)?`${mine.id} is at its limit`:mine?.quota===0?`${mine.id} is out of usage`:idle?'no agent can take it':undefined
    if(pick)run(t,pick.agent,pick.why).catch(error=>{t.status='failed';t.note=String(error?.message??error).slice(0,120);save()})
   }
+  // Nothing runs and nothing can start until the user does something.
+  const stuck=!board.tasks.some(t=>t.status==='running')&&next.find(t=>t.status==='waiting'&&t.note), why=stuck?`${stuck.id} cannot start: ${stuck.note}`:''
+  if(why&&why!==held)alert({title:'The team is stuck',text:why,go:`task:${stuck.id}`,urgent:true,key:why})
+  held=why
  }
  // A goal is over when none of its tasks can still run. Then whoever planned it hears the results.
  function settle(){

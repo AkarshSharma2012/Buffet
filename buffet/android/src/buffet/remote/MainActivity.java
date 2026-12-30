@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -42,12 +43,15 @@ public final class MainActivity extends Activity {
   private PermissionRequest camera;
   // A code that came with a buffet: link, until the page has read it.
   private volatile String scan = "";
+  // What an alert was about, until the page has read it.
+  private volatile String go = "";
 
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     saved = getSharedPreferences("buffet", MODE_PRIVATE);
     connect();
+    Alerts.sync(this);
     // Opened again from the list of recent apps, it gets the link of back then once more.
     if (state == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) take(getIntent());
     web = new WebView(this);
@@ -100,10 +104,14 @@ public final class MainActivity extends Activity {
 
   @Override
   public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+    if (code != 1) { woke(); return; }
     allow(answers.length > 0 && answers[0] == PackageManager.PERMISSION_GRANTED);
   }
 
   private void take(Intent intent) {
+    String about = intent == null ? null : intent.getStringExtra("go");
+    // Any app can send this, and all it does is open a chat or a task.
+    if (about != null && about.matches("(chat|task):[A-Za-z0-9.]{1,20}")) go = about;
     if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) scan = intent.getData().toString();
   }
 
@@ -111,8 +119,28 @@ public final class MainActivity extends Activity {
   protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
     take(intent);
-    if (!scan.isEmpty()) web.evaluateJavascript("opened()", null);
+    if (!scan.isEmpty() || !go.isEmpty()) web.evaluateJavascript("opened()", null);
   }
+
+  /** Asks for what still keeps alerts away. Android has its own screen for each. */
+  private void permit(String what) {
+    Uri me = Uri.parse("package:" + getPackageName());
+    String notify = "android.permission.POST_NOTIFICATIONS";
+    Intent i = null;
+    if ("notifications".equals(what)) {
+      // After two refusals Android does not ask any more, and then its settings are the way.
+      if (Build.VERSION.SDK_INT >= 33 && (!saved.getBoolean("asked", false) || shouldShowRequestPermissionRationale(notify))) {
+        saved.edit().putBoolean("asked", true).apply();
+        requestPermissions(new String[] {notify}, 2);
+        return;
+      }
+      i = new Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", getPackageName());
+    } else if ("battery".equals(what)) i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, me);
+    else if ("screen".equals(what)) i = new Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", me);
+    try { if (i != null) startActivity(i); } catch (RuntimeException e) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, me)); }
+  }
+
+  private void woke() { web.evaluateJavascript("window.woke&&woke()", null); }
 
   private void connect() {
     String id = saved.getString("id", null), key = saved.getString("key", null);
@@ -122,9 +150,9 @@ public final class MainActivity extends Activity {
   private JSONObject run(String op, JSONObject value) throws IOException, GeneralSecurityException, JSONException {
     switch (op) {
       case "opened": {
-        String text = scan;
-        scan = "";
-        return new JSONObject().put("text", text);
+        String text = scan, about = go;
+        scan = go = "";
+        return new JSONObject().put("text", text).put("go", about);
       }
       case "open": {
         String url = value.optString("url");
@@ -135,13 +163,23 @@ public final class MainActivity extends Activity {
         return new JSONObject().put("ok", ok);
       }
       case "about":
-        return new JSONObject().put("paired", link != null).put("address", saved.getString("address", "")).put("computer", saved.getString("computer", "")).put("name", saved.getString("name", ""));
+        return new JSONObject().put("paired", link != null).put("address", saved.getString("address", "")).put("computer", saved.getString("computer", "")).put("name", saved.getString("name", "")).put("blocked", Alerts.blocked(this));
+      case "alerts": {
+        if (link == null) throw new Link.Refused();
+        JSONObject on = link.ask(value.put("op", op));
+        saved.edit().putBoolean("calls", on.getBoolean("calls")).putBoolean("updates", on.getBoolean("updates")).commit();
+        Alerts.sync(this);
+        return on.put("blocked", Alerts.blocked(this));
+      }
+      case "allow":
+        permit(Alerts.blocked(this));
+        return new JSONObject();
       case "find":
         return new JSONObject().put("found", Link.find());
       case "pair": {
         String address = value.getString("address").trim();
         JSONObject got = Link.pair(address, value.getString("code"), Build.MODEL);
-        saved.edit().putString("address", address).remove("away").putString("id", got.getString("id")).putString("key", got.getString("key")).putString("name", got.getString("name")).putString("computer", got.getString("computer")).commit();
+        saved.edit().putString("address", address).remove("away").remove("calls").remove("updates").remove("alertsSince").remove("alertsHad").putString("id", got.getString("id")).putString("key", got.getString("key")).putString("name", got.getString("name")).putString("computer", got.getString("computer")).commit();
         connect();
         return run("about", value);
       }
@@ -156,12 +194,14 @@ public final class MainActivity extends Activity {
           if (link != null) { link.ask(new JSONObject().put("op", "leave")); told = true; }
         } catch (IOException | GeneralSecurityException | JSONException e) { /* said below */ }
         saved.edit().clear().commit();
+        Alerts.sync(this);
         connect();
         return run("about", value).put("told", told);
       case "state":
       case "say":
       case "suggest":
       case "set":
+      case "ring":
         if (link == null) throw new Link.Refused();
         try {
           return link.ask(value.put("op", op));
@@ -182,7 +222,7 @@ public final class MainActivity extends Activity {
         public void run() { answer(id, op, json); }
       };
       // Not in line behind a message that still waits for the computer.
-      if ("open".equals(op)) runOnUiThread(job);
+      if ("open".equals(op) || "allow".equals(op)) runOnUiThread(job);
       else ("find".equals(op) ? search : work).execute(job);
     }
 
@@ -229,7 +269,7 @@ public final class MainActivity extends Activity {
   protected void onPause() { super.onPause(); web.onPause(); }
 
   @Override
-  protected void onResume() { super.onResume(); web.onResume(); }
+  protected void onResume() { super.onResume(); web.onResume(); woke(); Alerts.hush(this); }
 
   @Override
   protected void onDestroy() {

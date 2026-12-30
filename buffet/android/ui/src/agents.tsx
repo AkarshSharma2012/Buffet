@@ -1,23 +1,10 @@
 // The first tab: who is on the team, what everyone does and what they said last.
-import {useContext, useEffect, useRef, type ReactNode} from 'react'
+import type {ReactNode} from 'react'
 import {Plus, Settings2, UsersRound} from 'lucide-react'
 import {cn} from '@/lib/utils'
-import {Awake, Empty, Face, Failed, Group, Round, Row, Screen, Wait, cap, doing, grown, strip} from './parts'
+import {Empty, Face, Failed, Group, Round, Row, Screen, Wait, cap, doing, grown, strip} from './parts'
 import {openChat, openSettings, sheet, useApp, type Any} from './store'
-import {sun} from './sky'
 
-// The sun sets behind the first card. It flares while agents work and rests when nobody does.
-function Sun({busy}: {busy: number}) {
- const active = useContext(Awake), canvas = useRef<HTMLCanvasElement>(null), drawn = useRef<Any>(null)
- useEffect(() => {drawn.current = sun(canvas.current); return () => drawn.current.stop()}, [])
- // Where the title and the line under it end, seen from the left edge of the sky.
- const end = () => {
-  const r = document.createRange(), ends = [...canvas.current.parentElement.querySelectorAll('h1, [role=status]')].map(e => {const words = document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode(); if (!words) return 0; r.selectNode(words); return Math.min(r.getBoundingClientRect().right, e.getBoundingClientRect().right)})
-  return Math.max(0, ...ends) - canvas.current.getBoundingClientRect().left
- }
- useEffect(() => {drawn.current.run(active, busy, end())})
- return <canvas ref={canvas} aria-hidden className="pointer-events-none absolute -right-4 bottom-0 [image-rendering:pixelated]" />
-}
 // One line of what was said last, without the marks of Markdown.
 export function preview(last = '') {
  const mine = last[0] === '❯', text = strip(last.replace(/^[❯✗■]\s*/, ''))
@@ -32,11 +19,11 @@ function Agent({a, i, deep, unread}: Any) {
   side={a.busy ? <span className="text-[13.5px]">{i?.time?.split(' ')[0]}</span> : unread ? <i aria-label="New" role="img" className="block size-2.5 rounded-full bg-white" /> : null} />
 }
 export function Agents() {
- const {base, views, read, offline} = useApp('base', 'views', 'read', 'offline'), info = new Map<string, Any>((views.Map?.agents ?? []).map((a: Any) => [a.id, a])), all: Any[] = base?.agents ?? [], chief = all.find(a => a.chief), p = base?.progress, room = base?.room
+ const {base, views, read} = useApp('base', 'views', 'read'), info = new Map<string, Any>((views.Map?.agents ?? []).map((a: Any) => [a.id, a])), all: Any[] = base?.agents ?? [], chief = all.find(a => a.chief), p = base?.progress, room = base?.room
  const working = all.filter(a => a.busy).length, tops = all.filter(a => !a.chief && !all.some(x => x.id === a.parent))
  const row = (a: Any, deep?: boolean) => {const i = info.get(a.id); return <Agent key={a.id} a={a} i={i} deep={deep} unread={!!i?.last && read[a.id] !== undefined && read[a.id] !== i.last && i.last[0] !== '❯'} />}
  const tree = (list: Any[], deep?: boolean): ReactNode[] => list.flatMap(a => [row(a, deep), ...tree(all.filter(x => x.parent === a.id && x !== a), true)])
- return <Screen title={base?.project ?? 'Buffet'} behind={<Sun busy={offline ? 0 : working} />}
+ return <Screen title={base?.project ?? 'Buffet'}
   sub={base && [working ? `${working} working` : 'All quiet', p && p.done < p.total && `${p.done} of ${p.total} done`].filter(Boolean).join(', ')}
   actions={<><Round label="New" onClick={() => sheet({kind: 'new'})}><Plus /></Round><Round label="Settings" onClick={openSettings}><Settings2 /></Round></>}>
   {!base ? <Wait /> : <>
