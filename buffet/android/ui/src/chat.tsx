@@ -66,13 +66,13 @@ export const ChatPage = memo(function ChatPage({id}: {id: string}) {
  useLayoutEffect(() => {if (latest) {stick.current = true; down()}}, [latest])
  useLayoutEffect(() => {if (stick.current) down()}, [list, now?.text, mine])
  useEffect(() => {const o = new ResizeObserver(() => {if (stick.current) down()}); o.observe(box.current); o.observe(box.current.firstElementChild); return () => o.disconnect()}, [])
- return <div className="absolute inset-0 flex flex-col bg-black">
+ return <div className="absolute inset-0 flex flex-col">
   <header className="relative z-10 flex min-h-14 shrink-0 items-center justify-center border-b border-hair px-14 [@media(max-height:260px)]:hidden">
    <Back onClick={back} className="top-1.5" />
    <h1 className="min-w-0 max-w-full"><button type="button" disabled={!a} onClick={() => sheet({kind: 'agent', id})} className="block w-full px-2 py-1 text-center">
     <span className="block truncate text-[16px] leading-5 font-semibold">{room ? 'Team chat' : id}{a?.job && <> <span dir="auto">{a.job}</span></>}</span>
     <span className="block truncate text-[12.5px] leading-[17px] text-muted-foreground">{offline ? <Reconnecting /> : room ? base ? `${base.agents.length} members` : '' : base && !a ? 'Closed' : a?.model}</span></button></h1>
-   {a && <div className="absolute top-1.5 right-1"><Round label={`About ${id}`} className="[&>span]:bg-transparent" onClick={() => sheet({kind: 'agent', id})}><Ellipsis /></Round></div>}
+   {a && <div className="absolute top-1.5 right-1"><Round label={`About ${id}`} className="[&>span]:bg-transparent [&>span]:shadow-none [&>span]:backdrop-filter-none" onClick={() => sheet({kind: 'agent', id})}><Ellipsis /></Round></div>}
   </header>
   <div className="relative min-h-0 flex-1">
    <main id="chat" ref={box} className="absolute inset-0 isolate touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain" onScroll={e => {const c = e.currentTarget; stick.current = c.scrollHeight - c.scrollTop - c.clientHeight < 60; if (away === stick.current) setAway(!stick.current)}}>
@@ -101,7 +101,7 @@ function Composer({id, busy}: {id: string, busy: boolean}) {
   <Ideas id={id} text={text} />
   <form className="flex items-end gap-2" onSubmit={e => {e.preventDefault(); if (performance.now() - halt.current < 700) return; sent.current = performance.now(); submit(id)}}>
    <Round label="More" className="[&>span]:size-11" onClick={() => sheet({kind: 'new', chat: id})}><Plus /></Round>
-   <div className="flex min-w-0 flex-1 items-end rounded-[22px] bg-card">
+   <div className="flex min-w-0 flex-1 items-end rounded-[22px] glass bg-card">
     <textarea id="text" ref={t} rows={1} dir="auto" value={text} onChange={e => write(id, e.target.value)} placeholder={id === 'Chat' ? 'Message the team' : `Message ${id}`} aria-label={id === 'Chat' ? 'Message the team' : `Message ${id}`} className="min-w-0 flex-1 touch-pan-y resize-none bg-transparent py-[11px] pr-2 pl-4 text-[16px] leading-[22px] outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-faint" />
     <AnimatePresence initial={false} mode="popLayout">{/* Stop comes where Send was and Send where Stop was, so the second tap of a double one must not count. */(full || busy) && <motion.button key={full ? 'send' : 'stop'} id="ship" type={full ? 'submit' : 'button'} disabled={!!sending} data-stop={!full || undefined} aria-label={full ? 'Send' : 'Stop'} onClick={full ? undefined : () => {if (performance.now() - sent.current > 700) {halt.current = performance.now(); stop(id)}}} initial={{scale: .4, opacity: 0}} animate={{scale: 1, opacity: 1}} exit={{scale: .4, opacity: 0}} transition={{type: 'spring', stiffness: 500, damping: 30}}
      className="group grid size-11 shrink-0 place-items-center"><span className={cn('grid size-8 place-items-center rounded-full transition-transform group-active:scale-90', full ? 'bg-white text-black' : 'bg-track')}>{full ? <ArrowUp className="size-[18px]" strokeWidth={2.5} /> : <Square className="size-3" fill="currentColor" />}</span></motion.button>}</AnimatePresence>
@@ -113,7 +113,7 @@ function Composer({id, busy}: {id: string, busy: boolean}) {
 function Ideas({id, text}: {id: string, text: string}) {
  const {ideas} = useApp('ideas'), typed = /^(\/\S+ (?:.* )?)/.exec(text)?.[1] ?? ''
  const list = ideas.filter(c => !/^\/(tasks|map|usage|graphs|log|prs|set|settings)$/.test(c.name))
- return <AnimatePresence>{!!list.length && <motion.div id="ideas" initial={{opacity: 0, y: 12}} animate={{opacity: 1, y: 0}} exit={{opacity: 0, y: 8}} transition={{duration: .2}} className="absolute inset-x-3 bottom-full z-10 max-h-[min(46vh,calc(100vh-128px))] overflow-y-auto [@media(max-height:260px)]:max-h-[calc(100vh-68px)] overscroll-contain rounded-2xl border border-hair bg-popover">
+ return <AnimatePresence>{!!list.length && <motion.div id="ideas" initial={{opacity: 0, y: 12}} animate={{opacity: 1, y: 0}} exit={{opacity: 0, y: 8}} transition={{duration: .2}} className="absolute inset-x-3 bottom-full z-10 max-h-[min(46vh,calc(100vh-128px))] overflow-y-auto [@media(max-height:260px)]:max-h-[calc(100vh-68px)] overscroll-contain rounded-2xl border border-hair glass bg-bar">
   <div className="rows">{list.map(c => <button key={c.name} type="button" className="press flex min-h-[52px] w-full flex-col justify-center px-4 py-2 text-left"
    // A choice that is complete runs. The others go to the field for the rest.
    onClick={() => c.run || !c.args ? submit(id, c.name) : (write(id, `${c.name} `), document.getElementById('text')?.focus())}>
