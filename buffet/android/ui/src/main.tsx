@@ -12,7 +12,7 @@ import {Awake, orb} from './parts'
 import {Settings} from './settings'
 import {Sheets} from './sheets'
 import {night, space, type Place} from './sky'
-import {back, close, goTab, open, poll, s, toast, useApp, type Any, type Page, type Tab} from './store'
+import {back, close, go, goTab, look, open, poll, s, toast, useApp, type Any, type Page, type Tab} from './store'
 import {Tasks} from './tasks'
 import {Usage} from './usage'
 
@@ -80,6 +80,6 @@ createRoot(document.getElementById('toasts')).render(<Messages />)
 ;(window as Any).BuffetUI = {
  open(about: Any, bridge: Any) {const first = !document.getElementById('app').childElementCount; open(about, bridge); if (first) root.render(<App />); stars.run(false); sky.run(true)},
  close() {close(); root.render(null); X.forEach(x => x.set(9999)); sky.run(false); stars.run(true)},
- back, wake: poll, toast,
+ back, wake: () => {poll(); look()}, toast, go,
  orb: (e: Element, state: string) => createRoot(e).render(orb(state)),
 }

@@ -81,7 +81,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  // A new or resumed conversation has a new list of lines. With its name and the number of the first line that is sent, the app
  // knows what goes behind what it already has.
  const talks=new WeakMap(), talk=lines=>{if(!talks.has(lines))talks.set(lines,randomBytes(4).toString('hex'));return talks.get(lines)}
- function state({agent,have,view,range,only}){
+ function state({agent,have,view,range,only},phone){
   const agents=[...panels.values()].filter(p=>p.provider&&!p.closed), on=agents.find(p=>p.id===agent)??agents[0], all=overall(board,forecast,engine.lanes())
   // The team chat is no agent. Agents still write there while its panel is closed.
   const room=panels.get('Chat'), newest=room?.posts.at(-1)
@@ -90,6 +90,8 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   const out={
    // What the app checks before it offers views, suggestions and settings.
    views:true,view:view?phoneView(app,String(view),{range,only},now()):undefined,
+   // null until the phone has said which alerts it wants.
+   alerts:phone.alerts??null,
    // Left out while the tunnel has no address yet, so the phone keeps the one it has and can look for the new one.
    away:away.address?.()??(away.url()||(load().anywhere?undefined:'')),
    project:path.basename(process.cwd()),hint:queue.status??'',paused:!!board.paused,
@@ -178,7 +180,7 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   last.set(id,ask.n)
   // These come from someone who has the app open.
   if(['state','say','set'].includes(ask.op))alerts.touch()
-  if(ask.op==='state')return answer(state(ask))
+  if(ask.op==='state')return answer(state(ask,phone))
   if(ask.op==='say')return answer(await say(ask,phone))
   if(ask.op==='suggest')return answer(hints(ask))
   if(ask.op==='set')return answer(change(ask,phone))

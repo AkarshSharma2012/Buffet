@@ -19,7 +19,7 @@ const fresh = () => ({
  drafts: {} as Record<string, string>, form: {} as Any, ideas: [] as Any[], sent: {} as Record<string, Sent[]>, sending: ''
 })
 export const s = fresh()
-let version = 0, on = false, polling = false, again = false, timer: Any, bridge: Any, told: string | null = null, said = '', asking = 0, refused = 0, count = 0
+let version = 0, on = false, polling = false, again = false, timer: Any, bridge: Any, told: string | null = null, said = '', asking = 0, refused = 0, count = 0, offered = false
 const heard = new Set<() => void>(), answers = new Map<string, Any>(), stamps: Record<string, number> = {}
 export const set = (more: Partial<typeof s>) => {Object.assign(s, more); version++; for (const k in more) stamps[k] = version; heard.forEach(f => f())}
 const listen = (f: () => void) => {heard.add(f); return () => {heard.delete(f)}}
@@ -102,6 +102,8 @@ function take(r: Any, began: number, first: boolean) {
  if (told !== null && r.hint && r.hint !== told && r.hint !== said) toast(r.hint)
  told = r.hint
  if (Object.keys(more).length) set(more)
+ // Asked once, when nothing else is open. Swiping it away asks again the next time the app starts.
+ if (r.alerts === null && !offered && !s.sheets.length && !s.pages.length) {offered = true; set({sheets: [{kind: 'alerts'}]})}
 }
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim()
 const copies = (chat: Any, text: string) => !chat ? 0 : [...chat.next, ...(chat.lines ?? []).slice(-LINES).filter((l: string) => l[0] === '❯'), ...(chat.posts ?? []).filter((p: Any) => p.from === 'You').map((p: Any) => p.text)].filter(l => flat(l.replace(/^❯\s*/, '')).startsWith(flat(text).slice(0, 80))).length
@@ -230,7 +232,25 @@ export async function write(id: string, text: string) {
  if (mine === asking) set({ideas: list ?? []})
 }
 
+/* Calls and notifications. Android has to allow some of it, and `blocked` is what it does not allow yet. */
+export async function look() {
+ const about = await call('about')
+ if (on && about.paired && about.blocked !== s.about.blocked) set({about})
+}
+export async function alerts(calls: boolean, updates: boolean) {
+ const r = await call('alerts', {calls, updates})
+ if (r.error) {lost(r.error); toast('Your computer can’t be reached', true)} else {buzz('good'); set({about: {...s.about, blocked: r.blocked}, base: {...s.base, alerts: {calls: r.calls, updates: r.updates}}})}
+ poll()
+ return !r.error
+}
+export const allow = () => call('allow')
+
 /* Getting around */
+// Where an alert leads: "chat:B1" or "task:E3".
+export function go(to: string) {
+ const [kind, id] = to.split(':')
+ if (kind === 'chat') openChat(id); else {goTab('tasks'); sheet({kind: 'task', id})}
+}
 export function goTab(tab: Tab) {
  if (tab === s.tab && !s.pages.length) {document.querySelector(`#panel-${tab} main`)?.scrollTo({top: 0, behavior: 'smooth'}); return}
  set({tab, pages: [], sheets: []}); poll()
