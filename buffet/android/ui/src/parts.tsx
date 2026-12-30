@@ -118,7 +118,7 @@ export const Group = ({title, side, note, children, className}: Any) => <section
 export function Row({icon, title, sub, side, go, checked, lines, inset, toggle, onClick, onHold, className, children, ...more}: Any) {
  const body = <>{icon}
   <span className="min-w-0 flex-1"><span dir="auto" className={cn('block text-left text-[16px] leading-[21px]', lines ? 'line-clamp-2' : 'truncate')}>{title}</span>{sub && <span dir="auto" className={cn('mt-0.5 block text-left text-[13.5px] leading-[18px] text-muted-foreground', lines ? 'line-clamp-2' : 'truncate')}>{sub}</span>}</span>
-  {side != null && side !== '' && <span className="max-w-[55%] shrink-0 truncate text-[15px] text-muted-foreground tabular-nums">{side}</span>}
+  {side != null && side !== '' && <span className={cn('max-w-[55%] shrink-0 truncate text-[15px] text-muted-foreground tabular-nums', lines && 'self-start leading-[21px]')}>{side}</span>}
   {checked && <Check aria-label="Chosen" className="size-5 shrink-0" strokeWidth={2.25} />}
   {go && <ChevronRight aria-hidden className="-mr-1.5 -ml-1 size-[18px] shrink-0 text-[#6a6a6a]" />}{children}</>
  const look = cn('relative flex min-h-[50px] w-full items-center gap-3 px-4 py-2.5 text-left', (onClick || toggle) && 'press', className), style = {'--inset': inset ?? (icon ? '50px' : undefined)} as CSSProperties
@@ -129,7 +129,7 @@ export function Row({icon, title, sub, side, go, checked, lines, inset, toggle, 
 export function Act({title, sure, run, icon, sub}: Any) {
  const [now, setNow] = useState(''), here = useRef(true), timer = useRef<Any>(null), asked = useRef(0)
  useEffect(() => {here.current = true; return () => {here.current = false; clearTimeout(timer.current)}}, [])
- return <Row icon={icon} title={now === 'ask' ? sure : title} sub={now === 'ask' ? 'Tap again to do it' : sub} disabled={now === 'wait'} aria-live="polite" side={now === 'wait' ? orb('working') : null} className={cn(now === 'ask' && 'bg-white text-black [&_*]:text-black!')} onClick={async () => {
+ return <Row icon={icon} lines={now === 'ask'} title={now === 'ask' ? sure : title} sub={sub} disabled={now === 'wait'} aria-live="polite" side={now === 'wait' ? orb('working') : now === 'ask' ? 'Tap again' : null} className={cn(now === 'ask' && 'bg-white text-black [&_*]:text-black!')} onClick={async () => {
   // The second tap of a quick double one is not a yes.
   if (now === 'ask' && performance.now() - asked.current < 700) return
   clearTimeout(timer.current)
@@ -155,16 +155,16 @@ export function Screen({title, sub, actions, behind, onBack, children}: Any) {
   <main ref={box} className="absolute inset-0 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-28">
    <div className="relative">
     {behind}
-    <motion.div style={{opacity: big}} className="relative px-1 pt-[52px] pb-5">
-     <h1 dir="auto" className="truncate text-left text-[32px] leading-[38px] font-bold tracking-[-.03em]">{title}</h1>
+    <motion.div style={{opacity: big}} className="relative pt-[52px] pb-5">
+     <h1 dir="auto" className="truncate text-left text-[32px] leading-[38px] font-bold tracking-[-.03em]" style={behind && {maxWidth: 'min(100%, 62% * var(--text))'}}>{title}</h1>
      {(sub != null || offline) && <p role="status" className="mt-1 min-h-[21px] truncate text-[15px] leading-[21px] text-muted-foreground">{offline ? <Reconnecting /> : sub}</p>}
     </motion.div>
    </div>
-   <div>{children}</div>
+   <div className={cn('transition-opacity duration-500', offline && !onBack && 'opacity-50')}>{children}</div>
   </main>
  </div>
 }
-export const Back = ({onClick}: Any) => <button type="button" aria-label="Back" onClick={onClick} className="pointer-events-auto absolute top-0.5 left-1 grid size-11 place-items-center transition-transform active:scale-90"><ChevronLeft className="size-7" strokeWidth={2} /></button>
+export const Back = ({onClick, className}: Any) => <button type="button" aria-label="Back" onClick={onClick} className={cn('pointer-events-auto absolute top-0.5 left-1 grid size-11 place-items-center transition-transform active:scale-90', className)}><ChevronLeft className="size-7" strokeWidth={2} /></button>
 export const Failed = ({children}: Any) => <span className="flex items-center gap-1.5 text-foreground"><CircleAlert className="size-4 shrink-0" /><span className="truncate">{children}</span></span>
 
 // Follows the height of what is inside, so a sheet grows and shrinks smoothly.

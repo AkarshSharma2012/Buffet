@@ -21,10 +21,10 @@ function Sun({busy}: {busy: number}) {
 // One line of what was said last, without the marks of Markdown.
 export function preview(last = '') {
  const mine = last[0] === '❯', text = last.replace(/^[❯✗■]\s*/, '').replace(/\*\*|__|`/g, '').replace(/^#+ |^[-*] |^> /, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
- return mine ? `You: ${text}` : text
+ return mine && !/^E\d+: /.test(text) ? `You: ${text}` : text
 }
 function Agent({a, i, deep, unread}: Any) {
- const d = a.busy && doing(i?.text), calm = i?.last ? preview(i.last) : a.model, size = a.chief ? 44 : deep ? 32 : 40
+ const d = a.busy && doing(i?.text), calm = i?.last ? preview(i.last) : a.model, size = deep ? 32 : 40
  return <Row onClick={() => openChat(a.id)} onHold={() => sheet({kind: 'agent', id: a.id})} className={cn('py-3', a.chief && 'py-4')} inset={`calc(${deep ? 56 : 28}px + ${grown(size)})`}
   icon={<span className={cn(deep && 'ml-7')}><Face a={a} busy={a.busy} state={d?.orb} size={size} /></span>}
   title={<><b className="font-semibold">{a.id}</b>{a.job && <> <span dir="auto" className="text-muted-foreground">{a.job}</span></>}</>}
@@ -41,7 +41,7 @@ export function Agents() {
   actions={<><Round label="New" onClick={() => sheet({kind: 'new'})}><Plus /></Round><Round label="Settings" onClick={openSettings}><Settings2 /></Round></>}>
   {!base ? <Wait /> : <>
    {(chief || room) && <Group>{chief && row(chief)}
-    {room && <Row onClick={() => openChat('Chat')} className="py-4" inset={`calc(28px + ${grown(44)})`} title={<b className="font-semibold">Team chat</b>} icon={<span className="grid shrink-0 place-items-center rounded-full bg-raised" style={{width: grown(44), height: grown(44)}}><UsersRound className="size-5" strokeWidth={1.75} /></span>}
+    {room && <Row onClick={() => openChat('Chat')} className="py-4" inset={`calc(28px + ${grown(40)})`} title={<b className="font-semibold">Team chat</b>} icon={<span className="grid shrink-0 place-items-center rounded-full bg-raised" style={{width: grown(40), height: grown(40)}}><UsersRound className="size-5" strokeWidth={1.75} /></span>}
     sub={room.talking ? room.speaker ? `${room.speaker} is writing` : 'Talking' : preview(room.last)} side={read.Chat !== String(room.count) ? <i aria-label="New" role="img" className="block size-2.5 rounded-full bg-white" /> : null} />}</Group>}
    {!!tops.length && <Group title="Team">{tree(tops)}</Group>}
    {!all.length && <Empty title="Every agent is closed"><button type="button" className="min-h-11 text-foreground underline underline-offset-4" onClick={() => sheet({kind: 'pick', title: 'Reopen', cmd: '/open '})}>Reopen one</button></Empty>}

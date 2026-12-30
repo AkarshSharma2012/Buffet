@@ -6,12 +6,12 @@ import {cn} from '@/lib/utils'
 import {Bar, EASE, Empty, Group, Mark, Round, Row, Screen, Wait, cap, plural} from './parts'
 import {run, sheet, useApp, type Any} from './store'
 
-const GROUPS = [['running', 'Working'], ['failed', 'Needs you'], ['waiting', 'Up next'], ['paused', 'On hold']]
+const GROUPS = [['failed', 'Needs you'], ['running', 'Working'], ['waiting', 'Up next'], ['paused', 'On hold']]
 const number = (t: Any) => Number(t.id.slice(1))
 export const and = (list: string[]) => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`
 export function about(t: Any, waits: Any) {
  if (t.status === 'running') return `${t.agent}, ${t.pct || 0}%`
- if (t.status === 'failed') return t.note || (t.agent ? `Failed on ${t.agent}` : 'Failed')
+ if (t.status === 'failed') return (t.note || '').replace(/^bash /, '').split(': ')[0] || (t.agent ? `Failed on ${t.agent}` : 'Failed')
  if (t.status === 'waiting') return waits?.[t.id] ? `After ${and(waits[t.id])}` : cap([t.agent && `For ${t.agent}`, t.priority === 1 && 'first'].filter(Boolean).join(', ')) || t.note
  return t.agent
 }
