@@ -70,7 +70,7 @@ export function parseEvent(panel,raw){
  else if(event.type==='tool_exec'&&typeof event.name==='string'){panel.tool=event.name;panel.detail=detail(panel.input);panel.onTool?.(event.name,panel.input);panel.input='';record(panel.id,'tool',`${event.name} ${panel.detail}`)}
  else if(event.type==='service_tier'&&panel.speed&&typeof event.tier==='string')record(panel.id,'info',`Ran at ${event.tier} speed`)
  else if(event.type==='tool_done'&&event.error){panel.lines.push(`\u2717 ${event.name} failed`);record(panel.id,'fail',`${event.name} failed: ${typeof event.error==='string'?event.error:''}`);panel.reply=null}
- else if(event.type==='error'&&typeof event.message==='string'){panel.lines.push(`\u2717 ${event.message.split('\n')[0].slice(0,200)}`);record(panel.id,'fail',event.message);panel.reply=null}
+ else if(event.type==='error'&&typeof event.message==='string'){panel.lines.push(`\u2717 ${event.message.split('\n')[0].slice(0,200)}`);record(panel.id,'fail',event.message);panel.reply=null;panel.explained=!!event.message.trim()}
  return event
 }
 // Hold back while the speed limits say so. False when the agent was stopped meanwhile. `onWait` hears how long it took.
@@ -103,6 +103,7 @@ async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcod
  panel.tool=null
  panel.spent=panel.call=panel.asked=panel.writing=null
  panel.reply=null
+ panel.explained=false
  panel.thinking=true
  const args=['--provider',KEY_PROVIDERS[panel.provider]?.jcode??panel.provider,...modelArgs(panel),'--quiet','run','--ndjson',...effortArgs(panel),'-C',cwd]
  if(panel.session)args.push('--resume',panel.session)
@@ -125,7 +126,8 @@ async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcod
  }
  const follow=event=>{
   // The commands of the last request are over and saved, and its tokens are counted.
-  if(event?.phase==='sending request'){if(more)look();more=false}
+  // An error before a new request did not end the turn.
+  if(event?.phase==='sending request'){if(more)look();more=panel.explained=false}
   else if(event?.type==='tool_start')more=true
  }
  proc.stdout.setEncoding?.('utf8')
@@ -145,7 +147,8 @@ async function run(panel,text,{show=`\u276f ${text}`,cwd=process.cwd(),bin='jcod
    if(panel.proc!==proc)return resolve({code:-1,cut})
    if(buffer.trim())parseEvent(panel,buffer.trim())
    panel.proc=null;panel.reply=null;panel.thinking=false
-   if(code&&!missing)panel.lines.push(`\u2717 jcode exited with code ${code}. Check that you are logged in for ${panel.provider}`)
+   // jcode itself mostly says what went wrong, and this line would hide that.
+   if(code&&!missing&&!panel.explained)panel.lines.push(`\u2717 jcode exited with code ${code}. Check that you are logged in for ${panel.provider}`)
    const k=n=>n>=1000?`${Math.round(n/1000)}k`:String(n), used=panel.spent, t=usedToday(panel)
    t.tasks++;t.ms+=whole(Date.now()-panel.started)
    record(panel.id,code?'fail':'done',`${code?`Failed with code ${code}`:'Finished'} in ${Math.round((Date.now()-panel.started)/1000)}s${used?`, ${k(used.in)} tokens in and ${k(used.out)} out`:''}`)

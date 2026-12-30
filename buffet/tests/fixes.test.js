@@ -65,7 +65,7 @@ closePanel(panels,panels.get('Chief'));control.run('/chief hello');assert.ok(!pa
 // Only what can be stopped is offered.
 assert.deepEqual(suggest('/stop ',panels).map(c=>c.name),['/stop Chief','/stop B1','/stop Chat'])
 // Every way to use /phone can be picked.
-assert.deepEqual(suggest('/phone ',panels).map(c=>c.name),['/phone add','/phone anywhere','/phone wifi','/phone remove','/phone off'])
+assert.deepEqual(suggest('/phone ',panels).map(c=>c.name),['/phone add','/phone anywhere','/phone cloudflare','/phone wifi','/phone remove','/phone off'])
 assert.deepEqual(suggest('/phone an',panels).map(c=>[c.name,c.run]),[['/phone anywhere',true]])
 
 // Layout commands take an ID in any case and say so when it is wrong.

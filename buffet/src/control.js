@@ -2,7 +2,7 @@
 // `run` returns undefined for a command it does not know. The Chief uses the same commands as the user.
 import {spawn} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
-import {addSub,busy,findPanel,message,openPanel,said,stopAgent,subsOf,usageName} from './team.js'
+import {addSub,busy,failure,findPanel,message,openPanel,said,stopAgent,subsOf,usageName} from './team.js'
 import {addTask,clearDone,findTask,pauseTask,removeTask,resumeTask,retry,setPriority,swap} from './board.js'
 import {accuracy,overall,span} from './forecast.js'
 import {mergeAnswers,race} from './merge.js'
@@ -161,8 +161,8 @@ export function newControl(app){
      const out=await race({task:text,agents:team,judge:helper(models[0],`${models[0].name} (judge)`),send:(p,t,o={})=>engine.send(p,t,{...o,hold:team.includes(p)}),diffOf:p=>diffOf(p.id),
       keep:p=>deliver(p),discard:async()=>{},onStage:stage,cancelled})
      // Say why when nobody could start, such as outside a git project.
-     const why=out.ok?'':team.map(p=>p.lines.findLast(l=>l.startsWith('✗'))).find(Boolean)??''
-     if(!cancelled()){await say(out.text);if(why)chief.panel.lines.push(why);app.later(`The user ran /race "${text.slice(0,300)}". Result:\n${out.text.slice(0,2000)}`);app.notify('The race is over')}
+     const why=out.ok?'':team.map(p=>failure(p.lines)).find(Boolean)??''
+     if(!cancelled()){await say(out.text);if(why)chief.panel.lines.push(`✗ ${why}`);app.later(`The user ran /race "${text.slice(0,300)}". Result:\n${out.text.slice(0,2000)}`);app.notify('The race is over')}
      // Work that is nowhere else stays, with its agent on screen, so the user can decide.
      for(const p of team){
       // Ask the folder itself, and keep it when that is not possible.
