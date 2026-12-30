@@ -19,6 +19,7 @@ import {qrLines} from './qr.js'
 import {phoneView} from './phone-views.js'
 import {suggest} from './commands.js'
 import {newAway} from './away.js'
+import {isRelay,newCloud,setUp} from './cloud.js'
 import {set,show,step} from './settings.js'
 export const PORT=8770
 const PAGE='https://akarshsharma2012.github.io/Buffet/', INK='38;5;16;48;5;231'
@@ -53,28 +54,31 @@ export function addresses(all=os.networkInterfaces()){
  return Object.entries(all).filter(([name])=>!/vethernet|wsl|docker|virtualbox|vmware|vmnet|^br-/i.test(name))
   .flatMap(([,list])=>list).filter(a=>a.family==='IPv4'&&!a.internal&&!a.address.startsWith('169.254.')).map(a=>a.address).sort((a,b)=>rank(a)-rank(b))
 }
-export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now,window=()=>({cols:process.stdout.columns,rows:process.stdout.rows}),away:cloud}){
+export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now,window=()=>({cols:process.stdout.columns,rows:process.stdout.rows}),away:quickly,cloud,setup=setUp}){
  const {panels,board,forecast,engine}=app, queue=panels.get('Queue'), file=path.join(home,'phones.json')
  // Another Buffet window may add or remove a phone, so the file is read each time.
- const load=()=>{try{const s=JSON.parse(fs.readFileSync(file,'utf8'));return {on:s.on===true,anywhere:s.anywhere===true,phones:(Array.isArray(s.phones)?s.phones:[]).filter(p=>typeof p?.id==='string'&&typeof p.name==='string'&&/^[\w+/]{43}=$/.test(p.key))}}catch{return {on:false,anywhere:false,phones:[]}}}
+ const load=()=>{try{const s=JSON.parse(fs.readFileSync(file,'utf8'));return {on:s.on===true,anywhere:s.anywhere===true,relay:isRelay(s.relay)?s.relay:undefined,phones:(Array.isArray(s.phones)?s.phones:[]).filter(p=>typeof p?.id==='string'&&typeof p.name==='string'&&/^[\w+/]{43}=$/.test(p.key))}}catch{return {on:false,anywhere:false,phones:[]}}}
  const store=s=>{fs.writeFileSync(file+'.new',JSON.stringify(s),{mode:0o600});fs.renameSync(file+'.new',file)}
  // `session` and a number that only goes up make a recorded message worthless when it is sent again.
  const session=randomBytes(16).toString('base64'), last=new Map()
  let server, pairing, finder, door, shown, told=''
  const draw=()=>{queue.help=shown=screen()}
- const away=newAway({home,phones:()=>load().phones,changed:()=>{
+ const changed=()=>{
   if(queue.help===shown)draw()
   // Retries go on by themselves, so the same trouble is only said once.
   const text=away.url()?'Paired phones can connect from anywhere':away.note()
   if(!/^(Connecting|Waiting)/.test(text)&&text!==told)app.hint(told=text)
- },...cloud})
+ }
+ // The relay in the user's own Cloudflare account when there is one, or else a tunnel that needs no account.
+ const quick=newAway({home,phones:()=>load().phones,changed,...quickly}), own=newCloud({relay:()=>load().relay,changed,...cloud})
+ let away=quick, settingUp=''
  const cut=text=>text.length>LONG?`${text.slice(0,LONG)}\n(cut short)`:text
  function state({agent,have,view,range,only}){
   const agents=[...panels.values()].filter(p=>p.provider&&!p.closed), on=agents.find(p=>p.id===agent)??agents[0], all=overall(board,forecast,engine.lanes())
   const out={
    // What the app checks before it offers views, suggestions and settings.
    views:true,view:view?phoneView(app,String(view),{range,only},now()):undefined,
-   away:away.url(),
+   away:away.address?.()??away.url(),
    project:path.basename(process.cwd()),hint:queue.status??'',paused:!!board.paused,
    progress:all.total?{done:all.done,total:all.total,pct:Math.round(all.pct),left:all.ms>0&&!board.paused?span(all.ms):''}:null,
    agents:agents.map(p=>({id:p.id,chief:!!p.chief,parent:p.parent??null,provider:p.provider,plan:usageName(p.provider),model:runsOn(p),job:p.job??'',busy:busy(p)||!!p.syncing,task:p.task??'',quota:p.quota??null,effort:p.effort??'auto'})),
@@ -170,6 +174,8 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
    try{await new Promise((done,fail)=>mine.once('error',fail).listen(0,'127.0.0.1',done))}catch(error){door=null;throw error}
    mine.on('error',()=>{});mine.unref()
   }
+  const best=load().relay?own:quick
+  if(best!==away){away.stop();away=best}
   away.start(door.address()?.port)
  }
  async function unreach(){away.stop();const was=door;door=null;if(was){was.closeAllConnections();await new Promise(done=>was.close(done))}}
@@ -190,8 +196,8 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
  async function stop(){await unreach();const was=server;server=pairing=null;try{finder?.close()}catch{};finder=null;if(was){was.closeAllConnections();await new Promise(done=>was.close(done))}}
  // What the full screen shows for /phone.
  function screen(){
-  const {phones,anywhere}=load(), dim=color.dim, paired=phones.map(p=>[[p.name,color.good],[`  since ${new Date(p.added).toLocaleDateString('en-US',{month:'short',day:'numeric'})}`,dim]])
-  const far=anywhere?away.url()?[['Works from anywhere',color.good],['  through Cloudflare',dim]]:[[away.note()||'Connecting to Cloudflare',dim]]:null
+  const {phones,anywhere,relay}=load(), dim=color.dim, paired=phones.map(p=>[[p.name,color.good],[`  since ${new Date(p.added).toLocaleDateString('en-US',{month:'short',day:'numeric'})}`,dim]])
+  const far=settingUp?[[settingUp,color.bright]]:anywhere?away.url()?[['Works from anywhere',color.good],['  through Cloudflare',dim]]:[[away.note()||'Connecting to Cloudflare',dim]]:null
   if(pairing&&now()<pairing.until){
    const list=addresses().map(a=>port===PORT?a:`${a}:${port}`), {cols=80,rows=24}=window()
    const facts=[[['Scan this with Buffet Remote',color.bright]],[],[['Or type  ',dim],[pairing.code,color.brand]],[['Address  ',dim],[list.join('  ')||'No network','']],[],
@@ -204,7 +210,19 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
   }
   return [[[phones.length?'Paired phones':'No phone is paired',color.bright]],...paired,[],...far?[far,[]]:[],
    far?[['/phone wifi',color.brand],['  only on this network',dim]]:[['/phone anywhere',color.brand],['  also away from home',dim]],
+   ...relay?[]:[[['/phone cloudflare',color.brand],['  connect faster with your free Cloudflare account',dim]]],
    [['/phone add',color.brand],['  pair another phone',dim]],[['/phone remove NAME',color.brand],['  end the access of one phone',dim]],[['/phone off',color.brand],['  let no phone connect',dim]]]
+ }
+ // Takes a minute or more, so it goes on by itself and says each step.
+ function connect(){
+  if(settingUp)return app.fail(settingUp)
+  const tell=text=>{settingUp=text;if(queue.help===shown)draw();if(text)app.hint(text)}
+  tell('Setting up Cloudflare')
+  setup(home,load().relay,{tell}).then(async relay=>{
+   store({...load(),relay});tell('')
+   // A new relay takes over from the tunnel or from the older one at once.
+   away.stop();await run('anywhere')
+  }).catch(error=>{tell('');app.fail(`Cloudflare is not set up: ${error.message}`)})
  }
  async function command(text){
   draw()
@@ -221,14 +239,15 @@ export function newPhones(app,{home,submit,port=PORT,host='0.0.0.0',now=Date.now
    return app.hint(`${phone.name} can no longer connect`)
   }
   if(what==='wifi'){await unreach();store({...saved,anywhere:false});draw();return app.hint('Phones can only connect on this network')}
-  if(what&&!['add','anywhere'].includes(what))return app.fail('Use /phone, /phone add, /phone anywhere, /phone wifi, /phone remove NAME or /phone off')
+  if(what==='cloudflare')return connect()
+  if(what&&!['add','anywhere'].includes(what))return app.fail('Use /phone, /phone add, /phone anywhere, /phone cloudflare, /phone wifi, /phone remove NAME or /phone off')
   try{await start()}catch(error){return app.fail(error.code==='EADDRINUSE'?'Another Buffet window is already connected to phones. Use /phone there':`Could not open the connection for phones (${error.code??'error'})`)}
   const anywhere=saved.anywhere||what==='anywhere'
   store({...saved,on:true,anywhere})
   if(anywhere)await reach()
   if(what==='add'||!saved.phones.length){const code=newCode();pairing={code,key:await codeKey(code),until:now()+VALID,tries:0}}
   draw()
-  return app.hint(what==='anywhere'&&!away.url()?'Connecting to Cloudflare. This can take half an hour, and goes on by itself':pairing?'Scan the code with Buffet Remote':'Paired phones can connect')
+  return app.hint(what==='anywhere'&&!away.url()?saved.relay?'Connecting to your Cloudflare relay':'Connecting to Cloudflare. This can take half an hour, and goes on by itself':pairing?'Scan the code with Buffet Remote':'Paired phones can connect')
  }
  // After a restart the phones that were paired can connect again.
  const resume=()=>{const s=load();return s.on&&s.phones.length?start().then(()=>s.anywhere?reach():undefined).catch(()=>{}):undefined}
