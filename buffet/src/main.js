@@ -23,7 +23,7 @@ try{queue=restoreQueue(home,config.repo)}catch(e){queue={waiting:new Map(),save(
 queue.id='Queue'
 panels.set('Queue',queue)
 import {dispatch,resumeReviews,postGoal,claimRemote} from './dispatch.js'
-import {drain,restoreQueue} from './queue.js'
+import {drain,restoreQueue,switchQueue} from './queue.js'
 import {sharing} from './share.js'
 import {localKey} from './github.js'
 config.share=sharing(home,config)
@@ -128,6 +128,7 @@ const open=()=>[...panels.values()].filter(p=>p.provider&&!p.closed)
 const nameOf=p=>p.room?'Team chat':p.provider?p.id:'Live'
 function talkToTeam(text){
   if(!open().length)return fail('Every agent is closed. /open all brings them back')
+  if(room.closed)openPanel(panels,room)
   hint('The team is discussing. Each reply spends usage. Ctrl-C stops it')
   discuss(panels,room,text,send).then(how=>{if(how!=='queued'&&!room.talking)hint('')}).catch(()=>say('The team chat stopped because of an error'))
 }
@@ -201,7 +202,7 @@ function submit(line,{focus,by}={}){
   const older=/^\/resume(?: (\S+))?$/.exec(line)
   if(older){
     if(!agent)return fail('Every agent is closed. /open all brings them back')
-    if(!older[1])return hint(chats.forAgent(agent).length?'Type /resume and a space to pick an older chat':`There are no older chats for ${agent.id}`)
+    if(!older[1])return hint(chats.any(agent)?'Type /resume and a space to pick an older chat':`There are no older chats for ${agent.id}`)
     if(busy(agent))return fail(`${agent.id} is working. Stop it first`)
     writeState()
     const chat=chats.resume(agent,older[1])
@@ -214,6 +215,7 @@ function submit(line,{focus,by}={}){
   if(repo){
     if(active)return say('Wait for the current goal to finish, or /stop first')
     config.repo=repo[1]
+    switchQueue(queue,home,config.repo)
     saveConfig()
     watchPRs().catch(()=>{})
     return say(`Repo set to ${config.repo}. Use /build GOAL to start a team run`)
@@ -335,6 +337,7 @@ function submit(line,{focus,by}={}){
     return drop(p,!!remove[2],`/bring ${id} keeps it, /remove ${id} now deletes it`).then(gone=>{if(gone){engine.forget(id);saveConfig();say(`Removed ${id}`)}})
   }
   const stopping=/^\/stop (\S+)$/.exec(line)
+  if(stopping&&panels.get(findPanel(panels,stopping[1]))?.room)return stopRoom(panels,room)?say('Stopped the team chat'):fail('The team chat is quiet')
   if(stopping&&panels.get(findPanel(panels,stopping[1]))?.provider!=null){
     const p=panels.get(findPanel(panels,stopping[1]))
     if(!p.chief)return stopAgent(panels,p)?say(`Stopped ${p.id}`):fail(`${p.id} is not doing anything`)
@@ -358,8 +361,8 @@ function submit(line,{focus,by}={}){
       if(line.startsWith('/share give ')){
         queue.invite=value
         setTimeout(()=>delete queue.invite,30000).unref()
-      }else queue.lines.push(value)
-    }).catch(()=>queue.lines.push('Sharing failed'))
+      }else say(String(value))
+    }).catch(()=>{queue.failed=true;say('Sharing failed. The guide says what it needs')})
   }
   const revert=/^\/undo (\d+)$/.exec(line)
   if(line==='/key')return say('Public claim key: '+localKey(home).publicKey)
@@ -388,10 +391,12 @@ function submit(line,{focus,by}={}){
   const launch=resume?resumeReviews:post?postGoal:remote?claimRemote:dispatch
   const work=revert?undo(home,config.repo,revert[1],active.signal):launch({finish:ctx=>drain(ctx,home),config,panels,home,goal:post?post[1]:build?.[1],n:remote&&Number(remote[1]),signal:active.signal})
   work
-    .then(()=>say('Build finished'))
+    .then(()=>say(post?'The tasks are posted':revert?`Reverted #${revert[1]}`:resume?'Reviews finished':'Build finished'))
     .catch(error=>{
+      const stopped=active.signal.aborted
       active.abort()
-      const reason=error?.name==='AbortError'?'stopped':String(error?.message||'error').split('\n')[0].replace(/[^\w .:#/-]/g,'').slice(0,80)
+      if(stopped)return say('Stopped the build')
+      const reason=String(error?.message||'error').split('\n')[0].replace(/[^\w .:#/-]/g,'').slice(0,80)
       say(`Stopped: ${reason}. Check jcode login, gh auth, budget and repo`)
     })
     .finally(()=>{active=null;delete queue.building;watchPRs().catch(()=>{})})
@@ -416,6 +421,7 @@ if(process.stdin.isTTY && process.stdout.isTTY){
  process.once('exit',()=>saveStats(true))
  setInterval(()=>{for(const p of panels.values())if(p.proc)mark(p.id,'busy',1);saveStats()},5000).unref()
  startUI({config,home,panels,submit})
+ chats.warm()
  loadModels(undefined,error=>{if(error.code==='ENOENT')say('jcode is not installed or not on PATH, and agents need it. Install it, run "jcode login", then start Buffet again')}).catch(()=>{})
  keyStatus().then(auth=>{app.auth=auth;return app.loadKeys()}).catch(()=>{})
  for(const p of panels.values())if(p.provider&&ownFolder(p))waiting(p.id).then(left=>{p.waiting=left.length}).catch(()=>{})
