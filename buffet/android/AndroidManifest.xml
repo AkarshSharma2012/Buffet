@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="buffet.remote" android:versionCode="8" android:versionName="1.7">
-  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="buffet.remote" android:versionCode="9" android:versionName="1.8">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33"/>
+  <!-- 33, because from 34 on Alerts needs a service type, which the Android that build.sh compiles against does not know. -->
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.CAMERA"/>
+  <!-- For alerts while the app is closed. -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
   <!-- For scanning the code. Typing it works without a camera. -->
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
   <!-- Plain HTTP on the home network. Link.java seals every message itself. -->
@@ -20,5 +30,13 @@
         <data android:scheme="buffet" android:host="pair"/>
       </intent-filter>
     </activity>
+    <activity android:name=".CallActivity" android:exported="false" android:launchMode="singleInstance" android:taskAffinity="" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"/>
+    <service android:name=".Alerts" android:exported="false"/>
+    <receiver android:name=".Wake" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+      </intent-filter>
+    </receiver>
   </application>
 </manifest>

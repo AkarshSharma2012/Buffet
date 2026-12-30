@@ -196,9 +196,7 @@ public final class Link {
     String best = "";
     long newest = 0;
     try {
-      StringBuilder topic = new StringBuilder("buffet-");
-      for (byte b : hmac(key, "away".getBytes(StandardCharsets.UTF_8))) topic.append(String.format("%02x", b));
-      HttpURLConnection c = open(BOARD + topic.substring(0, 47) + "/json?poll=1&since=12h", 8000);
+      HttpURLConnection c = board(key, "away", "/json?poll=1&since=12h", 12000);
       try {
         if (c.getResponseCode() != 200) return "";
         for (String line : read(c).split("\n")) {
@@ -217,6 +215,19 @@ public final class Link {
     } catch (IOException | GeneralSecurityException e) { /* no network: nothing new */ }
     return best;
   }
+
+  /** What Buffet left for this phone on ntfy.sh, under a name only the two can work out. */
+  static HttpURLConnection board(String key, String what, String rest, int silence) throws IOException, GeneralSecurityException { return board(decode(key), what, rest, silence); }
+
+  private static HttpURLConnection board(byte[] key, String what, String rest, int silence) throws IOException, GeneralSecurityException {
+    StringBuilder topic = new StringBuilder("buffet-");
+    for (byte b : hmac(key, what.getBytes(StandardCharsets.UTF_8))) topic.append(String.format("%02x", b));
+    HttpURLConnection c = open(BOARD + topic.substring(0, 47) + rest, 8000);
+    c.setReadTimeout(silence);
+    return c;
+  }
+
+  static JSONObject alert(String id, String key, String box) throws GeneralSecurityException, JSONException { return unseal(decode(key), "alert|" + id, box); }
 
   static byte[] codeKey(String code) throws GeneralSecurityException {
     // Slow on purpose, so nobody can try all codes while one is valid.
