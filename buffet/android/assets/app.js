@@ -6,8 +6,10 @@ function answer(id,text){const done=waiting.get(id);waiting.delete(id);if(done)d
 const buzz=kind=>Native.buzz(kind), rest=ms=>new Promise(done=>setTimeout(done,ms))
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 const icon=name=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg'),u=document.createElementNS('http://www.w3.org/2000/svg','use');u.setAttribute('href',`#i-${name}`);s.append(u);return s}
-// Every button answers the finger, before anything else happens.
-document.addEventListener('pointerdown',e=>{if(e.target.closest('button:not(:disabled)'))buzz('tap')},{passive:true})
+// Every button answers the finger, before anything else happens. In the lists of the app a touch can also be the start
+// of scrolling, so there it waits for the tap.
+const feel=e=>{const b=e.target.closest('button:not(:disabled)');if(b&&!!b.closest('#pair,#scanner')===(e.type==='pointerdown'))buzz('tap')}
+document.addEventListener('pointerdown',feel,{passive:true});document.addEventListener('click',feel,true)
 
 let paired=false
 function show(about){

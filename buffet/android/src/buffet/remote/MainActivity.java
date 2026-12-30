@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
@@ -29,6 +30,9 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
   // Not a real address. Every request the page makes is answered from the assets below.
   private static final String SITE = "https://buffet.invalid/";
+  // The only pages outside the app that it opens: pull requests. The page shows what agents write, so nothing else may
+  // pass. Letters and digits are spelled out, because on Android \w and \d also take those of other alphabets.
+  private static final String PULL = "https://github\\.com/[A-Za-z0-9_-]+/(?!\\.\\.?/)[A-Za-z0-9_.-]+/pull/[0-9]{1,9}";
   // One at a time, because Buffet only accepts messages in the order they were numbered.
   private final ExecutorService work = Executors.newSingleThreadExecutor();
   private final ExecutorService search = Executors.newSingleThreadExecutor();
@@ -121,6 +125,14 @@ public final class MainActivity extends Activity {
         scan = "";
         return new JSONObject().put("text", text);
       }
+      case "open": {
+        String url = value.optString("url");
+        boolean ok = url.matches(PULL);
+        try {
+          if (ok) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (RuntimeException e) { ok = false; /* there is no browser */ }
+        return new JSONObject().put("ok", ok);
+      }
       case "about":
         return new JSONObject().put("paired", link != null).put("address", saved.getString("address", "")).put("computer", saved.getString("computer", "")).put("name", saved.getString("name", ""));
       case "find":
@@ -164,10 +176,13 @@ public final class MainActivity extends Activity {
   private final class Bridge {
     @JavascriptInterface
     public void call(final int id, final String op, final String json) {
-      ("find".equals(op) ? search : work).execute(new Runnable() {
+      Runnable job = new Runnable() {
         @Override
         public void run() { answer(id, op, json); }
-      });
+      };
+      // Not in line behind a message that still waits for the computer.
+      if ("open".equals(op)) runOnUiThread(job);
+      else ("find".equals(op) ? search : work).execute(job);
     }
 
     /** The short buzz under a finger. Android leaves it out when the user turned touch feedback off. */

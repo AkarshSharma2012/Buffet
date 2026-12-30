@@ -3,13 +3,17 @@
 @source "../vendor";
 @import "./pair.css" layer(base);
 @custom-variant dark (&:where(.dark, .dark *));
-/* One colour: white on black. The libraries' own accents all become white, so shape and motion carry the meaning. */
-:root{--background:#000;--foreground:#fff;--card:#000;--card-foreground:#fff;--popover:#000;--popover-foreground:#fff;--primary:#fff;--primary-foreground:#000;--secondary:#000;--secondary-foreground:#fff;--muted:#1c1c1c;--muted-foreground:#b8b8b8;--accent:#1c1c1c;--accent-foreground:#fff;--border:#4a4a4a;--border-strong:#fff;--input:#4a4a4a;--ring:#fff;--destructive:#fff;--color-text-tertiary:#fff;--color-text-secondary:#fff}
+/* Black, white and quiet greys. Each layer that lies higher is a little lighter, and white is for what is yours, chosen or needs you. */
+:root{--background:#000;--foreground:#f7f7f7;--card:#151515;--card-foreground:#f7f7f7;--popover:#1a1a1a;--popover-foreground:#f7f7f7;--primary:#fff;--primary-foreground:#000;--secondary:#262626;--secondary-foreground:#f7f7f7;--muted:#262626;--muted-foreground:#a3a3a3;--accent:#262626;--accent-foreground:#f7f7f7;--border:#2e2e2e;--border-strong:#3a3a3a;--input:#2e2e2e;--ring:#fff;--destructive:#fff;--color-text-tertiary:#8c8c8c;--color-text-secondary:#a3a3a3;--color-text-primary:#fff;
+ --raised:#262626;--track:#333;--hair:#2a2a2a;--faint:#8c8c8c;--gap:28px}
+/* On a sheet everything lies one step higher. */
+.sheet{--card:#242424;--raised:#333;--track:#404040;--hair:#363636;--gap:16px}
 @theme inline{
  --color-background:var(--background);--color-foreground:var(--foreground);--color-card:var(--card);--color-card-foreground:var(--card-foreground);--color-popover:var(--popover);--color-popover-foreground:var(--popover-foreground);--color-primary:var(--primary);--color-primary-foreground:var(--primary-foreground);--color-secondary:var(--secondary);--color-secondary-foreground:var(--secondary-foreground);--color-muted:var(--muted);--color-muted-foreground:var(--muted-foreground);--color-accent:var(--accent);--color-accent-foreground:var(--accent-foreground);--color-border:var(--border);--color-border-strong:var(--border-strong);--color-input:var(--input);--color-ring:var(--ring);
+ --color-raised:var(--raised);--color-track:var(--track);--color-hair:var(--hair);--color-faint:var(--faint);
  --color-destructive:#fff;--color-success:#fff;--color-warning:#fff;--color-danger:#fff;--color-neon:#fff;--color-emerald-500:#fff;--color-amber-500:#fff;--color-rose-500:#fff;--color-sky-400:#fff;--color-blue-500:#fff;
- --color-foreground-icon-quaternary:#fff;
- --font-sans:"Mono",ui-monospace,monospace;--font-mono:"Mono",ui-monospace,monospace;
+ --color-foreground-icon-quaternary:#8c8c8c;
+ --font-sans:"Geist",system-ui,sans-serif;--font-mono:"Mono",ui-monospace,monospace;
  --ease-out:cubic-bezier(.16,1,.3,1);--ease-drawer:cubic-bezier(.32,.72,0,1);
 }
 @layer base{
@@ -17,5 +21,16 @@
  #app{height:100%}
  @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 }
-@utility bars{background:repeating-linear-gradient(90deg,#4a4a4a 0 3px,#0000 3px 5px)}
-@utility bars-on{background:repeating-linear-gradient(90deg,#fff 0 3px,#000 3px 5px)}
+/* A thin line between rows, starting where the text starts. */
+@utility rows{
+ &>*{position:relative}
+ &>*+*::before{content:"";position:absolute;top:0;right:0;left:var(--inset,16px);height:1px;background:var(--hair);pointer-events:none}
+}
+/* A row answers the finger at once and lets go slowly. */
+@utility press{
+ transition:background-color .35s;
+ &:active{background-color:var(--raised);transition-duration:0s}
+}
+@utility tab{&:not([hidden]){animation:fade .18s}}
+/* Lets the list run out of sight behind the tab bar. */
+@utility fade{background:linear-gradient(#0000,#000 78%)}

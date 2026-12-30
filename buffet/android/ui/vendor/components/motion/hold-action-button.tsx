@@ -163,7 +163,8 @@ export const HoldActionButton = forwardRef<
   const activeTransform =
     type === "horizontal" ? "translateX(0%)" : "translateY(0%)";
   const idleTransform =
-    type === "horizontal" ? "translateX(-100%)" : "translateY(115%)";
+    // Buffet: far enough out that its wave does not show at rest.
+    type === "horizontal" ? "translateX(-115%)" : "translateY(115%)";
 
   return (
     <motion.button

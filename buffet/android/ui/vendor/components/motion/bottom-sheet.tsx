@@ -44,6 +44,10 @@ export interface BottomSheetProps {
   title?: string;
   /** Text under the title, also its accessible description. */
   description?: string;
+  /** Drawn above the content. The sheet can be dragged by it, also when nothing is given. */
+  header?: ReactNode;
+  /** Accessible name when there is no `title`. */
+  label?: string;
   children?: ReactNode;
   /** Classes merged onto the sheet panel. */
   className?: string;
@@ -60,9 +64,11 @@ export function BottomSheet({
   defaultSnap = 0,
   title,
   description,
+  header,
+  label,
   children,
   className,
-  dismissThreshold = 120,
+  dismissThreshold = 90,
   labels,
 }: BottomSheetProps) {
   const t = useMessages("bottomSheet", bottomSheetMessages, labels);
@@ -86,6 +92,7 @@ export function BottomSheet({
   // once the portal can render.
   useFocusTrap(open && mounted, sheetRef, {
     onEscape: () => onOpenChange(false),
+    quiet: true,
   });
 
   // Lock background scroll while open. overflow:hidden alone is ignored by
@@ -156,10 +163,8 @@ export function BottomSheet({
               transition={DRAWER}
               {...gate}
               onClick={() => onOpenChange(false)}
-              // A dim scrim with a light blur. backdrop-blur is GPU-expensive and
-              // re-rasterizes every frame the sheet drags over it; a small radius
-              // plus more opacity keeps the glass look without the jank.
-              className="pointer-events-auto fixed inset-0 z-50 bg-background/40 backdrop-blur-sm"
+              // Buffet: no blur. It is expensive on a phone, and black needs none.
+              className="pointer-events-auto fixed inset-0 z-50 bg-black/65"
             />
           )}
         </PresenceGate>
@@ -183,8 +188,9 @@ export function BottomSheet({
               {...gate}
               style={{ ...heightStyle, ...gate.style }}
               className={cn(
-                "pointer-events-auto fixed bottom-0 left-0 right-0 z-50 mx-auto flex max-w-2xl flex-col overflow-hidden rounded-t-2xl outline-none will-change-transform",
-                "border border-border bg-background shadow-xl",
+                "sheet pointer-events-auto fixed bottom-0 left-0 right-0 z-50 mx-auto flex max-w-2xl flex-col rounded-t-[22px] outline-none will-change-transform",
+                // Buffet: the same colour goes on below, so a pull upwards shows no gap.
+                "border-t border-hair bg-popover after:absolute after:inset-x-0 after:top-full after:h-40 after:bg-popover",
                 className,
               )}
               role="dialog"
@@ -192,44 +198,28 @@ export function BottomSheet({
               tabIndex={-1}
               aria-labelledby={title ? titleId : undefined}
               aria-describedby={description ? descriptionId : undefined}
-              aria-label={title ? undefined : t("label")}
+              aria-label={title ? undefined : (label ?? t("label"))}
             >
-              <div className="flex flex-col items-center px-4 pb-2 pt-3">
-                {/* Drag only the pill so the title and description stay selectable. */}
-                <div
-                  onPointerDown={(event) => dragControls.start(event)}
-                  // A slow pull must not hand the gesture to iOS's callout,
-                  // which would leave the sheet frozen mid-drag.
-                  className={cn(
-                    "flex cursor-grab touch-none items-center justify-center py-1 active:cursor-grabbing",
-                    TOUCH_GESTURE_CONTENT_CLASS,
-                  )}
-                >
-                  <div className="h-1.5 w-10 rounded-full bg-muted-foreground/40" />
-                </div>
-                {title || description ? (
-                  <div className="mt-2 w-full">
-                    {title ? (
-                      <h2
-                        id={titleId}
-                        className="text-base font-medium text-foreground"
-                      >
-                        {title}
-                      </h2>
-                    ) : null}
-                    {description ? (
-                      <p
-                        id={descriptionId}
-                        className="mt-0.5 text-sm text-muted-foreground"
-                      >
-                        {description}
-                      </p>
-                    ) : null}
-                  </div>
+              {/* Buffet: the whole top drags, not only the handle, and it is wide enough for a thumb. */}
+              <div
+                onPointerDown={(event) => dragControls.start(event)}
+                className={cn("shrink-0 cursor-grab touch-none px-4 pt-2 active:cursor-grabbing", header ? "pb-3" : "pb-4", TOUCH_GESTURE_CONTENT_CLASS)}
+              >
+                <div className="mx-auto mb-2 h-[5px] w-9 rounded-full bg-track" />
+                {title ? (
+                  <h2 id={titleId} className="text-base font-medium text-foreground">
+                    {title}
+                  </h2>
                 ) : null}
+                {description ? (
+                  <p id={descriptionId} className="mt-0.5 text-sm text-muted-foreground">
+                    {description}
+                  </p>
+                ) : null}
+                {header}
               </div>
               {/* overscroll-contain stops boundary scrolls from chaining to the page. */}
-              <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-6">{children}</div>
+              <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-7">{children}</div>
             </motion.div>
           )}
         </PresenceGate>
