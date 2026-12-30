@@ -18,7 +18,7 @@ function Toggle({o}: Any) {
 }
 // What Android still has to allow, as a person would say it.
 export const BLOCKED: Record<string, [string, string]> = {
- notifications: ['Allow notifications', 'Android blocks them right now'],
+ notifications: ['Allow notifications', 'Android blocks Buffet’s notifications right now'],
  battery: ['Allow it in the background', 'Or Android cuts the connection while the phone sleeps'],
  screen: ['Allow full-screen calls', 'So a call shows on a locked phone']
 }
