@@ -118,9 +118,10 @@ function NewTask() {
   setWait(false); if (ok && still()) shut()
  }}>
   <Field area value={text} onChange={(text: string) => fill({text})} label="What needs doing?" placeholder="What needs doing?" autoFocus={!text} className="[@media(max-height:520px)]:h-[68px]" />
-  <Segments label="How" options={[{id: 'one', name: 'One task'}, {id: 'many', name: 'Split it up'}]} value={split} onChange={(split: string) => fill({split})} />
+  {/* On the smallest phones the keyboard leaves room for the field and the button only. */}
+  <div className="grid grid-cols-1 gap-3 [@media(max-height:400px)]:hidden"><Segments label="How" options={[{id: 'one', name: 'One task'}, {id: 'many', name: 'Split it up'}]} value={split} onChange={(split: string) => fill({split})} />
   {split === 'one' ? <Group className="mt-0!"><Row title="Who" side={who || 'Whoever is free'} disabled={wait} go onClick={() => deeper({kind: 'whom'})} /><Row title="Do it first" toggle><Switch checked={first} ariaLabel="Do it first" onCheckedChange={(first: boolean) => fill({first})} /></Row></Group>
-   : <p className="px-1 text-[14px] leading-5 text-muted-foreground">The Chief splits the goal, and extra agents work on the parts at the same time.</p>}
+   : <p className="px-1 text-[14px] leading-5 text-muted-foreground">The Chief splits the goal, and extra agents work on the parts at the same time.</p>}</div>
   <Big type="submit" disabled={wait || !text.trim()}>{wait ? orb('working') : split === 'one' ? 'Add task' : 'Start'}</Big></form>
 }
 
@@ -135,20 +136,22 @@ function More({children}: {children: ReactNode}) {
 function Task({id}: Any) {
  const {base, views} = useApp('base', 'views'), t = base?.tasks.find((x: Any) => x.id === id), more = views.Tasks?.task?.id === id ? views.Tasks.task : null
  useEffect(() => {if (base && !t && s.sheets.at(-1)?.id === id) shut()}, [!t])
+ // Its rows move when its state changes. The second tap of a quick double one was meant for what stood there before.
+ const was = useRef(t?.status), moved = useRef(0)
+ useLayoutEffect(() => {if (was.current !== t?.status) {was.current = t?.status; moved.current = performance.now()}})
  if (!t) return null
  const is = (...list: string[]) => list.includes(t.status), full = plain(more?.text ?? ''), short = full.length < 220 && full.startsWith(t.title.replace(/…$/, '')), text = short ? '' : more?.text ?? ''
  return <>
   <div className="flex gap-3 px-1 pb-4"><span className="pt-0.5"><Mark t={t} /></span><div className="min-w-0"><h2 dir="auto" className="text-left text-[18px] leading-6 font-semibold">{short ? full : t.title}</h2><p className="pt-1 text-[14.5px] text-muted-foreground">{[id, is('failed') ? t.agent : status(t, views.Tasks?.waits), more?.took && `took ${more.took}`].filter(Boolean).join(', ')}</p></div></div>
   {is('failed') && t.note && <p className="mb-3 flex gap-2.5 rounded-2xl bg-card px-4 py-3 text-[14.5px] leading-5"><span className="min-w-0">{t.note.replace(/^bash /, '')}</span></p>}
   {(text || more?.result) && <More><div className="grid grid-cols-1 gap-4 px-4 py-3.5">{text && <Prose text={text} />}{more.result && <div>{text && <p className="pb-1.5 text-[13px] text-faint">Result</p>}<Prose text={more.result} /></div>}</div></More>}
-  <Group>
-   {/* One row, so a second tap on it never lands on something else. */}
+  <div onClickCapture={e => {if (performance.now() - moved.current < 500) e.stopPropagation()}}><Group>
    <Act title={is('paused') ? 'Continue' : is('failed', 'done') ? 'Run again' : 'Hold'} run={() => run(`${is('paused') ? '/go' : is('failed', 'done') ? '/retry' : '/pause'} ${id}`)} />
    {is('waiting', 'paused') && t.priority !== 1 && <Act title="Do it first" run={() => run(`/priority ${id} 1`)} />}
    {!is('done') && <Row title="Assigned to" side={t.agent || 'Nobody yet'} go onClick={() => deeper({kind: 'pick', title: 'Assign to', cmd: `/move ${id} `, now: t.agent})} />}
    {base.agents.some((a: Any) => a.id === t.agent) && <Row title={`Open ${t.agent}`} go onClick={() => openChat(t.agent)} />}
    {!is('running') && <Act title="Delete task" sure={`Delete ${id}?`} run={() => run(`/drop ${id}`)} />}
-  </Group></>
+  </Group></div></>
 }
 
 /* Usage */
