@@ -45,6 +45,7 @@ import {newChief} from './chief.js'
 import {newControl} from './control.js'
 import {newPhones} from './phone.js'
 import {answered} from './team.js'
+import {roomy,startDesktop,wanted} from './desktop.js'
 import {KEY_PROVIDERS,keyModels,keyStatus,limitOf} from './keys.js'
 for(const a of config.accounts){const p=panels.get(a.id);for(const k of ['model','effort','speed','job','folder'])delete p[k];Object.assign(p,settings(a))}
 {
@@ -99,7 +100,7 @@ function writeState(){
 }
 let writing
 const save=()=>{writing??=setTimeout(()=>{writing=null;saveConfig();writeState()},300)}
-const notify=(text,more)=>{say(text);if(!more?.quiet)alert({title:text,...more});if(get('notify')&&process.stdout.isTTY)process.stdout.write('\x07')}
+const notify=(text,more)=>{say(text);if(!more?.quiet)alert({title:text,...more});if(!get('notify'))return;if(app.tell)app.tell(text);else if(process.stdout.isTTY)process.stdout.write('\x07')}
 // Rings the phones that asked for it.
 const alert=more=>phones.alert(more)
 const engine=newEngine({panels,config,board,forecast,save,notify,alert,poll:()=>usagePoll()})
@@ -115,7 +116,7 @@ const app={panels,config,engine,chats,board,forecast,hint,fail,save,notify,alert
     try{await submit(line,{by:'Chief'})}catch(error){fail(String(error?.message??error))}
     return {text:queue.status,failed:!!queue.failed}
   }}
-const chief=app.chief=newChief(app), control=newControl(app), phones=newPhones(app,{home,submit})
+const chief=app.chief=newChief(app), control=newControl(app), phones=newPhones(app,{home,submit,...wanted&&{window:roomy}})
 app.answered=(p,text)=>chief.tell(`[Buffet: ${p.id} answered you. Information only:]\n${text.slice(0,4000)}\n[End of answer]`,{show:null,from:'Buffet'})
 queue.app=app
 const send=engine.send
@@ -440,13 +441,13 @@ async function usagePoll(){
   warnPlans()
   return !!usage
 }
-if(process.stdin.isTTY && process.stdout.isTTY){
+if(wanted||process.stdin.isTTY && process.stdout.isTTY){
  logs=openLog(home)
  openStats(home)
  process.once('exit',()=>saveStats(true))
  setInterval(()=>{for(const p of panels.values())if(p.proc)mark(p.id,'busy',1);saveStats()},5000).unref()
- process.stdin.on('data',phones.touch)
- startUI({config,home,panels,submit})
+ if(wanted)startDesktop(app,{submit,touch:phones.touch})
+ else{process.stdin.on('data',phones.touch);startUI({config,home,panels,submit})}
  chats.warm()
  loadModels(undefined,error=>{if(error.code==='ENOENT')say('jcode is not installed or not on PATH, and agents need it. Install it, run "jcode login", then start Buffet again')}).catch(()=>{})
  keyStatus().then(auth=>{app.auth=auth;return app.loadKeys()}).catch(()=>{})
