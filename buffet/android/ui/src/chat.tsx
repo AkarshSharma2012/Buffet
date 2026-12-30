@@ -31,7 +31,7 @@ const You = ({text, note}: {text: string, note?: string}) => <div className="fle
 function Steps({list, live}: {list: Step[], live: boolean}) {
  const [open, setOpen] = useState(false), reduce = useLogMotion(), bad = list.filter(s => s.bad).length
  return <div className="text-[14px] text-muted-foreground">
-  <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="press relative -mx-2 flex min-h-9 max-w-full items-center after:absolute after:inset-x-0 after:-inset-y-1 gap-1.5 rounded-lg px-2 text-left">
+  <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="press relative z-10 -mx-2 flex min-h-9 max-w-full items-center after:absolute after:inset-x-0 after:-inset-y-1 gap-1.5 rounded-lg px-2 text-left">
    <span className="truncate">{did(list)}{bad ? `, ${bad} failed` : ''}</span><ChevronDown className={cn('size-4 shrink-0 transition-transform duration-200', open && 'rotate-180')} /></button>
   <AnimatePresence initial={false}>{open && <motion.div initial={{height: 0, opacity: 0}} animate={{height: 'auto', opacity: 1}} exit={{height: 0, opacity: 0}} transition={{duration: .28, ease: EASE}} className="overflow-hidden">
    <ul className="text-[13.5px]">{list.map((s, k) => <LogRow key={k} first={!k} last={k === list.length - 1 && !live} reduce={reduce}><div className={cn('truncate py-1 leading-5', s.bad && 'text-foreground')}>{s.text[0] === '/' ? s.text : did([s]).replace(' 1 ', ' a ')}{s.bad && ', failed'}</div></LogRow>)}</ul></motion.div>}</AnimatePresence>
@@ -50,7 +50,7 @@ const Item = memo(({r, live}: {r: Line, live: boolean}) => {
 export const ChatPage = memo(function ChatPage({id}: {id: string}) {
  // Whose words these are, for those who cannot see on which side they stand.
  const speaker = (r: Line, before?: Line) => r.kind === 'you' ? before?.kind !== 'you' && <h2 className="sr-only">You</h2> : id !== 'Chat' && (!before || before.kind === 'you') && <h2 className="sr-only">{id}</h2>
- const {base, chats, views, sent, offline} = useApp('base', 'chats', 'views', 'sent', 'offline'), room = id === 'Chat', a = room ? null : base?.agents.find((x: Any) => x.id === id), i = views.Map?.agents.find((x: Any) => x.id === id), chat = chats[id], mine = sent[id]
+ const {base, chats, views, sent, offline} = useApp('base', 'chats', 'views', 'sent', 'offline'), room = id === 'Chat', a = room ? null : base?.agents.find((x: Any) => x.id === id), i = views.Map?.agents.find((x: Any) => x.id === id), chat = chats[id], mine = sent[id], latest = mine?.at(-1)?.key
  const every = useMemo(() => chat ? rows(chat) : [], [chat]), list = useDeferredValue(every, every.slice(-20)), busy = room ? !!base?.room?.talking : !!a?.busy, now = chat?.doing && doing(room || !i?.active ? chat.doing : i.text)
  const box = useRef<HTMLElement>(null), stick = useRef(true), [away, setAway] = useState(false), known = useRef(0)
  // Rows that were there when the chat opened stay still. Only new ones move in.
@@ -58,25 +58,25 @@ export const ChatPage = memo(function ChatPage({id}: {id: string}) {
  if (!known.current && chat) known.current = newest
  const down = (smooth?: boolean) => {const c = box.current; c?.scrollTo({top: c.scrollHeight, behavior: smooth ? 'smooth' : 'instant'})}
  useLayoutEffect(() => {stick.current = true; known.current = 0; setAway(false); down()}, [id])
- useLayoutEffect(() => {if (mine) {stick.current = true; down()}}, [mine?.text])
+ useLayoutEffect(() => {if (latest) {stick.current = true; down()}}, [latest])
  useLayoutEffect(() => {if (stick.current) down()}, [list, now?.text, mine])
  useEffect(() => {const o = new ResizeObserver(() => {if (stick.current) down()}); o.observe(box.current); o.observe(box.current.firstElementChild); return () => o.disconnect()}, [])
  return <div className="absolute inset-0 flex flex-col bg-black">
   <header className="relative z-10 flex min-h-14 shrink-0 items-center justify-center border-b border-hair px-14 [@media(max-height:260px)]:hidden">
    <Back onClick={back} />
-   <button type="button" disabled={!a} onClick={() => sheet({kind: 'agent', id})} className="min-w-0 max-w-full px-2 py-1 text-center">
-    <span className="flex items-center justify-center gap-1.5 text-[16px] leading-5 font-semibold"><span className="truncate">{room ? 'Team chat' : [id, a?.job].filter(Boolean).join(' ')}</span></span>
-    <span className="block truncate text-[12.5px] leading-[17px] text-muted-foreground">{offline ? <Reconnecting /> : room ? base ? `${base.agents.length} members` : '' : base && !a ? 'Closed' : a?.model}</span></button>
+   <h1 className="min-w-0 max-w-full"><button type="button" disabled={!a} onClick={() => sheet({kind: 'agent', id})} className="block w-full px-2 py-1 text-center">
+    <span className="block truncate text-[16px] leading-5 font-semibold">{room ? 'Team chat' : id}{a?.job && <> <span dir="auto">{a.job}</span></>}</span>
+    <span className="block truncate text-[12.5px] leading-[17px] text-muted-foreground">{offline ? <Reconnecting /> : room ? base ? `${base.agents.length} members` : '' : base && !a ? 'Closed' : a?.model}</span></button></h1>
    {a && <div className="absolute top-1.5 right-1"><Round label={`About ${id}`} className="[&>span]:bg-transparent" onClick={() => sheet({kind: 'agent', id})}><Ellipsis /></Round></div>}
   </header>
   <div className="relative min-h-0 flex-1">
-   <main id="chat" ref={box} className="absolute inset-0 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain" onScroll={e => {const c = e.currentTarget; stick.current = c.scrollHeight - c.scrollTop - c.clientHeight < 60; if (away === stick.current) setAway(!stick.current)}}>
+   <main id="chat" ref={box} className="absolute inset-0 isolate touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain" onScroll={e => {const c = e.currentTarget; stick.current = c.scrollHeight - c.scrollTop - c.clientHeight < 60; if (away === stick.current) setAway(!stick.current)}}>
     <div role="log" aria-live={list === every ? 'polite' : 'off'} className="flex min-h-full flex-col justify-end gap-3.5 px-4 pt-4 pb-3">
      {!chat || (!list.length && every.length) ? <div className="m-auto">{orb('breathing', 64)}</div> : <>
       {chat.lines.length >= LINES && <p className="pb-2 text-center text-[13px] text-faint">Older messages are on your computer</p>}
       {list.map((r, k) => <motion.div key={r.key} initial={chat.posts || Number(r.key) < known.current ? false : {opacity: 0, y: 10}} animate={{opacity: 1, y: 0}} transition={{duration: .32, ease: EASE}} className="min-w-0">{speaker(r, list[k - 1])}<Item r={r} live={busy && k === list.length - 1} /></motion.div>)}
       {chat.next.map((m, k) => <You key={`n${k}`} text={m.replace(/^❯\s*/, '')} note="Next in line" />)}
-      {mine && <You text={mine.text} note="Sending" />}
+      {mine?.map(m => <You key={m.key} text={m.text} note="Sending" />)}
       {now && <div className="flex min-h-6 items-center gap-2.5 text-[14.5px]">{orb(now.orb)}<Shimmer>{now.text}</Shimmer>{i?.time && !room && <span className="shrink-0 font-mono text-[12.5px] text-faint">{i.time}</span>}</div>}
       {!list.length && !chat.next.length && !mine && !now && <div className="m-auto grid justify-items-center gap-4 pb-10 text-center">{!room && <Face a={a ?? {id}} size={64} />}<p className="max-w-60 text-[15px] text-muted-foreground">{room ? 'Say what the team should discuss' : a?.chief ? 'Tell the Chief what you want done. It hands the work out' : 'No messages yet'}</p></div>}
      </>}

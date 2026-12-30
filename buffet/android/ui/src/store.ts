@@ -9,15 +9,17 @@ export type Sheet = {kind: string, [more: string]: Any}
 // `start` is the number of the first line here, and no two lines ever share one, not even with an earlier conversation.
 // `from` is its number on the computer, in the conversation that is called `talk`.
 export type Chat = {id: string, start: number, lines: string[], next: string[], doing: string, posts?: Any[], talk?: string, from?: number}
+// A message that is on its way. `had` is how many with the same words came before it, `done` is when the computer said that it has it.
+type Sent = {key: number, text: string, done: number, had: number}
 
 const fresh = () => ({
  tab: 'agents' as Tab, pages: [] as Page[], sheets: [] as Sheet[], feed: 'Log', chart: '', range: undefined as string | undefined, only: '',
  base: null as Any, views: {} as Record<string, Any>, chats: {} as Record<string, Chat>, read: {} as Record<string, string>,
  offline: '', about: {} as Any,
- drafts: {} as Record<string, string>, form: {} as Any, ideas: [] as Any[], sent: {} as Record<string, {text: string, done: number, had: number}>, sending: ''
+ drafts: {} as Record<string, string>, form: {} as Any, ideas: [] as Any[], sent: {} as Record<string, Sent[]>, sending: ''
 })
 export const s = fresh()
-let version = 0, on = false, polling = false, again = false, timer: Any, bridge: Any, told: string | null = null, said = '', asking = 0, refused = 0
+let version = 0, on = false, polling = false, again = false, timer: Any, bridge: Any, told: string | null = null, said = '', asking = 0, refused = 0, count = 0
 const heard = new Set<() => void>(), answers = new Map<string, Any>(), stamps: Record<string, number> = {}
 export const set = (more: Partial<typeof s>) => {Object.assign(s, more); version++; for (const k in more) stamps[k] = version; heard.forEach(f => f())}
 const listen = (f: () => void) => {heard.add(f); return () => {heard.delete(f)}}
@@ -65,7 +67,7 @@ export async function poll() {
  if (!on || document.hidden) return
  polling = true; again = false
  let wrong = ''
- for (const want of wants()) {
+ for (const [n, want] of wants().entries()) {
   const key = JSON.stringify(want), had = answers.get(key), began = performance.now()
   const r = await call('state', {...want, have: had?.mark ?? null})
   if (!on) break
@@ -73,7 +75,7 @@ export async function poll() {
   if (!r.same) {answers.delete(key); answers.set(key, r); if (answers.size > 12) answers.delete(answers.keys().next().value)}
   found()
   // "The same" means as this very question was answered last time, which is not always what is on the screen now.
-  if (r.same ? had : r) take(r.same ? had : r, began)
+  if (r.same ? had : r) take(r.same ? had : r, began, !n)
   if (again) break
  }
  polling = false
@@ -82,14 +84,15 @@ export async function poll() {
  const id = s.pages.at(-1)?.id, live = id && (id === 'Chat' ? s.base?.room?.talking : s.base?.agents.find((a: Any) => a.id === id)?.busy)
  timer = setTimeout(poll, again ? 0 : wrong ? 3000 : live ? 1200 : 2000)
 }
-function take(r: Any, began: number) {
+// Every answer has the state of the team in it. Of the two for Usage the first one counts, or both would take turns and draw everything again.
+function take(r: Any, began: number, first: boolean) {
  const more: Partial<typeof s> = {}, page = s.pages.at(-1), id = r.chat?.id
- if (r !== s.base && !(r.view && !r.chat && s.views[r.view.name] === r.view)) more.base = r
+ if (first && r !== s.base) more.base = r
  if (r.view && s.views[r.view.name] !== r.view) more.views = {...s.views, [r.view.name]: r.view}
  if (id && r !== s.base) more.chats = {...s.chats, [id]: keep(s.chats[id], r.chat)}
  // Once the computer has the message, it is in the chat and the copy shown meanwhile can go. The same words may be in there from before.
- const mine = s.sent[id]
- if (mine) {const n = copies(r.chat, mine.text); if (n > mine.had || (mine.done && began >= mine.done && (n || began - mine.done > 8000))) {more.sent = {...s.sent}; delete more.sent[id]}}
+ const mine = s.sent[id], still = mine?.filter(m => {const n = copies(r.chat, m.text); return !(n > m.had || (m.done && began >= m.done && (n || began - m.done > 8000)))})
+ if (still?.length < mine?.length) more.sent = {...s.sent, [id]: still.length ? still : undefined}
  // What was there before the app opened, and what is on the screen, counts as read.
  const read: Record<string, string> = {}, seen = (who: string, last: string) => {if (last !== undefined && s.read[who] !== last && (s.read[who] === undefined || page?.id === who)) read[who] = last}
  if (r.view?.name === 'Map') for (const a of r.view.agents) seen(a.id, a.last)
@@ -127,6 +130,7 @@ export function fell(was: string[], now: string[]) {
 }
 function found() {
  refused = 0
+ if (s.sheets.at(-1)?.kind === 'removed') set({sheets: []})
  if (!s.offline) return
  set({offline: ''}); buzz('good')
 }
@@ -177,17 +181,18 @@ export async function submit(id: string, text = s.drafts[id] ?? '') {
  if (!text || s.sending) return
  if (local(text, id)) return
  const command = text.startsWith('/')
- write(id, ''); set({sending: id, ...command ? {} : {sent: {...s.sent, [id]: {text, done: 0, had: copies(s.chats[id], text)}}}})
- const r = await say(text, id)
+ // How often the same words are in a chat that was not read yet, nobody knows.
+ const before = s.sent[id] ?? [], had = s.chats[id] ? copies(s.chats[id], text) + before.filter(m => flat(m.text) === flat(text)).length : Infinity, one = {key: ++count, text, done: 0, had}
+ write(id, ''); set({sending: id, ...command ? {} : {sent: {...s.sent, [id]: [...before, one]}}})
+ const still = asked(), r = await say(text, id)
  if (command || !r.ok) toast(r.hint, !r.ok)
- const sent = {...s.sent}
+ const list = (s.sent[id] ?? []).flatMap(m => m !== one ? [m] : r.ok ? [{...one, done: r.at}] : [])
  // What did not arrive goes back into the field, in front of what was typed since.
- if (!r.ok) {delete sent[id]; const typed = s.drafts[id]; if (!typed) write(id, text); else if (!command) write(id, `${text}\n${typed}`)}
- else if (sent[id]) sent[id] = {...sent[id], done: r.at}
- set({sending: '', sent})
+ if (!r.ok) {const typed = s.drafts[id]; if (!typed) write(id, text); else if (!command) write(id, `${text}\n${typed}`)}
+ set({sending: '', sent: {...s.sent, [id]: list.length ? list : undefined}})
  // A new agent still needs an effort and a job, and its sheet has both.
  const added = r.ok && /^\/add /i.test(text) && /^Added (\S+)/.exec(r.hint)?.[1]
- if (added) sheet({kind: 'agent', id: added})
+ if (added && still()) sheet({kind: 'agent', id: added, fresh: true})
 }
 // Commands that open a tab on the computer open the matching screen here.
 function local(text: string, from: string) {
@@ -224,6 +229,8 @@ export const sheet = (x: Sheet) => {set({sheets: [x], form: {}}); poll()}
 export const deeper = (x: Sheet) => set({sheets: [...s.sheets, x]})
 export const shallower = () => set({sheets: s.sheets.slice(0, -1)})
 export const shut = () => {if (s.sheets.length) set({sheets: []})}
+// An answer can take a while. Before it closes or opens anything: is the person still where they asked?
+export const asked = () => {const sheet = s.sheets.at(-1), page = s.pages.at(-1); return () => s.sheets.at(-1) === sheet && s.pages.at(-1) === page}
 // Closes what is on top. False when nothing was, so the phone leaves the app.
 export function back() {
  if (s.sheets.length) shallower()

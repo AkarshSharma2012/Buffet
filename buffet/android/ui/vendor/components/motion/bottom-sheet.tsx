@@ -133,7 +133,8 @@ export function BottomSheet({
   const snapValue = snapPoints[snap];
   const heightStyle =
     snapValue === "auto"
-      ? { maxHeight: "92vh" }
+      ? // Buffet: leaves room for a message above it, also with large letters.
+        { maxHeight: "min(92vh, calc(100vh - 62px*var(--text,1)))" }
       : { height: `${snapValue * 100}vh` };
 
   // Portal to <body>: an ancestor with backdrop-filter or transform becomes

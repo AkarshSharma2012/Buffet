@@ -28,7 +28,7 @@
 }
 /* A row answers the finger at once and lets go slowly. */
 @utility press{
- transition:background-color .35s;
+ transition:background-color .35s;outline-offset:-2px;
  &:active{background-color:var(--raised);transition-duration:0s}
 }
 @utility tab{&:not([hidden]){animation:fade .18s}}
