@@ -100,19 +100,19 @@ export function Mark({t}: {t: Any}) {
 
 /* Buttons */
 export const Round = ({label, children, onClick, solid, className}: Any) => <button type="button" aria-label={label} onClick={onClick} className={cn('group grid size-11 shrink-0 place-items-center', className)}>
- <span className={cn('grid size-9 place-items-center rounded-full transition-transform duration-200 group-active:scale-90 [&_svg]:size-[19px]', solid ? 'bg-white text-black' : 'bg-card')}>{children}</span></button>
+ <span className={cn('grid size-9 place-items-center rounded-full transition-transform duration-200 group-active:scale-90 [&_svg]:size-[19px]', solid ? 'bg-white text-black' : 'glass bg-card')}>{children}</span></button>
 export const Big = ({children, className, ...more}: Any) => <Button ripple className={cn('h-12 w-full rounded-[14px] text-[16px] font-semibold', className)} {...more}>{children}</Button>
 export function Segments({options, value, onChange, label, className}: Any) {
- return <Tabs value={value} onValueChange={onChange} variant="segment" className={className}><TabsList aria-label={label} wrapperClassName="w-full" className="grid w-full auto-cols-[minmax(0,1fr)] grid-flow-col rounded-xl bg-card p-1">
+ return <Tabs value={value} onValueChange={onChange} variant="segment" className={className}><TabsList aria-label={label} wrapperClassName="w-full" className="grid w-full auto-cols-[minmax(0,1fr)] grid-flow-col rounded-xl glass bg-card p-1">
   {options.map((o: Any) => <TabsTrigger key={o.id ?? o} value={o.id ?? o} className="h-9 w-full rounded-[8px] px-2 py-0 text-[14px] font-medium after:absolute after:inset-x-0 after:-inset-y-1" indicatorClassName="rounded-[8px]! bg-track!" labelClassName="text-foreground"><span className="min-w-0 truncate">{o.name ?? o}</span></TabsTrigger>)}
  </TabsList></Tabs>
 }
 
 /* Lists: rows on a card, a hairline between them */
 export const Group = ({title, side, note, children, className}: Any) => <section className={cn('mt-(--gap) first:mt-0', className)}>
- {(title || side) && <div className="flex min-h-5 items-end justify-between gap-3 px-4 pb-2 text-[13.5px] text-muted-foreground"><h2 className="min-w-0 truncate font-medium">{title}</h2>{side}</div>}
- <div className="rows overflow-hidden rounded-2xl bg-card">{children}</div>
- {note && <p className="px-4 pt-2 text-[12.5px] leading-[17px] text-faint">{note}</p>}
+ {(title || side) && <div className="flex min-h-5 items-end justify-between gap-3 px-4 pb-2 text-[13.5px] text-muted-foreground ink"><h2 className="min-w-0 truncate font-medium">{title}</h2>{side}</div>}
+ <div className="rows overflow-hidden rounded-2xl glass bg-card">{children}</div>
+ {note && <p className="px-4 pt-2 text-[12.5px] leading-[17px] text-faint ink">{note}</p>}
 </section>
 // With `toggle` the whole row works the switch in it.
 export function Row({icon, title, sub, side, go, checked, lines, inset, toggle, onClick, onHold, className, children, ...more}: Any) {
@@ -140,29 +140,28 @@ export function Act({title, sure, run, icon, sub}: Any) {
 // Without the marks of Markdown, for one line of an answer.
 export const strip = (text: string) => text.replace(/\*\*|`/g, '').replace(/(^|\s)(#{1,6}|[-*>]) (?=\S)/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
 export const Empty = ({title, children}: Any) => <div className="px-8 pt-24 text-center"><p className="text-[17px] font-semibold">{title}</p>{children && <div className="mt-1.5 text-[15px] text-muted-foreground">{children}</div>}</div>
-export const Wait = ({rows = 4}: {rows?: number}) => <div aria-label="Loading" className="rows overflow-hidden rounded-2xl bg-card">{Array.from({length: rows}, (_, k) => <div key={k} className="flex h-[66px] items-center gap-3 px-4" style={{'--inset': '68px'} as CSSProperties}><i className="size-10 rounded-full bg-raised" /><span className="grid flex-1 gap-2"><i className="h-3 w-1/3 animate-pulse rounded-full bg-raised" /><i className="h-2.5 w-2/3 animate-pulse rounded-full bg-raised" /></span></div>)}</div>
+export const Wait = ({rows = 4}: {rows?: number}) => <div aria-label="Loading" className="rows overflow-hidden rounded-2xl glass bg-card">{Array.from({length: rows}, (_, k) => <div key={k} className="flex h-[66px] items-center gap-3 px-4" style={{'--inset': '68px'} as CSSProperties}><i className="size-10 rounded-full bg-raised" /><span className="grid flex-1 gap-2"><i className="h-3 w-1/3 animate-pulse rounded-full bg-raised" /><i className="h-2.5 w-2/3 animate-pulse rounded-full bg-raised" /></span></div>)}</div>
 
 // Takes the place of the line under a title for as long as the computer is out of reach.
 export const Reconnecting = () => <Shimmer>Reconnecting</Shimmer>
 
-/* A screen with a big title that moves into the bar when you scroll. `behind` is drawn between the title and the page. */
-export function Screen({title, sub, actions, behind, onBack, children}: Any) {
+/* A screen with a big title that moves into the bar when you scroll. */
+export function Screen({title, sub, actions, onBack, children}: Any) {
  const {offline} = useApp('offline'), box = useRef<HTMLElement>(null), {scrollY} = useScroll({container: box}), small = useTransform(scrollY, [34, 54], [0, 1]), big = useTransform(scrollY, [0, 46], [1, 0])
- return <div className="absolute inset-0 bg-black">
+ return <div className="absolute inset-0">
   <header className="pointer-events-none absolute inset-x-0 top-0 z-10 h-12">
-   <motion.div style={{opacity: small}} className="absolute inset-0 grid place-items-center border-b border-hair bg-black px-24"><b aria-hidden className="max-w-full truncate text-[16px] font-semibold">{offline ? <Reconnecting /> : title}</b></motion.div>
+   <motion.div style={{opacity: small}} className="absolute inset-0 grid place-items-center border-b border-hair glass bg-bar px-24"><b aria-hidden className="max-w-full truncate text-[16px] font-semibold">{offline ? <Reconnecting /> : title}</b></motion.div>
    {onBack && <Back onClick={onBack} />}
    <div className="pointer-events-auto absolute top-0.5 right-1.5 flex">{actions}</div>
   </header>
   <main ref={box} className="absolute inset-0 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-28">
-   <div className="relative">
-    {behind}
-    <motion.div style={{opacity: big}} className="relative pt-[52px] pb-5">
-     <h1 dir="auto" className="truncate text-left text-[32px] leading-[38px] font-bold tracking-[-.03em]" style={behind && {maxWidth: 'min(100%, 62% * var(--text))'}}>{title}</h1>
+   <div>
+    <motion.div style={{opacity: big}} className="ink pt-[52px] pb-5">
+     <h1 dir="auto" className="truncate text-left text-[32px] leading-[38px] font-bold tracking-[-.03em]">{title}</h1>
      {(sub != null || offline) && <p role="status" className="mt-1 min-h-[21px] truncate text-[15px] leading-[21px] text-muted-foreground">{offline ? <Reconnecting /> : sub}</p>}
     </motion.div>
    </div>
-   <div className={cn('transition-opacity duration-500', offline && !onBack && 'opacity-50')}>{children}</div>
+   <div className={cn(offline && !onBack && '[&_.glass>*]:opacity-50')}>{children}</div>
   </main>
  </div>
 }

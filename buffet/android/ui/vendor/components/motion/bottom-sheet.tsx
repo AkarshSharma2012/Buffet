@@ -164,8 +164,8 @@ export function BottomSheet({
               transition={DRAWER}
               {...gate}
               onClick={() => onOpenChange(false)}
-              // Buffet: no blur. It is expensive on a phone, and black needs none.
-              className="pointer-events-auto fixed inset-0 z-50 bg-black/65"
+              // Buffet: no blur here, the sheet itself is glass.
+              className="pointer-events-auto fixed inset-0 z-50 bg-black/50"
             />
           )}
         </PresenceGate>
@@ -191,7 +191,7 @@ export function BottomSheet({
               className={cn(
                 "sheet pointer-events-auto fixed bottom-0 left-0 right-0 z-50 mx-auto flex max-w-2xl flex-col rounded-t-[22px] outline-none will-change-transform",
                 // Buffet: the same colour goes on below, so a pull upwards shows no gap.
-                "border-t border-hair bg-popover after:absolute after:inset-x-0 after:top-full after:h-40 after:bg-popover",
+                "border-t border-hair glass bg-bar after:absolute after:inset-x-0 after:top-full after:h-40 after:bg-popover",
                 className,
               )}
               role="dialog"
