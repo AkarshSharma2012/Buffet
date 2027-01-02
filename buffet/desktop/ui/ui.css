@@ -1,0 +1,56 @@
+@import "tailwindcss" source(none);
+@source "./";
+@font-face{font-family:Geist;src:url(geist.woff2);font-weight:100 900}
+@font-face{font-family:Mono;src:url(geist-mono.woff2);font-weight:100 900}
+/* The look of the phone app: black, white and quiet greys. White is for what is yours, chosen or needs you. */
+@theme{
+ --color-*:initial;
+ --color-black:#000;--color-white:#fff;--color-ink:#f5f5f5;--color-soft:#a3a3a3;--color-faint:#858585;
+ --color-side:#0b0b0b;--color-card:#ffffff12;--color-pop:#1a1a1a;--color-raised:#ffffff1f;--color-track:#ffffff30;--color-hair:#ffffff14;--color-line:#303030;
+ --color-add:#7ee2a0;--color-del:#ff9a94;
+ --font-sans:"Geist",system-ui,sans-serif;--font-mono:"Mono",ui-monospace,Consolas,monospace;
+ --ease-out:cubic-bezier(.16,1,.3,1);
+}
+@layer base{
+ html,body,#app{height:100%;overflow:hidden}
+ #sky{position:fixed;top:0;left:0;image-rendering:pixelated}
+ body{background:#000;color:var(--color-ink);font:13.5px/1.45 var(--font-sans);-webkit-font-smoothing:antialiased;user-select:none}
+ *{scrollbar-width:thin;scrollbar-color:#3a3a3a transparent;border-color:var(--color-hair)}
+ button{cursor:default}
+ :focus-visible{outline:1.5px solid #fff;outline-offset:-1.5px}
+ textarea:focus-visible,input:focus-visible,[role=menu]:focus-visible,[role=dialog]:focus-visible{outline:none}
+ ::selection{background:#4a4a4a}
+ @media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+}
+@utility drag{-webkit-app-region:drag}
+@utility nodrag{-webkit-app-region:no-drag}
+@utility text-pick{user-select:text;cursor:auto}
+@utility row{display:flex;width:100%;min-width:0;align-items:center;border-radius:8px;text-align:left;transition:background-color .15s;&:hover{background:#ffffff0d}&[data-on=true]{background:var(--color-raised);color:#fff}}
+@utility pop-in{&[data-state=open]{animation:pop .16s var(--ease-out)}}
+/* Frosted glass over the moving sky, as in the phone app. Opacity, filter or clip-path on something around it would end the blur. */
+@utility pane{background:linear-gradient(170deg,#ffffff0f,#fff0 42%),#121212b8;border-radius:20px;overflow:hidden;backdrop-filter:blur(12px) saturate(0) brightness(1.2);box-shadow:inset 0 0 0 1px #ffffff12,inset 0 1px 0 #ffffff24,0 10px 30px -14px #000}
+@utility clear{background:#0000004d;backdrop-filter:none}
+/* Words that stand on the sky itself. */
+@utility ink{text-shadow:0 0 2px #000,0 0 4px #000,0 0 9px #000}
+@utility rise{animation:rise .28s var(--ease-out)}
+/* A soft light that runs over what an agent does right now. */
+@utility glow{background:linear-gradient(100deg,#8a8a8a 35%,#fff 50%,#8a8a8a 65%) 0 0/250% 100%;-webkit-background-clip:text;color:transparent;animation:glow 2.2s linear infinite}
+@keyframes pop{from{opacity:0;transform:scale(.97) translateY(-3px)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@keyframes glow{from{background-position:125% 0}to{background-position:-125% 0}}
+@keyframes beat{50%{opacity:.35}}
+@layer components{
+ .prose{display:grid;gap:.7em;line-height:1.55;overflow-wrap:anywhere;min-width:0}
+ .prose>*{min-width:0}
+ .prose h1,.prose h2,.prose h3,.prose h4{font-weight:600;font-size:15px;margin-top:.35em}
+ .prose ul,.prose ol{display:grid;gap:.3em;padding-left:1.35em}.prose ul{list-style:disc}.prose ol{list-style:decimal}.prose li::marker{color:var(--color-faint)}
+ .prose a{text-decoration:underline;text-underline-offset:3px;text-decoration-color:#6a6a6a}
+ .prose code{font:12px var(--font-mono);background:var(--color-raised);border-radius:5px;padding:1px 5px}
+ .prose pre code{background:none;padding:0;font-size:12.5px;line-height:1.55}
+ .prose blockquote{border-left:2px solid #4a4a4a;padding-left:12px;color:var(--color-soft)}
+ .prose table{display:block;overflow-x:auto;font-size:13px}.prose th,.prose td{padding:5px 12px 5px 0;border-bottom:1px solid var(--color-hair);text-align:left;vertical-align:top}
+ .prose hr{border-color:var(--color-hair)}
+ [cmdk-group-heading]{padding:8px 10px 4px;font-size:12px;color:var(--color-faint)}
+ .monaco-editor{--vscode-focusBorder:transparent!important}
+ .xterm{height:100%;padding:6px 0 0 12px}.xterm-viewport{background:transparent!important}
+}

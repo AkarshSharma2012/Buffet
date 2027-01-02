@@ -46,6 +46,10 @@ Type what you want built, and press Enter.
 | `/SKILL` | Use a skill you installed for jcode or Claude, by its name |
 | `/help` | List every command |
 
+## Buffet for PC
+
+A Windows app with the same agents in a real window: chats side by side, a code editor with search and Git, the task board, terminals that also run Claude Code and Codex, a browser where you can point at things, usage and activity. It uses the logins, chats and settings you already have. See the [guide](buffet/GUIDE.md#pc-app) for how to install or build it.
+
 ## Control it from your phone
 
 Buffet Remote is an Android app that shows your agents, their chats and the task board, and lets you message, pause and stop them. [Install it from this page](https://akarshsharma2012.github.io/Buffet/) on your phone, type `/phone` in Buffet, and scan the code it shows. Only phones you pair can connect. See the [guide](buffet/GUIDE.md#android-app) for details.

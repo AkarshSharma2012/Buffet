@@ -41,8 +41,8 @@ export function graphData(graph,room,now=Date.now()){
   {key:'graphOut',limit:limitText('out'),name:'Tokens out per minute',note:`${tokens(total('out'))} in all`,values:rate('out'),tone:color.out},
   {key:'graphMsgs',name:'Messages per minute',note:`${total('msgs')} in all`,values:rate('msgs'),tone:color.other},
   {key:'graphTools',name:'Commands per minute',note:`${total('tools')} in all`,values:rate('tools'),tone:color.other},
-  {key:'graphSpeed',limit:limitText('out'),name:'Writing speed',note:`${short(total('timed')/(total('ms')/1000))} tokens a second on average`,values:list.map(b=>b.timed>0&&b.ms>200?b.timed/(b.ms/1000):null),tone:color.out},
-  {key:'graphWait',name:'Wait for an answer',note:`${short(total('wait')/total('waits')/1000)}s on average`,values:list.map(b=>b.waits?b.wait/b.waits/1000:null),unit:'s',tone:color.into},
+  {key:'graphSpeed',limit:limitText('out'),name:'Writing speed',note:`${short(total('timed')/(total('ms')/1000||1))} tokens a second on average`,values:list.map(b=>b.timed>0&&b.ms>200?b.timed/(b.ms/1000):null),tone:color.out},
+  {key:'graphWait',name:'Wait for an answer',note:`${short(total('wait')/(total('waits')||1)/1000)}s on average`,values:list.map(b=>b.waits?b.wait/b.waits/1000:null),unit:'s',tone:color.into},
   {key:'graphBusy',name:'Agents working',note:`up to ${most} at once`,values:list.map(b=>(b.busy??0)/(step/10000)),whole:true,tone:color.other},
   {key:'graphFails',name:'Errors',note:`${total('fails')} in all`,values:list.map(b=>b.fails??0),whole:true,tone:color.bad},
   ...agent?[]:[['claude','Claude'],['openai','Codex']].flatMap(([id,name])=>{

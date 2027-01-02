@@ -25,6 +25,24 @@ Multiple machines can share one repo. Run `/key` on each machine and add the oth
 
 `/pop [ID]`, Ctrl-P or Alt-right-click toggles a floating pane inside the terminal. Drag the header or use arrows to move it. Drag the body to resize. Docking restores the original split. Mouse modifiers depend on your terminal.
 
+## PC app
+
+Buffet for PC (Windows 10 or newer, 64-bit) runs the same Buffet in its own window. It needs `jcode` and Git, like the terminal version, but not Node.js.
+
+1. Run `BuffetSetup.exe`. It installs for you only and needs no administrator. It is not signed, so Windows may say it protected your PC: choose **More info**, then **Run anyway**.
+2. Open a project folder. You can also right-click a folder in Explorer and choose **Open with Buffet** (on Windows 11 under **Show more options**).
+
+- **Agents**: talk to the Chief or any agent. Ctrl+click an agent to open it beside the others. Every command works, type `/` to see them, and `@` adds a file.
+- **Code**: files, search, and an editor made with Monaco, the editor inside VS Code. Changes that agents make show up at once. If you both changed a file, Buffet asks before it overwrites anything. **Changes** shows what is different, and commits, pushes and pulls. VS Code extensions don't work in it, but Ctrl K can open the project in VS Code.
+- **Board**: add tasks, and drag them to pause, continue or repeat them.
+- **Browser**: open your local site, point at something, and tell an agent about it.
+- **Terminals**: Ctrl+` opens one. The + also starts Claude Code, Codex, Gemini or jcode, if you have them.
+- Ctrl K finds files, agents and commands. Ctrl 1 to 6 switch views.
+
+The app and the terminal version share chats, settings and phones in `~/.buffet`. Don't open the same project in both at once. Closing the window stops its agents, and it asks first if one is working.
+
+To build it, run `npm install` and `node build.js` in `buffet/desktop` with Node.js 24 and [NSIS](https://nsis.sourceforge.io) on PATH. The result is `release/BuffetSetup.exe`. It also builds on macOS and Linux. `npm start` runs it without installing.
+
 ## Android app
 
 Buffet Remote (Android 8 or newer) controls the Buffet that is open on your computer. Buffet has to stay open, and the phone has to reach the computer: on the same Wi-Fi, from anywhere after `/phone anywhere`, or through a private network such as Tailscale, whose address `/phone` lists too.
